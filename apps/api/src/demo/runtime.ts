@@ -166,7 +166,7 @@ export class DemoSimulation {
 export interface DemoApp { app: App; stores: Stores; config: Config; simulation: DemoSimulation; live: SharedLiveLog; settle(): Promise<void> }
 
 /** The API for one copy of the demo, on a demo database that seedDemo has filled. */
-export async function buildDemoApp(o: { config: Config; stores: Stores; clock?: () => Date; logger?: boolean; sessionKey?: Buffer }): Promise<DemoApp> {
+export async function buildDemoApp(o: { config: Config; stores: Stores; clock?: () => Date; logger?: boolean; sessionKey?: Buffer; simulateOnRequest?: boolean }): Promise<DemoApp> {
   const { config, stores } = o;
   // Copies that do not share a database (in-memory) must still accept each other's sign-ins.
   if (o.sessionKey) stores.ephemeral = new SignedSessionRepo(stores.db, o.sessionKey);
@@ -184,7 +184,9 @@ export async function buildDemoApp(o: { config: Config; stores: Stores; clock?: 
   const simulation = new DemoSimulation(fleet, state, live, { stores, clock, health, commandDeps, alertDeps }, config.defaultIntervalSec * 1000);
   const app = await buildApp({
     config, stores, hub: live, clock, health, publisher, notifier,
-    beforeRequest: () => simulation.catchUp(),
+    // On hosts that only run while a request is open (Vercel), each request moves the simulation first.
+    // An always-running server (serve.ts) moves it on a timer instead, so requests do not wait for it.
+    ...(o.simulateOnRequest === false ? {} : { beforeRequest: () => simulation.catchUp() }),
     demoLive: live,
     ...(o.logger === false ? { logger: false } : {}),
   });
@@ -202,7 +204,7 @@ export interface LocalDemo extends DemoApp { endpoint: string; historyReady: Pro
  * The whole demo in this process (tests, trying it locally): an in-memory database, seeded, with one
  * app on it. Tests can start a second copy on the same `endpoint` with buildDemoApp.
  */
-export async function startDemo(opts: { password: string; env?: NodeJS.ProcessEnv; hourlyHistoryDays?: number; clock?: () => Date; intervalSec?: number; logger?: boolean; historyInBackground?: boolean }): Promise<LocalDemo> {
+export async function startDemo(opts: { password: string; env?: NodeJS.ProcessEnv; hourlyHistoryDays?: number; clock?: () => Date; intervalSec?: number; logger?: boolean; historyInBackground?: boolean; simulateOnRequest?: boolean }): Promise<LocalDemo> {
   checkPassword(opts.password);
   const ddb = dynalite({ createTableMs: 0, deleteTableMs: 0, updateTableMs: 0 });
   await new Promise<void>((ok, fail) => ddb.once('error', fail).listen(0, '127.0.0.1', ok));
@@ -211,7 +213,7 @@ export async function startDemo(opts: { password: string; env?: NodeJS.ProcessEn
   const stores = createStores(config);
   await ensureTables(stores.db);
   const { history } = await seedDemo(stores, config, opts.password, { now: (opts.clock ?? (() => new Date()))().getTime(), hourlyHistoryDays: opts.hourlyHistoryDays ?? 7, ...(opts.historyInBackground ? { historyInBackground: true } : {}) });
-  const demo = await buildDemoApp({ config, stores, sessionKey: demoSessionKey(opts.password), ...(opts.clock ? { clock: opts.clock } : {}), ...(opts.logger === false ? { logger: false } : {}) });
+  const demo = await buildDemoApp({ config, stores, sessionKey: demoSessionKey(opts.password), ...(opts.clock ? { clock: opts.clock } : {}), ...(opts.logger === false ? { logger: false } : {}), ...(opts.simulateOnRequest === false ? { simulateOnRequest: false } : {}) });
   return {
     ...demo, endpoint, historyReady: history,
     async stop() { await history; await demo.settle(); await demo.app.close(); await new Promise<void>((ok) => ddb.close(() => ok())); },

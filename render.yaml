@@ -19,6 +19,11 @@ services:
         value: demo
       - key: NODE_OPTIONS
         value: --max-old-space-size=400
+      # The free plan has a small share of one processor: simulated devices report every 30 s.
+      - key: DEFAULT_INTERVAL_SEC
+        value: "30"
+      - key: DEMO_HISTORY_DAYS
+        value: "3"
       # The Vercel address passes /api requests here; allow requests from its pages.
       - key: WEB_ORIGIN
         value: https://kgp-iot-console.vercel.app

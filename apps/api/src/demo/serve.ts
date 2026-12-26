@@ -44,7 +44,11 @@ function sendFile(req: IncomingMessage, res: ServerResponse) {
 }
 
 const started = Date.now();
-const demo = await startDemo({ password: process.env.DEMO_PASSWORD ?? '', env: process.env, logger: false, historyInBackground: true });
+// A small free server: history of the last DEMO_HISTORY_DAYS days in hourly detail (default 3), filled
+// in the background after start; the simulation moves on the timer below, not inside requests.
+process.env.DEFAULT_INTERVAL_SEC ??= '30'; // simulated devices report every 30 s unless set
+const historyDays = Math.min(7, Math.max(1, Number(process.env.DEMO_HISTORY_DAYS ?? 3) || 3));
+const demo = await startDemo({ password: process.env.DEMO_PASSWORD ?? '', env: process.env, logger: false, historyInBackground: true, hourlyHistoryDays: historyDays, simulateOnRequest: false });
 await demo.app.ready();
 
 const server = createServer((req, res) => {
