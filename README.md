@@ -138,6 +138,13 @@ about 15 minutes without visitors; the next visit takes about a minute and the d
 
 Locally, the same thing: `pnpm --filter @kgp/web build && DEMO_PASSWORD=… pnpm --filter @kgp/api demo-serve`.
 
+### On Vercel (https://kgp-iot-console.vercel.app)
+
+Every push to `main` on GitHub deploys automatically: Vercel runs `node infra/vercel-build.mjs` (see
+`vercel.json`) and publishes the result. Pushes to other branches make preview deployments behind
+Vercel's sign-in. Settings on Vercel: `DEMO_PASSWORD` (sensitive) and `ENABLE_EXPERIMENTAL_COREPACK=1`
+(so Vercel uses the pnpm version in `package.json`). By hand: `node infra/vercel-build.mjs && vercel deploy --prebuilt --prod`.
+
 ### On Vercel with shared AWS tables (needs a paid AWS account)
 
 Vercel runs several copies of the function, so the in-memory demo signs people out at random there.
