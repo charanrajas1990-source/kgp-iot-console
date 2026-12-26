@@ -1,5 +1,5 @@
 import {
-  can, connectivity, getType, limitBreach,
+  can, connectivity, deviceAllowed, getType, limitBreach, seesEverything, siteAllowed,
   type Connectivity, type FleetDevice, type FleetResponse, type Principal, type SiteDto,
 } from '@kgp/shared';
 import type { AlertRuleShape } from '@kgp/shared';
@@ -46,19 +46,38 @@ export function problemRank(d: FleetDevice): number {
   return 3;
 }
 
-export async function allowedSites(stores: Stores, p: Principal): Promise<Site[]> {
-  const sites = await stores.sites.list();
-  return sites.filter((s) => can(p, 'view', s.id)).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+const bySiteOrder = (a: Site, b: Site) => a.order - b.order || a.name.localeCompare(b.name);
+
+/** True when location access alone decides what this user sees (no single devices, no vendor company). */
+export const bySiteOnly = (p: Principal) => seesEverything(p) || (p.role !== 'Vendor' && !p.vendor && !(p.deviceIds?.length));
+
+/** Every device the user reaches, with its location. Archived devices are left out. */
+export async function visibleDevicesWithSites(stores: Stores, p: Principal): Promise<{ sites: Site[]; devices: { device: DeviceWithState; site: Site }[] }> {
+  const all = (await stores.sites.list()).sort(bySiteOrder);
+  const scan = bySiteOnly(p) ? all.filter((s) => siteAllowed(p, s.id) || seesEverything(p)) : all;
+  const lists = await Promise.all(scan.map((s) => stores.devices.listBySite(s.id)));
+  const devices = lists.flatMap((list, i) => list.filter((d) => !d.device.archivedAt && deviceAllowed(p, d.device)).map((d) => ({ device: d, site: scan[i]! })));
+  const withDevices = new Set(devices.map((d) => d.site.id));
+  const sites = scan.filter((s) => siteAllowed(p, s.id) || seesEverything(p) || withDevices.has(s.id));
+  return { sites, devices };
 }
 
-/** Every device the user may see, one index query per allowed site. */
+/** Locations the user may see: assigned ones, plus those holding a device they reach. */
+export async function allowedSites(stores: Stores, p: Principal): Promise<Site[]> {
+  if (bySiteOnly(p)) return (await stores.sites.list()).filter((s) => can(p, 'view', s.id)).sort(bySiteOrder);
+  return (await visibleDevicesWithSites(stores, p)).sites;
+}
+
+/** Every device the user may see. */
 export async function loadVisibleDevices(stores: Stores, p: Principal, now: Date): Promise<{ sites: Site[]; devices: FleetDevice[] }> {
-  const sites = await allowedSites(stores, p);
-  const [lists, rules] = await Promise.all([Promise.all(sites.map((s) => stores.devices.listBySite(s.id))), ruleCache.get(stores, now.getTime())]);
-  const devices = lists.flatMap((list, i) =>
-    list.filter((d) => !d.device.archivedAt).map((d) => toFleetDevice(d, sites[i]!.name, now, effectiveRule(rules, d.device))),
-  );
-  return { sites, devices };
+  const [{ sites, devices }, rules] = await Promise.all([visibleDevicesWithSites(stores, p), ruleCache.get(stores, now.getTime())]);
+  return { sites, devices: devices.map((d) => toFleetDevice(d.device, d.site.name, now, effectiveRule(rules, d.device.device))) };
+}
+
+/** Ids of every device the user reaches, or '*' for all; used to filter live messages. */
+export async function visibleDeviceIds(stores: Stores, p: Principal): Promise<Set<string> | '*'> {
+  if (seesEverything(p)) return '*';
+  return new Set((await visibleDevicesWithSites(stores, p)).devices.map((d) => d.device.device.id));
 }
 
 export async function listFleet(stores: Stores, p: Principal, f: FleetFilters, now: Date): Promise<FleetResponse> {
@@ -83,4 +102,11 @@ export async function listFleet(stores: Stores, p: Principal, f: FleetFilters, n
   const start = (f.page - 1) * f.pageSize;
   const siteDtos: SiteDto[] = sites.map((s) => ({ id: s.id, name: s.name, order: s.order }));
   return { devices: filtered.slice(start, start + f.pageSize), total: filtered.length, counts, sites: siteDtos, page: f.page, pageSize: f.pageSize, generatedAt: now.toISOString() };
+}
+
+/** For live connections: the device list when location access alone does not decide, else undefined. */
+export async function liveDeviceIds(stores: Stores, p: Principal): Promise<string[] | undefined> {
+  if (bySiteOnly(p)) return undefined;
+  const ids = await visibleDeviceIds(stores, p);
+  return ids === '*' ? undefined : [...ids];
 }

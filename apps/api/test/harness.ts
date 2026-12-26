@@ -86,11 +86,11 @@ export async function seedBasic(stores: Stores) {
   await stores.devices.create({ ...base, id: 'dev_bin', slug: 'market-smart-dustbin-04', name: 'MARKET-SMART-DUSTBIN-04', typeKey: 'dustbin', siteId: 'site_b', network: 'LTE' });
 }
 
-export async function createUser(stores: Stores, role: Role, siteIds: string[] | '*', opts: { mustChange?: boolean } = {}) {
+export async function createUser(stores: Stores, role: Role, siteIds: string[] | '*', opts: { mustChange?: boolean; vendor?: string; deviceIds?: string[] } = {}) {
   const password = `pw-${randomBytes(8).toString('hex')}`;
   const id = `usr_${randomBytes(4).toString('hex')}`;
   const email = `${id}@example.test`;
-  await stores.users.create({ id, email, name: `${role} ${id}`, role, siteIds, passwordHash: await hashPassword(password), mustChangePassword: opts.mustChange ?? false, createdAt: new Date().toISOString() });
+  await stores.users.create({ id, email, name: `${role} ${id}`, role, siteIds, passwordHash: await hashPassword(password), mustChangePassword: opts.mustChange ?? false, createdAt: new Date().toISOString(), ...(opts.vendor ? { vendor: opts.vendor } : {}), ...(opts.deviceIds ? { deviceIds: opts.deviceIds } : {}) });
   return { id, email, password };
 }
 
@@ -138,9 +138,9 @@ export async function waitFor<T>(fn: () => Promise<T | undefined | null | false>
  * A signed-in client without going through /login, so tests that need many users do not trip the
  * per-address sign-in rate limit (which has its own tests).
  */
-export async function signedIn(h: Pick<Harness, 'stores' | 'apiUrl'>, role: Role, siteIds: string[] | '*') {
+export async function signedIn(h: Pick<Harness, 'stores' | 'apiUrl'>, role: Role, siteIds: string[] | '*', opts: { vendor?: string; deviceIds?: string[] } = {}) {
   const { sha256 } = await import('../src/domain/auth.ts');
-  const u = await createUser(h.stores, role, siteIds);
+  const u = await createUser(h.stores, role, siteIds, opts);
   const raw = randomBytes(32).toString('base64url');
   const csrf = randomBytes(16).toString('base64url');
   const now = new Date();

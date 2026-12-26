@@ -26,7 +26,8 @@ async function visibleDevices(deps: DomainDeps, actor: AuthedUser, siteId?: stri
   const sites = (await allowedSites(deps.stores, actor)).filter((s) => !siteId || s.id === siteId);
   if (siteId && sites.length === 0) throw new NotFoundError('This site does not exist or you cannot see it.');
   const lists = await Promise.all(sites.map((s) => deps.stores.devices.listBySite(s.id)));
-  return lists.flatMap((l, i) => l.map((d) => ({ device: d.device, site: sites[i]! })));
+  // Archived devices stay in reports for the months they were active; access is checked per device.
+  return lists.flatMap((l, i) => l.filter((d) => can(actor, 'view', d.device)).map((d) => ({ device: d.device, site: sites[i]! })));
 }
 
 // ---------------------------------------------------------------- monthly report
@@ -115,7 +116,7 @@ export const READINGS_CSV_MAX_DAYS = 31;
 
 export async function readingsCsv(deps: DomainDeps, actor: AuthedUser, deviceId: string, from: string, to: string): Promise<{ name: string; body: string }> {
   const d = await deps.stores.devices.getMeta(deviceId);
-  if (!d || !can(actor, 'view', d.siteId)) throw new NotFoundError('This device does not exist or you cannot see it.');
+  if (!d || !can(actor, 'view', d)) throw new NotFoundError('This device does not exist or you cannot see it.');
   const f = Date.parse(from); const t = Date.parse(to);
   if (!Number.isFinite(f) || !Number.isFinite(t) || t <= f) throw new InputError(['Choose a start that is before the end.']);
   if (t - f > READINGS_CSV_MAX_DAYS * 86400_000) throw new InputError([`Export at most ${READINGS_CSV_MAX_DAYS} days of readings at a time.`]);
@@ -169,7 +170,7 @@ export async function compareDevices(deps: DomainDeps, actor: AuthedUser, device
   const devices: Device[] = [];
   for (const id of ids) {
     const d = await deps.stores.devices.getMeta(id);
-    if (!d || !can(actor, 'view', d.siteId)) throw new NotFoundError('A chosen device does not exist or you cannot see it.');
+    if (!d || !can(actor, 'view', d)) throw new NotFoundError('A chosen device does not exist or you cannot see it.');
     devices.push(d);
   }
   if (new Set(devices.map((d) => d.typeKey)).size > 1) throw new InputError(['Compare devices of the same type.']);

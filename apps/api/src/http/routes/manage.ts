@@ -12,7 +12,7 @@ import {
 } from '../../domain/devices.ts';
 import { listDiscovered, setDiscoveredStatus } from '../../domain/discovered.ts';
 import { createSite, deleteSite, listSitesAdmin, updateSite } from '../../domain/sites.ts';
-import { createUser, listUsers, resetPassword, setUserDisabled, updateUser } from '../../domain/users.ts';
+import { createUser, listUsers, resetPassword, resetTwoStep, setUserDisabled, updateUser, userFormOptions } from '../../domain/users.ts';
 import { requireRole, type AppDeps } from '../app.ts';
 
 const id = z.string().min(1).max(64);
@@ -146,11 +146,16 @@ export const manageRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app
       const { principal } = requireRole(req, 'manageUsers');
       return { users: await listUsers(deps, principal) };
     });
-    app.post('/manage/users', { schema: { body: z.object({ name: text(200), email: text(200), role, siteIds, alertEmails: z.boolean().optional() }) } }, async (req, reply) => {
+    const person = { name: text(200), phone: z.string().max(30).optional(), role, siteIds, deviceIds: z.array(text(64)).max(500).optional(), vendor: z.string().max(100).optional(), alertEmails: z.boolean().optional() };
+    app.get('/manage/users/options', async (req) => {
+      const { principal } = requireRole(req, 'manageUsers');
+      return userFormOptions(deps, principal);
+    });
+    app.post('/manage/users', { schema: { body: z.object({ ...person, email: text(200) }) } }, async (req, reply) => {
       const { principal } = requireRole(req, 'manageUsers');
       return reply.status(201).send(await createUser(userDeps, principal, req.body));
     });
-    app.put('/manage/users/:id', { schema: { params: z.object({ id }), body: z.object({ name: text(200), role, siteIds, alertEmails: z.boolean().optional() }) } }, async (req) => {
+    app.put('/manage/users/:id', { schema: { params: z.object({ id }), body: z.object(person) } }, async (req) => {
       const { principal } = requireRole(req, 'manageUsers');
       return { user: await updateUser(userDeps, principal, req.params.id, req.body) };
     });
@@ -161,6 +166,10 @@ export const manageRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app
     app.post('/manage/users/:id/enable', { schema: { params: z.object({ id }) } }, async (req) => {
       const { principal } = requireRole(req, 'manageUsers');
       return { user: await setUserDisabled(userDeps, principal, req.params.id, false) };
+    });
+    app.post('/manage/users/:id/reset-two-step', { schema: { params: z.object({ id }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageUsers');
+      return { user: await resetTwoStep(userDeps, principal, req.params.id) };
     });
     app.post('/manage/users/:id/reset-password', { schema: { params: z.object({ id }) } }, async (req) => {
       const { principal } = requireRole(req, 'manageUsers');

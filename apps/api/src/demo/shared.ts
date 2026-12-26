@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { DeleteCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import type { AlertDto, CommandDto, LiveEvent } from '@kgp/shared';
 import { isConditionFailed, type Db } from '../store/db.ts';
-import type { LiveHubLike, LiveReading } from '../live/push.ts';
+import { reaches, type LiveHubLike, type LiveReading } from '../live/push.ts';
 
 const rid = () => randomBytes(6).toString('base64url');
 const ttlAt = (ms: number) => Math.floor(ms / 1000);
@@ -103,7 +103,7 @@ export class SharedLiveLog implements LiveHubLike {
    * Rows after `cursor`, for these sites. Copies write a moment apart, so the next cursor stays a few
    * seconds behind the newest row and rows may come twice; the browser treats repeats as no change.
    */
-  async since(cursor: string | undefined, siteIds: string[] | '*'): Promise<{ cursor: string; events: LiveEvent[] }> {
+  async since(cursor: string | undefined, scope: { siteIds: string[] | '*'; deviceIds?: string[] }): Promise<{ cursor: string; events: LiveEvent[] }> {
     const now = this.clock().getTime();
     const floor = new Date(now - 60_000).toISOString();
     const from = cursor && cursor > floor ? cursor : undefined;
@@ -122,10 +122,10 @@ export class SharedLiveLog implements LiveHubLike {
     const latest = new Map<string, { deviceId: string; at: string; values: Record<string, number | string> }>();
     const others: LiveEvent[] = [];
     for (const i of items) {
-      if (siteIds !== '*' && !siteIds.includes(i.siteId as string)) continue;
       const ev = JSON.parse(i.ev as string) as LiveEvent;
-      if (ev.type === 'readings') for (const it of ev.items) latest.set(it.deviceId, { ...it, values: { ...(latest.get(it.deviceId)?.values ?? {}), ...it.values } });
-      else others.push(ev);
+      const site = i.siteId as string;
+      if (ev.type === 'readings') for (const it of ev.items.filter((x) => reaches(scope, site, x.deviceId))) latest.set(it.deviceId, { ...it, values: { ...(latest.get(it.deviceId)?.values ?? {}), ...it.values } });
+      else if (ev.type === 'command' ? reaches(scope, site, ev.command.deviceId) : ev.type === 'alert' ? reaches(scope, site, ev.alert.deviceId) : reaches(scope, site, '')) others.push(ev);
     }
     const events: LiveEvent[] = [...others];
     if (latest.size) events.unshift({ type: 'readings', items: [...latest.values()] });

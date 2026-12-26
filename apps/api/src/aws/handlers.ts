@@ -3,6 +3,7 @@
  * local database. Entry points: api.ts, ws.ts, ingest.ts, scheduled.ts in this folder.
  */
 import { evaluateReading, sweepOffline, type AlertDeps } from '../domain/alerts.ts';
+import { liveDeviceIds } from '../domain/fleet.ts';
 import { redeemWsTicket } from '../domain/auth.ts';
 import { handleStatusMessage, sweepCommands, type CommandDeps } from '../domain/commands.ts';
 import { ingestTelemetry, type IngestHealth } from '../domain/ingest.ts';
@@ -115,7 +116,8 @@ export async function handleWsEvent(d: Pick<HandlerDeps, 'config' | 'stores' | '
     if (!origin || !d.config.allowedOrigins.includes(origin)) return { statusCode: 403 };
     const user = await redeemWsTicket(d, ev.queryStringParameters?.ticket ?? undefined);
     if (!user) return { statusCode: 401 };
-    await d.stores.ephemeral.putWsConnection({ connectionId, userId: user.id, siteIds: user.siteIds, connectedAt: d.clock().toISOString() });
+    const deviceIds = await liveDeviceIds(d.stores, user);
+    await d.stores.ephemeral.putWsConnection({ connectionId, userId: user.id, siteIds: user.siteIds, ...(deviceIds ? { deviceIds } : {}), connectedAt: d.clock().toISOString() });
     return { statusCode: 200 };
   }
   if (routeKey === '$disconnect') {

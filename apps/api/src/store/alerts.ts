@@ -41,6 +41,8 @@ export interface StoredRule extends AlertRuleShape {
 
 export interface Settings {
   alertEmails: boolean;
+  /** Everyone must set up the authenticator-app second step (scope USR-09). */
+  requireTwoStep?: boolean;
   /** Printed on invoices (Phase 5). Missing until an Admin fills it in. */
   seller?: { name: string; address: string; phone: string; email: string };
   updatedAt?: string;

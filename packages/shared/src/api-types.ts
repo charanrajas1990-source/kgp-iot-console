@@ -9,7 +9,14 @@ export interface Me {
   email: string;
   role: Role;
   siteIds: string[] | '*';
+  deviceIds?: string[];
+  vendor?: string;
+  phone?: string;
   mustChangePassword: boolean;
+  /** The authenticator-app second step is set up for this person. */
+  twoStep: boolean;
+  /** An Admin made the second step compulsory and this person has not set it up yet. */
+  mustSetUpTwoStep: boolean;
   csrfToken: string;
   features: Record<FeatureKey, boolean>;
   environment: 'local' | 'test' | 'production' | 'demo';
@@ -159,22 +166,44 @@ export interface UserDto {
   id: string;
   name: string;
   email: string;
+  phone?: string;
   role: Role;
   siteIds: string[] | '*';
+  /** Single devices assigned outside the user's locations. */
+  deviceIds: string[];
+  /** Vendor company, for Vendors and the Workers under them. */
+  vendor?: string;
   mustChangePassword: boolean;
   disabled: boolean;
   createdAt: string;
   passwordChangedAt?: string;
-  /** Receives alert emails for their sites (Admins and Operators only). */
+  lastSignInAt?: string;
+  /** The authenticator-app second step is set up. */
+  twoStep: boolean;
+  /** Receives alert emails for the devices they reach (not Viewers). */
   alertEmails: boolean;
 }
 
 export interface UserInput {
   name: string;
   email: string;
+  phone?: string;
   role: Role;
   siteIds: string[] | '*';
+  deviceIds?: string[];
+  vendor?: string;
   alertEmails?: boolean;
+}
+
+/** What the "Add user" form may offer this person: an Admin any role; a Vendor only its own company. */
+export interface UserFormOptions {
+  roles: Role[];
+  /** Fixed company for a Vendor's users; absent for an Admin, who types or picks one. */
+  fixedVendor?: string;
+  /** Known vendor companies (from devices and users), for the Admin's picker. */
+  vendors: string[];
+  sites: { id: string; name: string }[];
+  devices: { id: string; name: string; siteName: string; vendor?: string }[];
 }
 
 /** Returned once when a user is created or a password is reset. It is never stored in plain text. */
@@ -374,6 +403,8 @@ export interface DeviceRuleDto extends AlertRuleShape {
 
 export interface SettingsDto {
   alertEmails: boolean;
+  /** Everyone must use the authenticator-app second step. */
+  requireTwoStep: boolean;
   email: { transport: 'outbox' | 'ses' | 'off'; from: string; configured: boolean; problem?: string };
   commandTimeoutSec: number;
   offlineAfter: string;
@@ -548,4 +579,14 @@ export interface DailySeries {
   days: string[];
   unit: string;
   series: { key: string; label: string; values: (number | null)[] }[];
+}
+
+/** One signed-in browser of the current person, for "My profile". */
+export interface SessionDto {
+  id: string;
+  createdAt: string;
+  lastUsedAt: string;
+  ip?: string;
+  device?: string;
+  current: boolean;
 }

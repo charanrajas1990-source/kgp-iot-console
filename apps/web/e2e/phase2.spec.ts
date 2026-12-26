@@ -69,7 +69,7 @@ test('users: add a Viewer who must set a password, and who sees no admin screens
   await form.getByLabel('Name').fill('Test Viewer');
   await form.getByLabel('Email').fill(email);
   await form.getByText('Viewer', { exact: true }).click();
-  await form.getByText('Palakollu').click();
+  await form.getByRole('checkbox', { name: 'Palakollu', exact: true }).check();
   await shot(page, info, 'p2-user-form');
   await form.getByRole('button', { name: 'Add user' }).click();
   const otpDialog = page.getByRole('alertdialog');

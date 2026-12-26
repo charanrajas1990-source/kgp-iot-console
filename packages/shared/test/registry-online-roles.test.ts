@@ -51,14 +51,16 @@ describe('online rule', () => {
   });
 });
 
-describe('permissions table (brief section 5)', () => {
+describe('permissions table (client scope section 6.1)', () => {
   const expected: Record<Action, Role[]> = {
-    view: ['Admin', 'Operator', 'Viewer'], control: ['Admin', 'Operator'], acknowledgeAlerts: ['Admin', 'Operator'],
-    generateBills: ['Admin', 'Operator'], manageDevices: ['Admin'], ota: ['Admin'], manageUsers: ['Admin'],
-    manageTariff: ['Admin'], manageSettings: ['Admin'], viewAudit: ['Admin'], viewLiveMessages: ['Admin'],
+    view: ['Admin', 'Vendor', 'Operator', 'Viewer'], control: ['Admin', 'Vendor', 'Operator'], reboot: ['Admin', 'Vendor', 'Operator'],
+    bulkCommands: ['Admin', 'Vendor'], editSchedules: ['Admin', 'Vendor'], viewAutomation: ['Admin', 'Vendor', 'Operator'],
+    editAutomation: ['Admin', 'Vendor'], acknowledgeAlerts: ['Admin', 'Vendor', 'Operator'], exportReports: ['Admin', 'Vendor'],
+    generateBills: ['Admin', 'Operator'], manageDevices: ['Admin'], ota: ['Admin'], manageUsers: ['Admin', 'Vendor'], approve: ['Admin'],
+    manageTariff: ['Admin'], manageSettings: ['Admin'], viewAudit: ['Admin', 'Vendor', 'Operator'], viewLiveMessages: ['Admin'],
   };
   for (const [action, roles] of Object.entries(expected) as [Action, Role[]][]) {
-    for (const role of ['Admin', 'Operator', 'Viewer'] as Role[]) {
+    for (const role of ['Admin', 'Vendor', 'Operator', 'Viewer'] as Role[]) {
       it(`${role} ${roles.includes(role) ? 'may' : 'may not'} ${action}`, () => expect(roleAllows(role, action)).toBe(roles.includes(role)));
     }
   }

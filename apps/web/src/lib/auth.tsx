@@ -8,7 +8,11 @@ type AuthState = { status: 'loading' } | { status: 'signedOut' } | { status: 'si
 
 interface AuthApi {
   state: AuthState;
-  login(email: string, password: string): Promise<Me>;
+  /** Signs in, or returns a challenge when the authenticator code is still needed. */
+  login(email: string, password: string): Promise<Me | { challenge: string }>;
+  secondStep(challenge: string, code: string): Promise<Me>;
+  /** Takes a fresh copy of "me" from the server, after a change on My profile. */
+  refresh(me: Me): void;
   logout(): Promise<void>;
   changePassword(current: string, next: string): Promise<void>;
 }
@@ -39,11 +43,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value: AuthApi = {
     state,
     async login(email, password) {
-      const me = await api<Me>('POST', '/auth/login', { email, password });
+      const r = await api<Me | { code: 'SECOND_STEP'; challenge: string }>('POST', '/auth/login', { email, password });
+      if ('challenge' in r) return { challenge: r.challenge };
       await clearSavedData(); // nothing from a previous person stays on this device
+      signedIn(r);
+      return r;
+    },
+    async secondStep(challenge, code) {
+      const me = await api<Me>('POST', '/auth/login/second-step', { challenge, code });
+      await clearSavedData();
       signedIn(me);
       return me;
     },
+    refresh(me) { signedIn(me); },
     async logout() {
       try { await api('POST', '/auth/logout'); } finally { signedOut(); }
     },

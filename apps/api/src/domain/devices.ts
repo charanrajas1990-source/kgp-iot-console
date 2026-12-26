@@ -77,7 +77,7 @@ export async function listManagedDevices(deps: DomainDeps, actor: AuthedUser): P
 async function loadManaged(deps: DomainDeps, actor: AuthedUser, id: string): Promise<Device> {
   const d = await deps.stores.devices.getMeta(id);
   // A device at a site the user cannot see does not exist for them.
-  if (!d || !can(actor, 'view', d.siteId)) throw new NotFoundError('This device does not exist, or you do not have access to its site.');
+  if (!d || !can(actor, 'view', d)) throw new NotFoundError('This device does not exist, or you do not have access to its site.');
   if (!can(actor, 'manageDevices', d.siteId)) throw new ForbiddenError('Only an Admin can change devices.');
   return d;
 }

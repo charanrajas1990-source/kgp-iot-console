@@ -271,6 +271,8 @@ describe('reboot', () => {
   });
 
   it('reboot many needs the exact number typed, then sends one command per device', async () => {
+    // Bulk commands are for Admins and Vendors (scope 6.1); this Admin is limited to site_a.
+    const op = await signedIn(h, 'Admin', ['site_a']);
     await report('d_json');
     await report('d_valve', { flowRate: 10 });
     const cand = await op.client.req('GET', '/api/commands/reboot-candidates');

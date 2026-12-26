@@ -8,6 +8,16 @@ export interface User {
   name: string;
   role: Role;
   siteIds: string[] | '*';
+  /** Single devices assigned outside the user's locations. */
+  deviceIds?: string[];
+  /** Vendor company, for Vendors and the Workers under them. */
+  vendor?: string;
+  phone?: string;
+  /** Who created this user (a Vendor sees the users it created and its company's users). */
+  createdBy?: string;
+  lastSignInAt?: string;
+  /** Authenticator-app secret (base32), present once the second step is set up. */
+  totpSecret?: string;
   passwordHash: string;
   mustChangePassword: boolean;
   createdAt: string;
@@ -71,16 +81,20 @@ export class UserRepo {
 
   /** Saves name, role, sites, alert emails and the disabled flag. Email and password are changed elsewhere. */
   async update(next: User): Promise<void> {
-    const sets = ['#n = :n', '#r = :r', 'siteIds = :s', 'GSI1SK = :k', 'alertEmails = :ae'];
-    if (next.disabledAt) sets.push('disabledAt = :d');
+    const sets = ['#n = :n', '#r = :r', 'siteIds = :s', 'GSI1SK = :k', 'alertEmails = :ae', 'deviceIds = :dv'];
+    const removes: string[] = [];
+    if (next.disabledAt) sets.push('disabledAt = :d'); else removes.push('disabledAt');
+    if (next.vendor) sets.push('vendor = :v'); else removes.push('vendor');
+    if (next.phone) sets.push('phone = :ph'); else removes.push('phone');
     await this.db.doc.send(new UpdateCommand({
       TableName: this.db.t.main, Key: { PK: `USER#${next.id}`, SK: 'META' },
-      UpdateExpression: `SET ${sets.join(', ')}${next.disabledAt ? '' : ' REMOVE disabledAt'}`,
+      UpdateExpression: `SET ${sets.join(', ')}${removes.length ? ` REMOVE ${removes.join(', ')}` : ''}`,
       ConditionExpression: 'attribute_exists(PK)',
       ExpressionAttributeNames: { '#n': 'name', '#r': 'role' },
       ExpressionAttributeValues: {
         ':n': next.name, ':r': next.role, ':s': next.siteIds, ':k': next.name.toLowerCase(), ':ae': next.alertEmails ?? true,
-        ...(next.disabledAt ? { ':d': next.disabledAt } : {}),
+        ':dv': next.deviceIds ?? [],
+        ...(next.disabledAt ? { ':d': next.disabledAt } : {}), ...(next.vendor ? { ':v': next.vendor } : {}), ...(next.phone ? { ':ph': next.phone } : {}),
       },
     }));
   }
@@ -138,6 +152,23 @@ export class UserRepo {
       ExclusiveStartKey = r.LastEvaluatedKey;
     } while (ExclusiveStartKey);
     return out;
+  }
+
+  /** Records a successful sign-in, for the user list. */
+  async touchSignIn(id: string, at: string): Promise<void> {
+    await this.db.doc.send(new UpdateCommand({
+      TableName: this.db.t.main, Key: { PK: `USER#${id}`, SK: 'META' }, UpdateExpression: 'SET lastSignInAt = :at',
+      ConditionExpression: 'attribute_exists(PK)', ExpressionAttributeValues: { ':at': at },
+    }));
+  }
+
+  /** Sets or removes the authenticator-app secret. */
+  async setTotp(id: string, secret: string | null): Promise<void> {
+    await this.db.doc.send(new UpdateCommand({
+      TableName: this.db.t.main, Key: { PK: `USER#${id}`, SK: 'META' },
+      UpdateExpression: secret ? 'SET totpSecret = :s' : 'REMOVE totpSecret',
+      ConditionExpression: 'attribute_exists(PK)', ...(secret ? { ExpressionAttributeValues: { ':s': secret } } : {}),
+    }));
   }
 
   async setPassword(id: string, passwordHash: string, mustChange: boolean, at: string): Promise<void> {

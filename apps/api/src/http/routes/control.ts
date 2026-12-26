@@ -3,14 +3,14 @@
  * Every route checks role and site on the server.
  */
 import { randomBytes } from 'node:crypto';
-import { FEATURES, OFFLINE_MULTIPLIER, type SettingsDto } from '@kgp/shared';
+import { can, FEATURES, OFFLINE_MULTIPLIER, type SettingsDto } from '@kgp/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { acknowledge, listAlerts, listRules, resetRule, saveRule, type AlertDeps } from '../../domain/alerts.ts';
 import { controlInfo, rebootCandidates, rebootMany, sendCommand, toCommandDto, type CommandDeps } from '../../domain/commands.ts';
-import { NotFoundError } from '../../domain/errors.ts';
+import { InputError, NotFoundError } from '../../domain/errors.ts';
 import { emailProblem } from '../../notify/notifier.ts';
-import { requireAuth, requireRole, type AppDeps } from '../app.ts';
+import { forgetTwoStepSetting, requireAuth, requireRole, type AppDeps } from '../app.ts';
 
 const id = z.string().min(1).max(64).regex(/^[\w-]+$/);
 const ruleBody = z.object({
@@ -46,21 +46,22 @@ export const controlRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (ap
     app.get('/commands/:id', { schema: { params: z.object({ id }) } }, async (req) => {
       const { principal } = requireAuth(req);
       const c = await deps.stores.commands.get(req.params.id);
-      if (!c || !(principal.siteIds === '*' || principal.siteIds.includes(c.siteId))) throw new NotFoundError('Command not found.');
+      const dev = c ? await deps.stores.devices.getMeta(c.deviceId) : null;
+      if (!c || !can(principal, 'view', dev ?? { id: c.deviceId, siteId: c.siteId })) throw new NotFoundError('Command not found.');
       return { command: toCommandDto(c) };
     });
   }
 
   if (FEATURES.reboot) {
     app.get('/commands/reboot-candidates', { schema: { querystring: z.object({ site: id.optional() }) } }, async (req) => {
-      const { user } = requireRole(req, 'control');
+      const { user } = requireRole(req, 'bulkCommands');
       const list = await rebootCandidates(commandDeps, user, req.query.site);
       return { count: list.length, devices: list.slice(0, 200).map((d) => ({ id: d.device.id, name: d.device.name, siteId: d.device.siteId })) };
     });
     app.post('/commands/reboot', {
       schema: { body: z.object({ siteId: id.optional(), confirmCount: z.number().int(), password: z.string().min(1).max(200), reason: z.string().max(400) }) },
     }, async (req, reply) => {
-      const { user } = requireRole(req, 'control');
+      const { user } = requireRole(req, 'bulkCommands');
       return reply.status(202).send(await rebootMany(commandDeps, user, req.body));
     });
   }
@@ -120,6 +121,7 @@ export const controlRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (ap
       const problem = emailProblem(deps.config, deps.notifier.email);
       return {
         alertEmails: s.alertEmails,
+        requireTwoStep: Boolean(s.requireTwoStep),
         email: { transport: deps.config.email.transport, from: deps.config.email.from, configured: deps.notifier.email.configured, ...(problem ? { problem } : {}) },
         commandTimeoutSec: deps.config.commands.timeoutSec,
         offlineAfter: `After ${OFFLINE_MULTIPLIER} missed reports (3 × the device’s reporting interval)`,
@@ -136,6 +138,7 @@ export const controlRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (ap
       schema: {
         body: z.object({
           alertEmails: z.boolean(),
+          requireTwoStep: z.boolean().optional(),
           seller: z.object({ name: sellerText(120).pipe(z.string().trim().min(1)), address: sellerText(400), phone: sellerText(40), email: sellerText(120) }).optional(),
         }),
       },
@@ -146,8 +149,13 @@ export const controlRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (ap
       const seller = req.body.seller
         ? { name: req.body.seller.name.trim(), address: req.body.seller.address.trim(), phone: req.body.seller.phone.trim(), email: req.body.seller.email.trim() }
         : prev.seller;
-      await deps.stores.settings.put({ alertEmails: req.body.alertEmails, ...(seller ? { seller } : {}), updatedAt: now, updatedByName: user.name });
+      const requireTwoStep = req.body.requireTwoStep ?? Boolean(prev.requireTwoStep);
+      // Otherwise the Admin would lock themselves out of this page the moment they save.
+      if (requireTwoStep && !prev.requireTwoStep && !user.totpSecret) throw new InputError(['Set up your own second step in My profile first, then make it compulsory for everyone.']);
+      await deps.stores.settings.put({ alertEmails: req.body.alertEmails, requireTwoStep, ...(seller ? { seller } : {}), updatedAt: now, updatedByName: user.name });
+      forgetTwoStepSetting();
       const changes: string[] = [];
+      if (Boolean(prev.requireTwoStep) !== requireTwoStep) changes.push(`Second step ${requireTwoStep ? 'compulsory for everyone' : 'optional'}`);
       if (prev.alertEmails !== req.body.alertEmails) changes.push(`Alert emails ${req.body.alertEmails ? 'on' : 'off'}`);
       if (req.body.seller && JSON.stringify(prev.seller ?? null) !== JSON.stringify(seller)) changes.push('Invoice details changed');
       if (changes.length) {

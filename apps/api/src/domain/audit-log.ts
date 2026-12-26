@@ -1,8 +1,9 @@
-import { can, istMonthKey, type AuditDto, type AuditPage } from '@kgp/shared';
+import { can, istMonthKey, sameVendor, seesEverything, type AuditDto, type AuditPage } from '@kgp/shared';
 import type { AuditEntry } from '../store/audit.ts';
 import type { AuthedUser } from './auth.ts';
 import type { DomainDeps } from './devices.ts';
 import { ForbiddenError } from './errors.ts';
+import { visibleDeviceIds } from './fleet.ts';
 
 export interface AuditFilters {
   month?: string;
@@ -19,9 +20,11 @@ function toDto(e: AuditEntry): AuditDto {
 }
 
 export async function queryAudit(deps: DomainDeps, actor: AuthedUser, f: AuditFilters): Promise<{ month: string; entries: AuditDto[]; truncated: boolean; actions: string[] }> {
-  if (!can(actor, 'viewAudit')) throw new ForbiddenError('Only an Admin can see the audit log.');
+  if (!can(actor, 'viewAudit')) throw new ForbiddenError('Your role cannot see the audit log.');
   const month = f.month ?? istMonthKey(deps.clock());
-  const { entries, truncated } = await deps.stores.audit.month(month);
+  const { entries: all, truncated } = await deps.stores.audit.month(month);
+  const mine = await auditScope(deps, actor);
+  const entries = all.filter(mine);
   const has = (v: string | undefined, needle: string | undefined) => !needle || (v ?? '').toLowerCase().includes(needle.toLowerCase());
   const out = entries
     .filter((e) => !f.action || e.action === f.action)
@@ -31,6 +34,20 @@ export async function queryAudit(deps: DomainDeps, actor: AuthedUser, f: AuditFi
     .filter((e) => !f.q || [e.action, e.detail, e.reason, e.userName, e.deviceName].some((v) => has(v, f.q)))
     .map(toDto);
   return { month, entries: out, truncated, actions: [...new Set(entries.map((e) => e.action))].sort() };
+}
+
+/**
+ * Which entries this person may read (scope section 6.1): an Admin all of them; a Vendor the actions
+ * of its company's users and anything about its company's devices; an Operator only their own actions.
+ */
+async function auditScope(deps: DomainDeps, actor: AuthedUser): Promise<(e: AuditEntry) => boolean> {
+  if (seesEverything(actor)) return () => true;
+  if (actor.role === 'Vendor') {
+    const [ids, users] = await Promise.all([visibleDeviceIds(deps.stores, actor), deps.stores.users.list()]);
+    const team = new Set(users.filter((u) => u.id === actor.id || sameVendor(u.vendor, actor.vendor)).map((u) => u.id));
+    return (e) => (e.userId !== undefined && team.has(e.userId)) || (e.deviceId !== undefined && ids !== '*' && ids.has(e.deviceId));
+  }
+  return (e) => e.userId === actor.id;
 }
 
 export async function auditPage(deps: DomainDeps, actor: AuthedUser, f: AuditFilters, page: number, pageSize: number): Promise<AuditPage & { actions: string[] }> {

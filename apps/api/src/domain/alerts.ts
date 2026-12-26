@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
-  can, connectivity, DEVICE_TYPES, formatDateTime, formatNumber, getMetric, getType, limitBreach,
+  can, connectivity, deviceAllowed, DEVICE_TYPES, formatDateTime, formatNumber, getMetric, getType, limitBreach,
   type AlertDto, type AlertRuleShape, type AlertsPage, type DeviceRuleDto, type DeviceTypeDef, type EmailStatus, type Principal, type TypeRuleDto,
 } from '@kgp/shared';
 import type { Config } from '../config.ts';
@@ -12,7 +12,7 @@ import type { Stores } from '../store/index.ts';
 import type { User } from '../store/users.ts';
 import { toPrincipal } from './auth.ts';
 import { ConflictError, ForbiddenError, InputError, NotFoundError } from './errors.ts';
-import { allowedSites } from './fleet.ts';
+import { allowedSites, visibleDeviceIds } from './fleet.ts';
 
 export interface AlertDeps {
   stores: Stores;
@@ -103,9 +103,10 @@ async function notify(deps: AlertDeps, alert: Alert, siteName: string, wantEmail
   const settings = await deps.stores.settings.get();
   if (!settings.alertEmails) return 'off';
   if (!deps.email.configured) return 'not_configured';
-  const users = await deps.stores.users.list();
+  const [users, dev] = await Promise.all([deps.stores.users.list(), deps.stores.devices.getMeta(alert.deviceId)]);
+  const scope = dev ?? { id: alert.deviceId, siteId: alert.siteId };
   const to = users
-    .filter((u) => !u.disabledAt && u.role !== 'Viewer' && (u.alertEmails ?? true) && (u.siteIds === '*' || u.siteIds.includes(alert.siteId)))
+    .filter((u) => !u.disabledAt && u.role !== 'Viewer' && (u.alertEmails ?? true) && deviceAllowed(toPrincipal(u), scope))
     .map((u) => u.email);
   if (to.length === 0) return 'no_recipients';
   const type = getType(alert.typeKey);
@@ -226,7 +227,7 @@ export interface AlertQuery {
 
 /** Everything the person may see: active alerts of any age plus the last `days` days. */
 async function visibleAlerts(deps: Pick<AlertDeps, 'stores' | 'clock'>, p: Principal, days: number): Promise<{ alerts: Alert[]; names: Map<string, string> }> {
-  const sites = await allowedSites(deps.stores, p);
+  const [sites, ids] = await Promise.all([allowedSites(deps.stores, p), visibleDeviceIds(deps.stores, p)]);
   const allowed = new Set(sites.map((s) => s.id));
   const since = new Date(deps.clock().getTime() - days * 86400_000).toISOString();
   const [recent, active] = await Promise.all([
@@ -234,7 +235,7 @@ async function visibleAlerts(deps: Pick<AlertDeps, 'stores' | 'clock'>, p: Princ
     deps.stores.alerts.active(),
   ]);
   const byId = new Map<string, Alert>();
-  for (const a of [...recent, ...active]) if (allowed.has(a.siteId)) byId.set(a.id, a);
+  for (const a of [...recent, ...active]) if (allowed.has(a.siteId) && (ids === '*' || ids.has(a.deviceId))) byId.set(a.id, a);
   const alerts = [...byId.values()].sort((a, b) => (a.openedAt < b.openedAt ? 1 : -1));
   return { alerts, names: new Map(sites.map((s) => [s.id, s.name])) };
 }
@@ -256,8 +257,9 @@ export async function listAlerts(deps: Pick<AlertDeps, 'stores' | 'clock'>, p: P
 export async function acknowledge(deps: AlertDeps, user: User, id: string, note: string): Promise<AlertDto> {
   const p = toPrincipal(user);
   const a = await deps.stores.alerts.get(id);
-  if (!a || !can(p, 'view', a.siteId)) throw new NotFoundError('This alert does not exist, or you do not have access to its site.');
-  if (!can(p, 'acknowledgeAlerts', a.siteId)) throw new ForbiddenError('Your role can see alerts but cannot acknowledge them.');
+  const dev = a ? (await deps.stores.devices.getMeta(a.deviceId)) ?? { id: a.deviceId, siteId: a.siteId } : null;
+  if (!a || !dev || !can(p, 'view', dev)) throw new NotFoundError('This alert does not exist, or you do not have access to its device.');
+  if (!can(p, 'acknowledgeAlerts', dev)) throw new ForbiddenError('Your role can see alerts but cannot acknowledge them.');
   const clean = note.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
   if (clean.length < 3) throw new InputError(['Write a short note about what was done or checked (at least 3 characters).']);
   if (clean.length > 500) throw new InputError(['Keep the note to 500 characters or fewer.']);

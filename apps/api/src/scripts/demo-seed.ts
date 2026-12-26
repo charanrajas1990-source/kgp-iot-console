@@ -19,4 +19,4 @@ const stores = createStores(config);
 await ensureTables(stores.db, { pitr: false, waitForActive: !config.ddbEndpoint });
 console.log('Tables ready. Writing the sample fleet, history and demo accounts …');
 await seedDemo(stores, config, password, { hourlyHistoryDays: 35, olderDayStepMin: 15 });
-console.log('Done. Sign in as admin@demo.kgp.invalid, operator@demo.kgp.invalid or viewer@demo.kgp.invalid.');
+console.log('Done. Sign in as admin@demo.kgp.invalid, vendor@demo.kgp.invalid, operator@demo.kgp.invalid or viewer@demo.kgp.invalid.');

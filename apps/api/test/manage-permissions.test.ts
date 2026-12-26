@@ -18,7 +18,7 @@ const body = {
 };
 
 /** Every Phase 2 route. `admin` is the status an all-sites Admin gets; everyone else must get 403. */
-const routes = (): { method: string; path: string; body?: unknown; admin: number[]; operatorView?: boolean }[] => [
+const routes = (): { method: string; path: string; body?: unknown; admin: number[]; also?: Role[] }[] => [
   { method: 'GET', path: '/api/manage/devices', admin: [200] },
   { method: 'GET', path: '/api/manage/devices/export', admin: [200] },
   { method: 'GET', path: '/api/manage/devices/template', admin: [200] },
@@ -41,19 +41,21 @@ const routes = (): { method: string; path: string; body?: unknown; admin: number
   { method: 'POST', path: `/api/manage/users/${victimId}/disable`, admin: [200] },
   { method: 'POST', path: `/api/manage/users/${victimId}/enable`, admin: [200] },
   { method: 'POST', path: `/api/manage/users/${victimId}/reset-password`, admin: [200] },
-  { method: 'GET', path: '/api/manage/audit', admin: [200] },
-  { method: 'GET', path: '/api/manage/audit.csv', admin: [200] },
+  // Vendors and Operators open the audit log, limited to their own part (tested below).
+  { method: 'GET', path: '/api/manage/audit', admin: [200], also: ['Vendor', 'Operator'] },
+  { method: 'GET', path: '/api/manage/audit.csv', admin: [200], also: ['Vendor', 'Operator'] },
   { method: 'GET', path: '/api/manage/messages', admin: [200] },
   { method: 'GET', path: '/api/manage/messages/rejected', admin: [200] },
 ];
 
 describe('every Phase 2 route as every role', () => {
-  for (const role of ['Admin', 'Operator', 'Viewer'] as Role[]) {
+  for (const role of ['Admin', 'Vendor', 'Operator', 'Viewer'] as Role[]) {
     it(`${role} with all sites`, async () => {
       const { client } = await signedIn(h, role, '*');
       for (const r of routes()) {
         const res = await client.req(r.method, r.path, r.body);
-        if (role === 'Admin') expect(r.admin, `${r.method} ${r.path} → ${res.status} ${JSON.stringify(res.json).slice(0, 120)}`).toContain(res.status);
+        if (r.also?.includes(role)) expect(res.status, `${role} ${r.method} ${r.path}`).toBe(200);
+        else if (role === 'Admin') expect(r.admin, `${r.method} ${r.path} → ${res.status} ${JSON.stringify(res.json).slice(0, 120)}`).toContain(res.status);
         else expect(res.status, `${role} ${r.method} ${r.path}`).toBe(403);
       }
     });

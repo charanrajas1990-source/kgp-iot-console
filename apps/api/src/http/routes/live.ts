@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { redeemWsTicket } from '../../domain/auth.ts';
+import { liveDeviceIds } from '../../domain/fleet.ts';
 import { requireAuth, type AppDeps } from '../app.ts';
 
 /** Browser live updates. Authenticated by a 30-second single-use ticket from POST /api/ws-ticket. */
@@ -14,7 +15,8 @@ export const liveRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) => 
       const { user } = requireAuth(req);
       const asked = (req.body as { cursor?: unknown } | undefined)?.cursor;
       const cursor = typeof asked === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z(#[\w-]+)?$/.test(asked) ? asked : undefined;
-      const r = await demoLive.since(cursor, user.siteIds);
+      const deviceIds = await liveDeviceIds(deps.stores, user);
+      const r = await demoLive.since(cursor, { siteIds: user.siteIds, ...(deviceIds ? { deviceIds } : {}) });
       return { cursor: r.cursor, serverTime: deps.clock().toISOString(), events: r.events };
     });
   }
@@ -29,9 +31,11 @@ export const liveRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) => 
       socket.close(4401, 'Sign in again');
       return;
     }
+    const deviceIds = await liveDeviceIds(deps.stores, user);
     const remove = add({
       userId: user.id,
       siteIds: user.siteIds,
+      ...(deviceIds ? { deviceIds } : {}),
       close: () => socket.close(4401, 'Sign in again'),
       send: (event) => { if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(event)); },
     });

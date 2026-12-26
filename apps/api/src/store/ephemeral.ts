@@ -34,6 +34,8 @@ export interface WsConnection {
   userId: string;
   /** Sites this connection may receive, fixed when it opened; '*' for all. */
   siteIds: string[] | '*';
+  /** When set, only these devices (fixed when the connection opened). */
+  deviceIds?: string[];
   connectedAt: string;
 }
 
@@ -93,6 +95,32 @@ export class EphemeralRepo {
     return n;
   }
 
+  /** Every session of a user, newest first, for "My profile". */
+  async userSessions(userId: string): Promise<Session[]> {
+    const r = await this.db.doc.send(new QueryCommand({
+      TableName: this.db.t.ephemeral, IndexName: 'GSI1', KeyConditionExpression: 'GSI1PK = :p', ExpressionAttributeValues: { ':p': `USER#${userId}#SESS` },
+    }));
+    const all = await Promise.all((r.Items ?? []).map((i) => this.getSession(i.tokenHash as string)));
+    return all.filter((s): s is Session => s !== null).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  }
+
+  // ---------- short-lived values (second-step sign-in, authenticator setup) ----------
+
+  async putTemp(key: string, value: Record<string, unknown>, expiresAt: string): Promise<void> {
+    await this.db.doc.send(new PutCommand({ TableName: this.db.t.ephemeral, Item: { PK: `TMP#${key}`, SK: 'TMP', value, expiresAt, ttl: epoch(expiresAt) } }));
+  }
+
+  /** The value if it has not expired. */
+  async getTemp<T>(key: string, now: Date): Promise<T | null> {
+    const r = await this.db.doc.send(new GetCommand({ TableName: this.db.t.ephemeral, Key: { PK: `TMP#${key}`, SK: 'TMP' } }));
+    if (!r.Item || Date.parse(r.Item.expiresAt as string) <= now.getTime()) return null;
+    return r.Item.value as T;
+  }
+
+  async deleteTemp(key: string): Promise<void> {
+    await this.db.doc.send(new DeleteCommand({ TableName: this.db.t.ephemeral, Key: { PK: `TMP#${key}`, SK: 'TMP' } }));
+  }
+
   // ---------- Live connections (AWS: API Gateway WebSocket) ----------
 
   /** API Gateway closes a WebSocket after 2 hours at most; the item outlives it a little. */
@@ -110,7 +138,7 @@ export class EphemeralRepo {
       const r = await this.db.doc.send(new QueryCommand({
         TableName: this.db.t.ephemeral, KeyConditionExpression: 'PK = :p', ExpressionAttributeValues: { ':p': 'WSCONN' }, ...(start ? { ExclusiveStartKey: start } : {}),
       }));
-      for (const i of r.Items ?? []) out.push({ connectionId: i.connectionId as string, userId: i.userId as string, siteIds: i.siteIds as WsConnection['siteIds'], connectedAt: i.connectedAt as string });
+      for (const i of r.Items ?? []) out.push({ connectionId: i.connectionId as string, userId: i.userId as string, siteIds: i.siteIds as WsConnection['siteIds'], ...(Array.isArray(i.deviceIds) ? { deviceIds: i.deviceIds as string[] } : {}), connectedAt: i.connectedAt as string });
       start = r.LastEvaluatedKey;
     } while (start);
     return out;

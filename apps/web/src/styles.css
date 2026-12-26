@@ -699,3 +699,39 @@ dialog textarea.input, dialog .input { max-width: 100%; box-sizing: border-box; 
   .dcards-wrap { padding: 4px 12px 12px; }
   .dcards { grid-template-columns: 1fr; }
 }
+
+/* Users: role count cards double as a role filter */
+.ann-btn { font: inherit; color: inherit; text-align: left; background: none; border: 0; border-left: 1px solid var(--line); cursor: pointer; min-height: 44px; flex: 1 1 0; }
+.ann-btn:first-child { border-left: 0; }
+.ann-btn:hover { background: var(--surface-2); }
+.ann-btn[aria-pressed="true"] { background: var(--surface-2); box-shadow: inset 0 -3px 0 var(--brand); }
+@media (max-width: 760px) { .annunciator .ann-btn { border-left: 0; border-top: 1px solid var(--line); } }
+.check-scroll { max-height: 260px; overflow-y: auto; padding: 2px; }
+
+/* Roles and permissions */
+.role-list { margin: 0; padding: 16px 20px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.role-list dt { font-weight: 600; font-size: 17px; }
+.role-list dd { margin: 4px 0 0; color: var(--muted); }
+.perm-scroll { overflow-x: auto; }
+.perm-table th[scope="row"] { font-weight: 600; color: var(--text); white-space: normal; font-size: 15.5px; }
+.perm-table th[aria-current="true"] { color: var(--brand); }
+
+/* My profile and the second sign-in step */
+.who { color: inherit; text-decoration: none; border-radius: 6px; padding: 2px 6px; }
+.who:hover { background: var(--surface-2); }
+.profile-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.profile-grid h2 { font-size: 19px; margin: 0 0 10px; }
+.kv { margin: 0; display: grid; gap: 8px; }
+.kv div { display: grid; grid-template-columns: 110px 1fr; gap: 8px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.steps { margin: 0; padding-left: 22px; display: grid; gap: 14px; }
+.qr-box { width: 200px; height: 200px; margin-top: 8px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+.qr-box svg { width: 100%; height: 100%; display: block; }
+.secret-key { font-size: 16px; letter-spacing: .04em; margin: 4px 0 0; overflow-wrap: anywhere; }
+.code-input { font-size: 22px; letter-spacing: .25em; max-width: 220px; }
+.sess-list { list-style: none; margin: 0; padding: 0 20px 12px; }
+.sess-list li { padding: 12px 0; border-top: 1px solid var(--line); }
+.sess-list li small { display: block; margin-top: 2px; }
+.sess-list li:first-child { border-top: 0; }
+.sess-list small { color: var(--muted); }

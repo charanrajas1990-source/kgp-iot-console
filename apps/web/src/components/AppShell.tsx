@@ -22,14 +22,16 @@ function navItems(me: Me, discoveredNew: number, activeAlerts: number): { main: 
   if (f.alerts) main.push({ to: '/alerts', label: t('navAlerts'), ...(activeAlerts ? { count: activeAlerts, countWord: 'active' } : {}) });
   if (f.analytics) main.push({ to: '/analytics', label: t('navAnalytics') });
   if (f.reports) main.push({ to: '/reports', label: t('navReports') });
-  if (f.billing) main.push({ to: '/billing', label: t('navBilling') });
+  if (f.billing && me.role !== 'Vendor') main.push({ to: '/billing', label: t('navBilling') });
   if (f.deviceManagement && can(me, 'manageDevices')) main.push({ to: '/manage/devices', label: t('navDevices') });
   if (f.discovered && can(me, 'manageDevices')) admin.push({ to: '/manage/discovered', label: t('navDiscovered'), ...(discoveredNew ? { count: discoveredNew } : {}) });
   if (f.sites && can(me, 'manageSettings') && me.siteIds === '*') admin.push({ to: '/manage/sites', label: t('navSites') });
-  if (f.users && can(me, 'manageUsers') && me.siteIds === '*') admin.push({ to: '/manage/users', label: t('navUsers') });
+  if (f.users && can(me, 'manageUsers') && (me.role === 'Vendor' ? Boolean(me.vendor) : me.siteIds === '*')) admin.push({ to: '/manage/users', label: t('navUsers') });
   if (f.auditScreen && can(me, 'viewAudit')) admin.push({ to: '/manage/audit', label: t('navAudit') });
   if (f.liveMessages && can(me, 'viewLiveMessages')) admin.push({ to: '/manage/messages', label: t('navMessages') });
   if (f.settings && can(me, 'manageSettings') && me.siteIds === '*') admin.push({ to: '/settings', label: t('navSettings') });
+  admin.push({ to: '/roles', label: t('navRoles') });
+  admin.push({ to: '/profile', label: t('navProfile') });
   return { main, admin };
 }
 
@@ -110,7 +112,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="topbar-right">
           <span className="clock" aria-label="Time in India">{formatTime(now)} IST</span>
-          <span className="who">{me.name}<small>{me.role}</small></span>
+          <Link to="/profile" className="who" aria-label={`${t('navProfile')}: ${me.name}, ${me.role}`}>{me.name}<small>{me.role}</small></Link>
           {nav.main.length + nav.admin.length > 1 && (
             <button className={`btn btn-quiet menu-btn${nav.admin.length ? ' has-admin' : ''}`} aria-expanded={menuOpen} aria-controls="menu-panel" aria-label={menuOpen ? t('navClose') : t('navMenu')} onClick={() => setMenuOpen(!menuOpen)}>
               <Icon name={menuOpen ? 'close' : 'menu'} /> <span className="hide-sm">{menuOpen ? t('navClose') : t('navMenu')}</span>

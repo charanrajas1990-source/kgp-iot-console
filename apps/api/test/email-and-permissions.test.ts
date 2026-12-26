@@ -88,12 +88,12 @@ describe('forgotten password by email', () => {
 
 describe('every Phase 3 route as every role', () => {
   const routes = (): { method: string; path: string; body?: unknown; allow: Role[] }[] => [
-    { method: 'GET', path: '/api/devices/dev_motor/control', allow: ['Admin', 'Operator', 'Viewer'] },
-    { method: 'POST', path: '/api/devices/dev_motor/commands', body: { action: 'on', password: 'x', reason: 'Testing' }, allow: ['Admin', 'Operator'] },
-    { method: 'GET', path: '/api/commands/reboot-candidates', allow: ['Admin', 'Operator'] },
-    { method: 'POST', path: '/api/commands/reboot', body: { confirmCount: 1, password: 'x', reason: 'Testing' }, allow: ['Admin', 'Operator'] },
-    { method: 'GET', path: '/api/alerts', allow: ['Admin', 'Operator', 'Viewer'] },
-    { method: 'POST', path: '/api/alerts/al_none/ack', body: { note: 'Checked' }, allow: ['Admin', 'Operator'] },
+    { method: 'GET', path: '/api/devices/dev_motor/control', allow: ['Admin', 'Vendor', 'Operator', 'Viewer'] },
+    { method: 'POST', path: '/api/devices/dev_motor/commands', body: { action: 'on', password: 'x', reason: 'Testing' }, allow: ['Admin', 'Vendor', 'Operator'] },
+    { method: 'GET', path: '/api/commands/reboot-candidates', allow: ['Admin', 'Vendor'] },
+    { method: 'POST', path: '/api/commands/reboot', body: { confirmCount: 1, password: 'x', reason: 'Testing' }, allow: ['Admin', 'Vendor'] },
+    { method: 'GET', path: '/api/alerts', allow: ['Admin', 'Vendor', 'Operator', 'Viewer'] },
+    { method: 'POST', path: '/api/alerts/al_none/ack', body: { note: 'Checked' }, allow: ['Admin', 'Vendor', 'Operator'] },
     { method: 'GET', path: '/api/alert-rules', allow: ['Admin'] },
     { method: 'PUT', path: '/api/alert-rules/types/tank', body: { enabled: false, delaySec: 0, cooldownMin: 0, email: true, offline: { enabled: true, email: true } }, allow: ['Admin'] },
     { method: 'DELETE', path: '/api/alert-rules/types/tank', allow: ['Admin'] },
@@ -105,7 +105,7 @@ describe('every Phase 3 route as every role', () => {
     { method: 'GET', path: '/api/dev/outbox', allow: ['Admin'] },
   ];
 
-  for (const role of ['Admin', 'Operator', 'Viewer'] as Role[]) {
+  for (const role of ['Admin', 'Vendor', 'Operator', 'Viewer'] as Role[]) {
     it(`${role} with all sites`, async () => {
       const { client } = await signedIn(h, role, '*');
       for (const r of routes()) {

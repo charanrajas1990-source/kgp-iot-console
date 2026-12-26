@@ -39,7 +39,9 @@ export function BrandSide() {
 }
 
 export function Login() {
-  const { login } = useAuth();
+  const { login, secondStep } = useAuth();
+  const [challenge, setChallenge] = useState('');
+  const [code, setCode] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState('');
@@ -63,8 +65,8 @@ export function Login() {
     setError('');
     try {
       const me = await login(email, password);
-      const to = (location.state as { from?: string } | null)?.from;
-      navigate(me.mustChangePassword ? '/change-password' : to && to.startsWith('/') ? to : '/', { replace: true });
+      if ('challenge' in me) { setChallenge(me.challenge); setPassword(''); return; }
+      done(me);
     } catch (err) {
       setError(err instanceof ApiError && err.code === 'NETWORK' ? t('offlineLogin') : err instanceof ApiError ? err.message : 'Could not sign in. Try again.');
       setPassword('');
@@ -73,6 +75,45 @@ export function Login() {
       setBusy(false);
     }
   };
+
+  const done = (me: { mustChangePassword: boolean; mustSetUpTwoStep: boolean }) => {
+    const to = (location.state as { from?: string } | null)?.from;
+    navigate(me.mustChangePassword ? '/change-password' : me.mustSetUpTwoStep ? '/two-step-setup' : to && to.startsWith('/') ? to : '/', { replace: true });
+  };
+
+  const submitCode = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(code.replace(/\s/g, ''))) { setError(t('codeMissing')); setTimeout(() => errRef.current?.focus(), 0); return; }
+    setBusy(true); setError('');
+    try {
+      done(await secondStep(challenge, code.replace(/\s/g, '')));
+    } catch (err) {
+      setError(err instanceof ApiError && err.code === 'NETWORK' ? t('offlineLogin') : err instanceof ApiError ? err.message : 'Could not sign in. Try again.');
+      setCode('');
+      setTimeout(() => errRef.current?.focus(), 0);
+    } finally { setBusy(false); }
+  };
+
+  if (challenge) {
+    return (
+      <div className="login">
+        <BrandSide />
+        <main className="login-main" id="main">
+          <form className="login-form" onSubmit={submitCode} noValidate>
+            <h2>{t('codeTitle')}</h2>
+            <p className="muted" style={{ margin: 0 }}>{t('codeIntro')}</p>
+            {error && <div className="error-box" role="alert" tabIndex={-1} ref={errRef}>{error}</div>}
+            <div className="field">
+              <label htmlFor="code">{t('codeLabel')}</label>
+              <input id="code" className="input mono code-input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} aria-invalid={Boolean(error)} autoFocus />
+            </div>
+            <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? t('codeChecking') : t('codeCheck')}</button>
+            <button className="btn btn-quiet" type="button" onClick={() => { setChallenge(''); setCode(''); setError(''); }}>{t('codeBack')}</button>
+          </form>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="login">

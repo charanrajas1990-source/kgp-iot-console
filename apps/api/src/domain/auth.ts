@@ -5,6 +5,7 @@ import type { Session } from '../store/ephemeral.ts';
 import type { Stores } from '../store/index.ts';
 import type { User } from '../store/users.ts';
 import { dummyHash, hashPassword, passwordProblem, verifyPassword } from './password.ts';
+import { newTotpSecret, otpauthUri, verifyTotp } from './totp.ts';
 
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('base64url');
 const token = () => randomBytes(32).toString('base64url');
@@ -25,15 +26,62 @@ export interface AuthedUser extends Principal {
 
 export const toPrincipal = (u: User): AuthedUser => ({
   id: u.id, name: u.name, email: u.email, role: u.role, siteIds: u.siteIds, mustChangePassword: u.mustChangePassword,
+  ...(u.deviceIds?.length ? { deviceIds: u.deviceIds } : {}), ...(u.vendor ? { vendor: u.vendor } : {}),
 });
 
 export const LOGIN_LIMITS = { perIp: 20, perEmail: 5, windowSec: 15 * 60 };
 
 export type LoginResult =
   | { ok: true; token: string; session: Session; user: User }
+  | { ok: false; reason: 'second_step'; challenge: string }
   | { ok: false; reason: 'invalid' | 'rate_limited' | 'disabled' };
 
-export async function login(deps: AuthDeps, email: string, password: string, meta: { ip?: string; userAgent?: string }): Promise<LoginResult> {
+type Meta = { ip?: string; userAgent?: string };
+
+async function startSession(deps: AuthDeps, user: User, meta: Meta, now: Date, detail?: string): Promise<LoginResult> {
+  const { raw, session } = await deps.stores.ephemeral.createSession({
+    userId: user.id, csrfToken: token(), createdAt: now.toISOString(), lastUsedAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + deps.config.sessionIdleMs).toISOString(),
+    ...(meta.ip ? { ip: meta.ip } : {}), ...(meta.userAgent ? { userAgent: meta.userAgent.slice(0, 200) } : {}),
+  });
+  await deps.stores.audit.append({ id: id(), at: now.toISOString(), userId: user.id, userName: user.name, action: 'Login', result: 'ok', ...(detail ? { detail } : {}), ...(meta.ip ? { ip: meta.ip } : {}) });
+  await deps.stores.users.touchSignIn(user.id, now.toISOString());
+  return { ok: true, token: raw, session, user };
+}
+
+const CHALLENGE_MS = 5 * 60_000;
+
+/**
+ * Second sign-in step (scope USR-09): the code from the person's authenticator app. The challenge
+ * from the first step lasts 5 minutes; wrong codes count against the same limit as wrong passwords,
+ * and a code cannot be used twice.
+ */
+export async function completeSecondStep(deps: AuthDeps, challenge: string, code: string, meta: Meta): Promise<LoginResult> {
+  const now = deps.clock();
+  if (!challenge || challenge.length > 100) return { ok: false, reason: 'invalid' };
+  const key = `mfa#${sha256(challenge)}`;
+  const c = await deps.stores.ephemeral.getTemp<{ userId: string }>(key, now);
+  if (!c) return { ok: false, reason: 'invalid' };
+  const user = await deps.stores.users.get(c.userId);
+  if (!user || user.disabledAt || !user.totpSecret) return { ok: false, reason: 'invalid' };
+  const emailKey = `login-email#${user.email}`;
+  if ((await deps.stores.ephemeral.peek(emailKey, LOGIN_LIMITS.windowSec, now)) >= LOGIN_LIMITS.perEmail) {
+    await deps.stores.ephemeral.deleteTemp(key);
+    return { ok: false, reason: 'rate_limited' };
+  }
+  const last = await deps.stores.ephemeral.getTemp<{ step: number }>(`totpstep#${user.id}`, now);
+  const step = verifyTotp(user.totpSecret, code, now, last?.step);
+  if (step === null) {
+    await deps.stores.ephemeral.hit(emailKey, LOGIN_LIMITS.windowSec, now);
+    await deps.stores.audit.append({ id: id(), at: now.toISOString(), userId: user.id, userName: user.name, action: 'Login', result: 'failed', detail: 'Wrong second-step code', ...(meta.ip ? { ip: meta.ip } : {}) });
+    return { ok: false, reason: 'invalid' };
+  }
+  await deps.stores.ephemeral.putTemp(`totpstep#${user.id}`, { step }, new Date(now.getTime() + 120_000).toISOString());
+  await deps.stores.ephemeral.deleteTemp(key);
+  return startSession(deps, user, meta, now, 'With second step');
+}
+
+export async function login(deps: AuthDeps, email: string, password: string, meta: Meta): Promise<LoginResult> {
   const now = deps.clock();
   const { ephemeral, audit } = deps.stores;
   const emailKey = `login-email#${email.trim().toLowerCase()}`;
@@ -63,13 +111,54 @@ export async function login(deps: AuthDeps, email: string, password: string, met
     return { ok: false, reason: 'disabled' };
   }
 
-  const { raw, session } = await ephemeral.createSession({
-    userId: user.id, csrfToken: token(), createdAt: now.toISOString(), lastUsedAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + deps.config.sessionIdleMs).toISOString(),
-    ...(meta.ip ? { ip: meta.ip } : {}), ...(meta.userAgent ? { userAgent: meta.userAgent.slice(0, 200) } : {}),
-  });
-  await audit.append({ id: id(), at: now.toISOString(), userId: user.id, userName: user.name, action: 'Login', result: 'ok', ...(meta.ip ? { ip: meta.ip } : {}) });
-  return { ok: true, token: raw, session, user };
+  if (user.totpSecret) {
+    const challenge = token();
+    await ephemeral.putTemp(`mfa#${sha256(challenge)}`, { userId: user.id }, new Date(now.getTime() + CHALLENGE_MS).toISOString());
+    return { ok: false, reason: 'second_step', challenge };
+  }
+  return startSession(deps, user, meta, now);
+}
+
+// ---------------------------------------------------------------- authenticator setup and sessions
+
+/** Starts setting up the authenticator app: a new secret, kept for 10 minutes until confirmed. */
+export async function startTwoStepSetup(deps: AuthDeps, user: User): Promise<{ secret: string; uri: string }> {
+  const secret = newTotpSecret();
+  await deps.stores.ephemeral.putTemp(`totpsetup#${user.id}`, { secret }, new Date(deps.clock().getTime() + 10 * 60_000).toISOString());
+  return { secret, uri: otpauthUri(secret, user.email) };
+}
+
+/** Saves the secret once the person proves their app shows the right code. */
+export async function confirmTwoStepSetup(deps: AuthDeps, user: User, code: string): Promise<boolean> {
+  const now = deps.clock();
+  if ((await deps.stores.ephemeral.hit(`totpsetup-try#${user.id}`, 15 * 60, now)) > 10) return false;
+  const p = await deps.stores.ephemeral.getTemp<{ secret: string }>(`totpsetup#${user.id}`, now);
+  if (!p) return false;
+  const step = verifyTotp(p.secret, code, now);
+  if (step === null) return false;
+  await deps.stores.users.setTotp(user.id, p.secret);
+  await deps.stores.ephemeral.deleteTemp(`totpsetup#${user.id}`);
+  await deps.stores.ephemeral.putTemp(`totpstep#${user.id}`, { step }, new Date(now.getTime() + 120_000).toISOString());
+  await deps.stores.audit.append({ id: id(), at: now.toISOString(), userId: user.id, userName: user.name, action: 'Second step turned on', result: 'ok' });
+  return true;
+}
+
+/** Turns the second step off with the person's password. Refused while an Admin makes it compulsory. */
+export async function removeTwoStep(deps: AuthDeps, user: User, password: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const now = deps.clock();
+  if ((await deps.stores.ephemeral.hit(`pwchange#${user.id}`, 15 * 60, now)) > 10) return { ok: false, reason: 'Too many attempts. Wait 15 minutes and try again.' };
+  if ((await deps.stores.settings.get()).requireTwoStep) return { ok: false, reason: 'An Admin has made the second step compulsory for everyone.' };
+  if (!(await verifyPassword(password, user.passwordHash))) return { ok: false, reason: 'Your password is not correct.' };
+  await deps.stores.users.setTotp(user.id, null);
+  await deps.stores.audit.append({ id: id(), at: now.toISOString(), userId: user.id, userName: user.name, action: 'Second step turned off', result: 'ok' });
+  return { ok: true };
+}
+
+/** Signs this person out everywhere except this browser (scope USR-10). */
+export async function signOutOthers(deps: AuthDeps, user: User, session: Session): Promise<number> {
+  const n = await deps.stores.ephemeral.deleteUserSessions(user.id, session.tokenHash);
+  await deps.stores.audit.append({ id: id(), at: deps.clock().toISOString(), userId: user.id, userName: user.name, action: 'Signed out of other devices', result: 'ok', detail: `${n} session(s)` });
+  return n;
 }
 
 /** Resolves a session cookie to a user. Sliding idle expiry, capped by an absolute maximum. */

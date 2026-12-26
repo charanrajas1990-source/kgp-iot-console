@@ -11,7 +11,7 @@ import type { Command } from '../store/commands.ts';
 import type { DeviceWithState } from '../store/devices.ts';
 import type { Stores } from '../store/index.ts';
 import type { User } from '../store/users.ts';
-import { allowedSites } from './fleet.ts';
+import { visibleDevicesWithSites } from './fleet.ts';
 import { toPrincipal } from './auth.ts';
 import { ConflictError, ForbiddenError, InputError, NotFoundError, TooManyError } from './errors.ts';
 import { verifyPassword } from './password.ts';
@@ -77,7 +77,7 @@ function blockedReason(d: DeviceWithState, now: Date): string | undefined {
 async function visibleDevice(deps: Pick<CommandDeps, 'stores'>, user: User, deviceId: string): Promise<DeviceWithState> {
   const d = await deps.stores.devices.get(deviceId);
   const p = toPrincipal(user);
-  if (!d || d.device.archivedAt || !can(p, 'view', d.device.siteId)) throw new NotFoundError('This device does not exist, or you do not have access to its site.');
+  if (!d || d.device.archivedAt || !can(p, 'view', d.device)) throw new NotFoundError('This device does not exist, or you do not have access to its site.');
   return d;
 }
 
@@ -95,7 +95,7 @@ export async function controlInfo(deps: CommandDeps, user: User, deviceId: strin
     return { action: a, label: actionLabel(type, a), allowed: !why && !blocked && !pending, ...(why ? { why } : {}) };
   });
   return {
-    deviceId: d.device.id, mayControl: can(toPrincipal(user), 'control', d.device.siteId), controllable: type.controllable,
+    deviceId: d.device.id, mayControl: can(toPrincipal(user), 'control', d.device), controllable: type.controllable,
     mode: d.device.commandMode, strongWarning: Boolean(type.strongWarning), actions,
     ...(pending ? { pending } : {}), recent, ...(blocked ? { blocked } : {}), timeoutSec: deps.config.commands.timeoutSec,
   };
@@ -128,7 +128,7 @@ function cleanReason(reason: string): string {
 export async function sendCommand(deps: CommandDeps, user: User, deviceId: string, input: SendCommandInput): Promise<CommandDto> {
   if (!FEATURES.control) throw new NotFoundError('Not available.');
   const d = await visibleDevice(deps, user, deviceId);
-  if (!can(toPrincipal(user), 'control', d.device.siteId)) throw new ForbiddenError('Your role can view this device but cannot control it.');
+  if (!can(toPrincipal(user), 'control', d.device)) throw new ForbiddenError('Your role can view this device but cannot control it.');
   const reason = cleanReason(input.reason);
   const type = getType(d.device.typeKey);
   if (!type) throw new NotFoundError('Unknown device type.');
@@ -275,9 +275,9 @@ export async function sweepCommands(deps: CommandDeps): Promise<number> {
 export async function rebootCandidates(deps: CommandDeps, user: User, siteId?: string): Promise<DeviceWithState[]> {
   const p = toPrincipal(user);
   const now = deps.clock();
-  const sites = (await allowedSites(deps.stores, p)).filter((s) => can(p, 'control', s.id) && (!siteId || s.id === siteId));
-  const lists = await Promise.all(sites.map((s) => deps.stores.devices.listBySite(s.id)));
-  return lists.flat().filter((d) => {
+  if (!can(p, 'bulkCommands')) return [];
+  const { devices } = await visibleDevicesWithSites(deps.stores, p);
+  return devices.map((x) => x.device).filter((d) => (!siteId || d.device.siteId === siteId) && can(p, 'bulkCommands', d.device)).filter((d) => {
     const type = getType(d.device.typeKey);
     return !d.device.archivedAt && type && !blockedReason(d, now) && !actionCheck(d, type, 'reboot', now);
   }).sort((a, b) => a.device.name.localeCompare(b.device.name));
@@ -289,7 +289,7 @@ export async function rebootCandidates(deps: CommandDeps, user: User, siteId?: s
  */
 export async function rebootMany(deps: CommandDeps, user: User, input: RebootManyInput): Promise<RebootManyResult> {
   if (!FEATURES.reboot) throw new NotFoundError('Not available.');
-  if (!can(toPrincipal(user), 'control')) throw new ForbiddenError('Your role cannot reboot devices.');
+  if (!can(toPrincipal(user), 'bulkCommands')) throw new ForbiddenError('Your role cannot reboot many devices at once.');
   const reason = cleanReason(input.reason);
   const list = await rebootCandidates(deps, user, input.siteId);
   if (list.length === 0) throw new InputError(['No device can be rebooted right now: none is online with remote reboot set up.']);

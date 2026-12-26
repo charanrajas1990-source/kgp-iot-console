@@ -1,3 +1,4 @@
+import type { Role } from '@kgp/shared';
 /**
  * The hosted demo (APP_ENV=demo), for showing the console without the client's AWS setup.
  * SIMULATED DATA ONLY.
@@ -39,10 +40,12 @@ import { DemoState, SharedLiveLog } from './shared.ts';
 
 export const DEMO_TABLE_PREFIX = 'kgp-console-demo-';
 
-export const DEMO_ACCOUNTS = [
-  { email: 'admin@demo.kgp.invalid', name: 'Demo Admin', role: 'Admin' as const, siteIds: '*' as const },
-  { email: 'operator@demo.kgp.invalid', name: 'Demo Operator', role: 'Operator' as const, siteIds: SAMPLE_SITES.slice(0, 2).map((s) => s.id) },
-  { email: 'viewer@demo.kgp.invalid', name: 'Demo Viewer', role: 'Viewer' as const, siteIds: '*' as const },
+export const DEMO_ACCOUNTS: { email: string; name: string; role: Role; siteIds: string[] | '*'; vendor?: string }[] = [
+  { email: 'admin@demo.kgp.invalid', name: 'Demo Admin', role: 'Admin', siteIds: '*' },
+  { email: 'operator@demo.kgp.invalid', name: 'Demo Operator', role: 'Operator', siteIds: SAMPLE_SITES.slice(0, 2).map((s) => s.id) },
+  { email: 'viewer@demo.kgp.invalid', name: 'Demo Viewer', role: 'Viewer', siteIds: '*' },
+  // A contractor that looks after the street lights, in every town.
+  { email: 'vendor@demo.kgp.invalid', name: 'Demo Vendor', role: 'Vendor', siteIds: [], vendor: 'Signify' },
 ];
 
 function checkPassword(password: string) {
@@ -52,7 +55,7 @@ function checkPassword(password: string) {
 
 /**
  * Writes the sample fleet, demo accounts and simulated history. Safe to run again: it adds what is
- * missing and sets the demo password on the three accounts. With `historyInBackground` it returns as
+ * missing and sets the demo password on every demo account. With `historyInBackground` it returns as
  * soon as devices and accounts are in, and `history` finishes later (newest days first).
  */
 export async function seedDemo(stores: Stores, config: Config, password: string, opts: { now?: number; hourlyHistoryDays?: number; olderDayStepMin?: number; historyInBackground?: boolean } = {}): Promise<{ history: Promise<void> }> {
@@ -64,7 +67,7 @@ export async function seedDemo(stores: Stores, config: Config, password: string,
   for (const a of DEMO_ACCOUNTS) {
     const id = `usr_demo_${a.role.toLowerCase()}`;
     try {
-      await stores.users.create({ id, email: a.email, name: a.name, role: a.role, siteIds: a.siteIds, passwordHash: hash, mustChangePassword: false, createdAt: at, alertEmails: false });
+      await stores.users.create({ id, email: a.email, name: a.name, role: a.role, siteIds: a.siteIds, ...(a.vendor ? { vendor: a.vendor } : {}), passwordHash: hash, mustChangePassword: false, createdAt: at, alertEmails: false });
     } catch (err) {
       if (!(err instanceof EmailTakenError)) throw err;
       await stores.users.setPassword(id, hash, false, at);

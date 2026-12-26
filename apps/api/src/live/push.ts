@@ -27,10 +27,18 @@ export interface LiveHubLike extends LivePush {
   add?(c: LiveConnection): () => void;
 }
 
+/** Whether a live connection may receive a message about this device. Checked for every message. */
+export function reaches(c: { siteIds: string[] | '*'; deviceIds?: string[] }, siteId: string, deviceId: string): boolean {
+  if (c.deviceIds) return c.deviceIds.includes(deviceId);
+  return c.siteIds === '*' || c.siteIds.includes(siteId);
+}
+
 export interface LiveConnection {
   userId?: string;
   /** Sites this connection may receive; '*' for all. Checked for every message. */
   siteIds: string[] | '*';
+  /** When set, only these devices: for users who reach single devices or a vendor company's devices. */
+  deviceIds?: string[];
   send(event: LiveEvent): void;
   close?(): void;
 }
@@ -72,23 +80,23 @@ export class LiveHub implements LiveHubLike {
 
   reading(r: LiveReading): void {
     for (const [c, queue] of this.conns) {
-      if (c.siteIds !== '*' && !c.siteIds.includes(r.siteId)) continue;
+      if (!reaches(c, r.siteId, r.deviceId)) continue;
       const prev = queue.get(r.deviceId);
       queue.set(r.deviceId, prev && prev.at > r.at ? { ...r, values: { ...r.values, ...prev.values }, at: prev.at } : { ...r, values: { ...(prev?.values ?? {}), ...r.values } });
     }
   }
 
   command(c: CommandDto): void {
-    this.toSite(c.siteId, { type: 'command', command: c });
+    this.toSite(c.siteId, c.deviceId, { type: 'command', command: c });
   }
 
   alert(a: AlertDto): void {
-    this.toSite(a.siteId, { type: 'alert', alert: a });
+    this.toSite(a.siteId, a.deviceId, { type: 'alert', alert: a });
   }
 
-  private toSite(siteId: string, ev: LiveEvent) {
+  private toSite(siteId: string, deviceId: string, ev: LiveEvent) {
     for (const c of this.conns.keys()) {
-      if (c.siteIds !== '*' && !c.siteIds.includes(siteId)) continue;
+      if (!reaches(c, siteId, deviceId)) continue;
       try { c.send(ev); } catch { /* removed by its close handler */ }
     }
   }

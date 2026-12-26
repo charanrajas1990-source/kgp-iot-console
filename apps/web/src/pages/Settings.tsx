@@ -24,6 +24,10 @@ export function Settings() {
     setBusy(true); setError('');
     try { q.setData(await api<SettingsDto>('PUT', '/settings', { alertEmails })); setFlash(t('settingsSaved')); } catch (e) { setError(e instanceof ApiError ? e.message : t('loadFailed')); } finally { setBusy(false); }
   };
+  const toggleTwoStep = async (requireTwoStep: boolean) => {
+    setBusy(true); setError('');
+    try { q.setData(await api<SettingsDto>('PUT', '/settings', { alertEmails: s.alertEmails, requireTwoStep })); setFlash(t('settingsSaved')); } catch (e) { setError(e instanceof ApiError ? e.all.join(' ') || e.message : t('loadFailed')); } finally { setBusy(false); }
+  };
   const sendTest = async () => {
     setBusy(true); setTest(null);
     try { setTest(await api<{ ok: boolean; message: string }>('POST', '/settings/test-email')); } catch (e) { setTest({ ok: false, message: e instanceof ApiError ? e.message : t('loadFailed') }); } finally { setBusy(false); }
@@ -53,6 +57,15 @@ export function Settings() {
             {me.features.devOutbox && <Link className="btn btn-quiet" to="/dev/outbox">{t('settingsOutboxLink')}</Link>}
           </div>
           <div role="status" aria-live="polite">{test && <div className={test.ok ? 'ok-box' : 'error-box'}>{test.message}</div>}</div>
+        </div>
+      </section>
+      <section className="panel" style={{ marginTop: 16 }} aria-labelledby="st-sec">
+        <div className="panel-head"><h2 id="st-sec">{t('twoStepTitle')}</h2></div>
+        <div className="panel-body" style={{ display: 'grid', gap: 8 }}>
+          <label className="check" style={{ whiteSpace: 'normal' }}>
+            <input type="checkbox" checked={s.requireTwoStep} disabled={busy} onChange={(e) => void toggleTwoStep(e.target.checked)} aria-describedby="st-2s-h" /> {t('setRequireTwoStep')}
+          </label>
+          <span className="hint" id="st-2s-h">{t('setRequireTwoStepHint')} <Link to="/profile">{t('navProfile')}</Link></span>
         </div>
       </section>
       <section className="panel" style={{ marginTop: 16 }} aria-labelledby="st-ctl">

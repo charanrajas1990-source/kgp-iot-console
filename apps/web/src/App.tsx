@@ -27,6 +27,9 @@ const ImportDevices = lazy(() => import('./pages/manage/ImportDevices.tsx').then
 const Messages = lazy(() => import('./pages/manage/Messages.tsx').then((m) => ({ default: m.Messages })));
 const Sites = lazy(() => import('./pages/manage/Sites.tsx').then((m) => ({ default: m.Sites })));
 const Users = lazy(() => import('./pages/manage/Users.tsx').then((m) => ({ default: m.Users })));
+const Profile = lazy(() => import('./pages/Profile.tsx').then((m) => ({ default: m.Profile })));
+const TwoStepRequired = lazy(() => import('./pages/Profile.tsx').then((m) => ({ default: m.TwoStepRequired })));
+const Roles = lazy(() => import('./pages/Roles.tsx').then((m) => ({ default: m.Roles })));
 const loadOverview = () => import('./pages/Overview.tsx');
 
 function PageLoading() {
@@ -39,6 +42,7 @@ function Gate({ children }: { children: ReactNode }) {
   if (state.status === 'loading') return <div className="empty" aria-busy="true">Loading…</div>;
   if (state.status === 'signedOut') return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   if (state.me.mustChangePassword) return <Navigate to="/change-password" replace />;
+  if (state.me.mustSetUpTwoStep) return <Navigate to="/two-step-setup" replace />;
   return <AppShell><Suspense fallback={<PageLoading />}>{children}</Suspense></AppShell>;
 }
 
@@ -47,7 +51,8 @@ function Allowed({ feature, action, allSites, children }: { feature: FeatureKey;
   const { state } = useAuth();
   if (state.status !== 'signedIn') return null;
   const me = state.me;
-  if (!me.features[feature] || !can(me, action) || (allSites && me.siteIds !== '*')) {
+  // allSites: an Admin must reach every location; a Vendor's reach is its company, checked by the server.
+  if (!me.features[feature] || !can(me, action) || (allSites && me.role === 'Admin' && me.siteIds !== '*')) {
     return <div className="panel empty"><h3>You cannot open this page</h3><p>Your role does not include it. Ask an Admin if you need it.</p><p><a href="/">Go to the fleet overview</a></p></div>;
   }
   return <>{children}</>;
@@ -72,6 +77,14 @@ function ChangeRoute() {
   if (state.status === 'loading') return null;
   if (state.status === 'signedOut') return <Navigate to="/login" replace />;
   return <ChangePassword />;
+}
+
+function TwoStepRoute() {
+  const { state } = useAuth();
+  if (state.status === 'loading') return null;
+  if (state.status === 'signedOut') return <Navigate to="/login" replace />;
+  if (!state.me.mustSetUpTwoStep) return <Navigate to="/" replace />;
+  return <TwoStepRequired />;
 }
 
 function NotFound() {
@@ -113,6 +126,9 @@ export function App() {
           <Route path="/manage/discovered" element={<Gate><Allowed feature="discovered" action="manageDevices"><Discovered /></Allowed></Gate>} />
           <Route path="/manage/sites" element={<Gate><Allowed feature="sites" action="manageSettings" allSites><Sites /></Allowed></Gate>} />
           <Route path="/manage/users" element={<Gate><Allowed feature="users" action="manageUsers" allSites><Users /></Allowed></Gate>} />
+          <Route path="/roles" element={<Gate><Roles /></Gate>} />
+          <Route path="/profile" element={<Gate><Profile /></Gate>} />
+          <Route path="/two-step-setup" element={<TwoStepRoute />} />
           <Route path="/manage/audit" element={<Gate><Allowed feature="auditScreen" action="viewAudit"><Audit /></Allowed></Gate>} />
           <Route path="/manage/messages" element={<Gate><Allowed feature="liveMessages" action="viewLiveMessages"><Messages /></Allowed></Gate>} />
           <Route path="*" element={<Gate><NotFound /></Gate>} />

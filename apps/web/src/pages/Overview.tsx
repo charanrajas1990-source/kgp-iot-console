@@ -102,10 +102,10 @@ export function Overview() {
             </p>
           ) : <div className="skeleton" style={{ width: 320, marginTop: 10 }} />}
           {/* Admins add devices from here too; the server checks the role again on save. */}
-          {((me.features.deviceManagement && can(me, 'manageDevices')) || (me.features.reboot && can(me, 'control') && network_)) && (
+          {((me.features.deviceManagement && can(me, 'manageDevices')) || (me.features.reboot && can(me, 'bulkCommands') && network_)) && (
             <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
               {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-primary" to="/manage/devices/new"><Icon name="plus" /> {t('addDevice')}</Link>}
-              {me.features.reboot && can(me, 'control') && network_ && <RebootMany sites={network_.map((x) => ({ id: x.id, name: x.name }))} />}
+              {me.features.reboot && can(me, 'bulkCommands') && network_ && <RebootMany sites={network_.map((x) => ({ id: x.id, name: x.name }))} />}
             </div>
           )}
         </div>

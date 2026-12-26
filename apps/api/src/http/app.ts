@@ -35,7 +35,7 @@ export interface AppDeps {
   /** Demo only: brings the simulated devices up to date before each request (see src/demo). */
   beforeRequest?: () => Promise<void>;
   /** Demo only: live updates as shared rows that browsers poll (see src/demo/shared.ts). */
-  demoLive?: { since(cursor: string | undefined, siteIds: string[] | '*'): Promise<{ cursor: string; events: LiveEvent[] }> };
+  demoLive?: { since(cursor: string | undefined, scope: { siteIds: string[] | '*'; deviceIds?: string[] }): Promise<{ cursor: string; events: LiveEvent[] }> };
   /** Off to silence request logs (tests, demo). Default: on, except APP_ENV=test. */
   logger?: boolean;
 }
@@ -114,8 +114,14 @@ export async function buildApp(deps: AppDeps) {
   }
 
   // Session + CSRF for every /api route except the public ones.
-  const publicRoutes = new Set(['/api/auth/login', '/api/health', '/api/auth/options', '/api/auth/forgot', '/api/auth/reset']);
+  const publicRoutes = new Set(['/api/auth/login', '/api/auth/login/second-step', '/api/health', '/api/auth/options', '/api/auth/forgot', '/api/auth/reset']);
   const allowedBeforePasswordChange = new Set(['/api/auth/me', '/api/auth/change-password', '/api/auth/logout']);
+  const allowedBeforeTwoStep = new Set([...allowedBeforePasswordChange, '/api/auth/two-step/start', '/api/auth/two-step/confirm']);
+  const twoStepCompulsory = async () => {
+    const now = Date.now();
+    if (twoStepCache.until < now) twoStepCache = { until: now + 10_000, on: Boolean((await deps.stores.settings.get()).requireTwoStep) };
+    return twoStepCache.on;
+  };
   app.addHook('preHandler', async (req: FastifyRequest, reply: FastifyReply) => {
     const path = req.routeOptions.url ?? req.url;
     if (!path.startsWith('/api/') || path.startsWith('/api/docs') || path === '/api/ws') return;
@@ -135,6 +141,9 @@ export async function buildApp(deps: AppDeps) {
     if (found.user.mustChangePassword && !allowedBeforePasswordChange.has(path)) {
       return reply.status(403).send({ code: 'PASSWORD_CHANGE_REQUIRED', message: 'Set a new password before continuing.' });
     }
+    if (!found.user.totpSecret && !allowedBeforeTwoStep.has(path) && (await twoStepCompulsory())) {
+      return reply.status(403).send({ code: 'TWO_STEP_REQUIRED', message: 'Set up the second sign-in step before continuing.' });
+    }
     req.auth = { ...found, principal: toPrincipal(found.user) };
   });
 
@@ -151,6 +160,13 @@ export async function buildApp(deps: AppDeps) {
 }
 
 export type App = Awaited<ReturnType<typeof buildApp>>;
+
+/**
+ * Whether the second step is compulsory, read at most every 10 seconds. Saving the setting clears it
+ * here at once; other server instances follow within 10 seconds.
+ */
+let twoStepCache = { until: 0, on: false };
+export const forgetTwoStepSetting = () => { twoStepCache = { until: 0, on: false }; };
 
 /** Role check for routes that only some roles may use at all (sites are checked per item). */
 export function requireRole(req: FastifyRequest, action: Action) {

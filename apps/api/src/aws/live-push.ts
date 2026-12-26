@@ -1,6 +1,6 @@
 import { ApiGatewayManagementApiClient, DeleteConnectionCommand, PostToConnectionCommand } from '@aws-sdk/client-apigatewaymanagementapi';
 import type { AlertDto, CommandDto, LiveEvent } from '@kgp/shared';
-import type { LiveHubLike, LiveReading } from '../live/push.ts';
+import { reaches, type LiveHubLike, type LiveReading } from '../live/push.ts';
 import type { EphemeralRepo, WsConnection } from '../store/ephemeral.ts';
 
 /** Sends to one browser connection. `gone` means the browser has left; its record is then removed. */
@@ -58,15 +58,15 @@ export class ApiGatewayLivePush implements LiveHubLike {
   ) {}
 
   reading(r: LiveReading): void {
-    this.track(this.toSite(r.siteId, { type: 'readings', items: [{ deviceId: r.deviceId, at: r.receivedAt, values: r.values }] }));
+    this.track(this.toSite(r.siteId, r.deviceId, { type: 'readings', items: [{ deviceId: r.deviceId, at: r.receivedAt, values: r.values }] }));
   }
 
   command(c: CommandDto): void {
-    this.track(this.toSite(c.siteId, { type: 'command', command: c }));
+    this.track(this.toSite(c.siteId, c.deviceId, { type: 'command', command: c }));
   }
 
   alert(a: AlertDto): void {
-    this.track(this.toSite(a.siteId, { type: 'alert', alert: a }));
+    this.track(this.toSite(a.siteId, a.deviceId, { type: 'alert', alert: a }));
   }
 
   /** Closes every live connection of a user, after their role or sites change or they are disabled. */
@@ -96,8 +96,8 @@ export class ApiGatewayLivePush implements LiveHubLike {
     return conns;
   }
 
-  private async toSite(siteId: string, ev: LiveEvent): Promise<void> {
-    const conns = (await this.connections()).filter((c) => c.siteIds === '*' || c.siteIds.includes(siteId));
+  private async toSite(siteId: string, deviceId: string, ev: LiveEvent): Promise<void> {
+    const conns = (await this.connections()).filter((c) => reaches(c, siteId, deviceId));
     if (!conns.length) return;
     const data = JSON.stringify(ev);
     await Promise.all(conns.map(async (c) => {

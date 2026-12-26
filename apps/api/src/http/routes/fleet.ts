@@ -57,7 +57,7 @@ export const fleetRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app)
   app.get('/devices/:id', { schema: { params: z.object({ id: z.string().max(64) }) } }, async (req) => {
     const { principal } = requireAuth(req);
     const found = await deps.stores.devices.get(req.params.id);
-    if (!found || !can(principal, 'view', found.device.siteId)) throw NOT_FOUND();
+    if (!found || !can(principal, 'view', found.device)) throw NOT_FOUND();
     const sites = await deps.stores.sites.list();
     const siteName = sites.find((s) => s.id === found.device.siteId)?.name ?? '';
     return { device: toFleetDevice(found, siteName, deps.clock(), effectiveRule(await rulesNow(deps), found.device)), commandMode: found.device.commandMode, lastAt: found.state.lastAt ?? null };
@@ -76,7 +76,7 @@ export const fleetRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app)
   }, async (req) => {
     const { principal } = requireAuth(req);
     const device = await deps.stores.devices.getMeta(req.params.id);
-    if (!device || !can(principal, 'view', device.siteId)) throw NOT_FOUND();
+    if (!device || !can(principal, 'view', device)) throw NOT_FOUND();
     const type = getType(device.typeKey);
     const metric = type?.metrics.find((m) => m.key === req.query.metric && m.kind === 'number');
     if (!metric) throw new HttpError(400, 'BAD_METRIC', 'This reading has no history chart.');
