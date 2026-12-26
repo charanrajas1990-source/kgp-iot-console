@@ -4,7 +4,7 @@ import { can, DEVICE_TYPES, formatAgo, getType, type FleetResponse } from '@kgp/
 import { RebootMany } from '../components/RebootMany.tsx';
 import { useMe } from '../lib/auth.tsx';
 import { NetworkDiagram, type NetworkSite } from '../components/NetworkDiagram.tsx';
-import { StateSymbol } from '../components/Icon.tsx';
+import { Icon, StateSymbol } from '../components/Icon.tsx';
 import { StateTag } from '../components/StateTag.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { formatValue, rank, shown, type Shown } from '../lib/device.ts';
@@ -100,7 +100,13 @@ export function Overview() {
               {needs ? <b className="state-attention">{t('overviewAttention', { n: needs })}</b> : t('overviewAllGood')}
             </p>
           ) : <div className="skeleton" style={{ width: 320, marginTop: 10 }} />}
-          {me.features.reboot && can(me, 'control') && network_ && <div style={{ marginTop: 10 }}><RebootMany sites={network_.map((x) => ({ id: x.id, name: x.name }))} /></div>}
+          {/* Admins add devices from here too; the server checks the role again on save. */}
+          {((me.features.deviceManagement && can(me, 'manageDevices')) || (me.features.reboot && can(me, 'control') && network_)) && (
+            <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-primary" to="/manage/devices/new"><Icon name="plus" /> {t('addDevice')}</Link>}
+              {me.features.reboot && can(me, 'control') && network_ && <RebootMany sites={network_.map((x) => ({ id: x.id, name: x.name }))} />}
+            </div>
+          )}
         </div>
         <div className="annunciator" role="group" aria-label="Fleet status">
           <div className="ann"><b className="num">{counts.online}</b><span><StateSymbol tone="online" size={10} />{t('annOnline')}</span></div>

@@ -97,6 +97,7 @@ test('users: add a Viewer who must set a password, and who sees no admin screens
   await expect(p2.getByRole('button', { name: /^Bhimavaram:/ })).toHaveCount(0);
   await expect(p2.getByRole('link', { name: 'Users' })).toHaveCount(0);
   await expect(p2.getByRole('link', { name: 'Devices' })).toHaveCount(0);
+  await expect(p2.getByRole('link', { name: 'Add device' })).toHaveCount(0);
   await p2.goto('/manage/users');
   await expect(p2.getByText('You cannot open this page')).toBeVisible();
   await ctx.close();
@@ -131,4 +132,12 @@ test('sites, audit log, live messages and QR label', async ({ page }, info) => {
   await expect(page.getByRole('img', { name: /QR code for http/ })).toBeVisible();
   await expect(page.locator('.qr-sheet [role=img] svg')).toBeVisible();
   await shot(page, info, 'p2-qr');
+});
+
+test('an Admin can start adding a device straight from Fleet overview', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Fleet overview' })).toBeVisible();
+  await page.getByRole('link', { name: 'Add device' }).click();
+  await expect(page).toHaveURL(/\/manage\/devices\/new$/);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
