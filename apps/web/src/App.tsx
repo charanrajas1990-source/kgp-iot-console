@@ -1,29 +1,37 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { AppShell } from './components/AppShell.tsx';
 import { AuthProvider, useAuth } from './lib/auth.tsx';
-import { DeviceDetail } from './pages/DeviceDetail.tsx';
 import { ChangePassword, ForgotPassword, Login, ResetPassword } from './pages/Login.tsx';
-import { Alerts } from './pages/Alerts.tsx';
-import { AlertRules } from './pages/AlertRules.tsx';
-import { Settings } from './pages/Settings.tsx';
-import { DevOutbox } from './pages/DevOutbox.tsx';
-import { Install } from './pages/Install.tsx';
-import { Analytics } from './pages/Analytics.tsx';
-import { Billing } from './pages/Billing.tsx';
-import { Invoice } from './pages/Invoice.tsx';
-import { Reports } from './pages/Reports.tsx';
-import { Overview } from './pages/Overview.tsx';
-import { DeviceQr } from './pages/DeviceQr.tsx';
-import { Audit } from './pages/manage/Audit.tsx';
-import { DeviceForm } from './pages/manage/DeviceForm.tsx';
-import { ManageDevices } from './pages/manage/Devices.tsx';
-import { Discovered } from './pages/manage/Discovered.tsx';
-import { ImportDevices } from './pages/manage/ImportDevices.tsx';
-import { Messages } from './pages/manage/Messages.tsx';
-import { Sites } from './pages/manage/Sites.tsx';
-import { Users } from './pages/manage/Users.tsx';
 import { can, type Action, type FeatureKey } from '@kgp/shared';
+
+// Each screen is its own file, loaded when it is first opened, so the first visit (often the sign-in
+// page on a phone) downloads only what it shows. The service worker keeps them all for later visits.
+const DeviceDetail = lazy(() => import('./pages/DeviceDetail.tsx').then((m) => ({ default: m.DeviceDetail })));
+const Alerts = lazy(() => import('./pages/Alerts.tsx').then((m) => ({ default: m.Alerts })));
+const AlertRules = lazy(() => import('./pages/AlertRules.tsx').then((m) => ({ default: m.AlertRules })));
+const Settings = lazy(() => import('./pages/Settings.tsx').then((m) => ({ default: m.Settings })));
+const DevOutbox = lazy(() => import('./pages/DevOutbox.tsx').then((m) => ({ default: m.DevOutbox })));
+const Install = lazy(() => import('./pages/Install.tsx').then((m) => ({ default: m.Install })));
+const Analytics = lazy(() => import('./pages/Analytics.tsx').then((m) => ({ default: m.Analytics })));
+const Billing = lazy(() => import('./pages/Billing.tsx').then((m) => ({ default: m.Billing })));
+const Invoice = lazy(() => import('./pages/Invoice.tsx').then((m) => ({ default: m.Invoice })));
+const Reports = lazy(() => import('./pages/Reports.tsx').then((m) => ({ default: m.Reports })));
+const Overview = lazy(() => import('./pages/Overview.tsx').then((m) => ({ default: m.Overview })));
+const DeviceQr = lazy(() => import('./pages/DeviceQr.tsx').then((m) => ({ default: m.DeviceQr })));
+const Audit = lazy(() => import('./pages/manage/Audit.tsx').then((m) => ({ default: m.Audit })));
+const DeviceForm = lazy(() => import('./pages/manage/DeviceForm.tsx').then((m) => ({ default: m.DeviceForm })));
+const ManageDevices = lazy(() => import('./pages/manage/Devices.tsx').then((m) => ({ default: m.ManageDevices })));
+const Discovered = lazy(() => import('./pages/manage/Discovered.tsx').then((m) => ({ default: m.Discovered })));
+const ImportDevices = lazy(() => import('./pages/manage/ImportDevices.tsx').then((m) => ({ default: m.ImportDevices })));
+const Messages = lazy(() => import('./pages/manage/Messages.tsx').then((m) => ({ default: m.Messages })));
+const Sites = lazy(() => import('./pages/manage/Sites.tsx').then((m) => ({ default: m.Sites })));
+const Users = lazy(() => import('./pages/manage/Users.tsx').then((m) => ({ default: m.Users })));
+const loadOverview = () => import('./pages/Overview.tsx');
+
+function PageLoading() {
+  return <div className="empty" aria-busy="true">Loading…</div>;
+}
 
 function Gate({ children }: { children: ReactNode }) {
   const { state } = useAuth();
@@ -31,7 +39,7 @@ function Gate({ children }: { children: ReactNode }) {
   if (state.status === 'loading') return <div className="empty" aria-busy="true">Loading…</div>;
   if (state.status === 'signedOut') return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   if (state.me.mustChangePassword) return <Navigate to="/change-password" replace />;
-  return <AppShell>{children}</AppShell>;
+  return <AppShell><Suspense fallback={<PageLoading />}>{children}</Suspense></AppShell>;
 }
 
 /** Shows a screen only when its feature is on and the role may use it. The server checks again. */
@@ -71,9 +79,16 @@ function NotFound() {
 }
 
 export function App() {
+  // Once the first page is up, fetch the overview's code quietly: it is the first screen after sign-in.
+  useEffect(() => {
+    const go = () => { void loadOverview().catch(() => undefined); };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
+    if (w.requestIdleCallback) w.requestIdleCallback(go); else setTimeout(go, 1500);
+  }, []);
   return (
     <BrowserRouter>
       <AuthProvider>
+        <Suspense fallback={<PageLoading />}>
         <Routes>
           <Route path="/login" element={<LoginRoute />} />
           <Route path="/change-password" element={<ChangeRoute />} />
@@ -102,6 +117,7 @@ export function App() {
           <Route path="/manage/messages" element={<Gate><Allowed feature="liveMessages" action="viewLiveMessages"><Messages /></Allowed></Gate>} />
           <Route path="*" element={<Gate><NotFound /></Gate>} />
         </Routes>
+        </Suspense>
       </AuthProvider>
     </BrowserRouter>
   );
