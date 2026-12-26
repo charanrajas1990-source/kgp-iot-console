@@ -1,0 +1,23 @@
+# Free Render web service for the hosted demo (SIMULATED DATA ONLY). One server holds everything in
+# memory, so data starts fresh after a restart or after the free plan puts it to sleep.
+# Render: New > Blueprint > pick this repository. It asks for DEMO_PASSWORD (12+ characters).
+services:
+  - type: web
+    name: kgp-console-demo
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @kgp/web build
+    startCommand: pnpm --filter @kgp/api demo-serve
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: APP_ENV
+        value: demo
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=400
+      - key: DEMO_PASSWORD
+        sync: false

@@ -117,26 +117,33 @@ npx cdk synth --quiet -c iotDataEndpoint=xxxx-ats.iot.ap-south-1.amazonaws.com  
 `pnpm test` includes the stack tests (names, no IoT things/certificates/policies, least privilege,
 append-only audit log, headers, alarms, budget) and the AWS handler tests against the local database.
 
-## Hosted demo (Vercel)
+## Hosted demo
 
-A **demo with simulated devices only** at https://kgp-iot-console.vercel.app, for showing the console
-without the client's AWS setup. It is not the production setup. Every screen shows "SIMULATED DATA".
+A **demo with simulated devices only**, for showing the console without the client's AWS setup. It is
+not the production setup. Every screen shows "SIMULATED DATA". `APP_ENV=demo` refuses real devices,
+email, AWS console settings and any database table not named `kgp-console-demo-*`.
 
-- `APP_ENV=demo` runs the same API in a Vercel function. Vercel runs several copies at once, so all
-  data is in the demo's own DynamoDB tables (`kgp-console-demo-*`): sessions, readings, commands and
-  live updates are shared. The demo refuses any other table name, email, or AWS console setting.
-- Simulated devices send on fixed 15-second slots; every copy computes the same reading for a slot and
-  only one sends it. Live updates are fetched every 3 seconds (Vercel cannot keep a WebSocket open).
-- The function signs in to AWS with Vercel's OIDC token for one role that may only use those tables.
-  No AWS keys are stored.
-- Accounts: `admin@`, `operator@` (two sites only) and `viewer@demo.kgp.invalid`, all with the password
-  given to `demo-seed` (kept in `.env.demo`, never committed).
-- `apps/api/test/demo.test.ts` runs two copies on one database to prove all of this.
+Accounts: `admin@`, `operator@` (two sites only) and `viewer@demo.kgp.invalid`, all with the password
+in `DEMO_PASSWORD` (12+ characters; kept in `.env.demo` locally, never committed).
 
-```bash
-DEMO_PASSWORD=… pnpm --filter @kgp/api demo-seed      # once: creates and fills the demo tables
-node infra/vercel-build.mjs && vercel deploy --prebuilt --prod
-```
+### On one free server (recommended): Render
+
+`render.yaml` describes a free Render web service. One process holds the database emulator in memory,
+the API and the web pages, so everyone sees the same data. On the free plan the server sleeps after
+about 15 minutes without visitors; the next visit takes about a minute and the data starts fresh.
+
+1. Sign in at https://render.com with GitHub (the free plan).
+2. New > Blueprint > choose this repository. Enter a `DEMO_PASSWORD` when asked.
+3. Render builds and starts it at `https://kgp-console-demo.onrender.com` (or the name it shows).
+
+Locally, the same thing: `pnpm --filter @kgp/web build && DEMO_PASSWORD=… pnpm --filter @kgp/api demo-serve`.
+
+### On Vercel with shared AWS tables (needs a paid AWS account)
+
+Vercel runs several copies of the function, so the in-memory demo signs people out at random there.
+`apps/api/src/demo/vercel.ts` instead keeps everything in the demo's own DynamoDB tables, reached
+through Vercel OIDC for a role limited to those tables. Not set up: it needs an AWS account.
+`apps/api/test/demo.test.ts` runs two copies on one database to prove the shared version.
 
 ## Documents
 
