@@ -651,3 +651,8 @@ dialog textarea.input, dialog .input { max-width: 100%; box-sizing: border-box; 
 @media (max-width: 480px) {
   .brand-name { font-size: 17px; white-space: nowrap; }
 }
+
+/* Phones and small tablets: plain white page, no dotted paper, for the cleanest reading. */
+@media (max-width: 760px) {
+  body { background-image: none; }
+}

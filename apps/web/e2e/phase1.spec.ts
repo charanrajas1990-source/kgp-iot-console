@@ -92,3 +92,15 @@ test('dark theme', async ({ page }, info) => {
   await shot(page, info, 'overview-dark');
   await page.getByRole('button', { name: /light/i }).click();
 });
+
+test('the Sign in button is always available and explains an empty field', async ({ browser }) => {
+  const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await ctx.newPage();
+  await page.goto('/login');
+  const button = page.getByRole('button', { name: 'Sign in' });
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(page.getByRole('alert')).toHaveText('Enter your email and password, then press Sign in.');
+  await expect(page).toHaveURL(/\/login$/);
+  await ctx.close();
+});

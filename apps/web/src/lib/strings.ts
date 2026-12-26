@@ -47,6 +47,7 @@ const en = {
   hidePassword: 'Hide',
   signIn: 'Sign in',
   signingIn: 'Signing in…',
+  loginMissing: 'Enter your email and password, then press Sign in.',
   forgotHelp: 'Forgotten your password? Ask an Admin to reset it.',
   loginFooter: 'Access is by invitation only. Every sign-in is recorded.',
   changeTitle: 'Set a new password',

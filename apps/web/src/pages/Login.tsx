@@ -53,6 +53,12 @@ export function Login() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // The button is always available; an empty field gets a clear message instead of a dead button.
+    if (!email.trim() || !password) {
+      setError(t('loginMissing'));
+      setTimeout(() => errRef.current?.focus(), 0);
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -86,7 +92,7 @@ export function Login() {
               <button type="button" className="pw-toggle" onClick={() => setShow(!show)} aria-pressed={show} aria-controls="password">{show ? t('hidePassword') : t('showPassword')}</button>
             </div>
           </div>
-          <button className="btn btn-primary" type="submit" disabled={busy || !email || !password}>{busy ? t('signingIn') : t('signIn')}</button>
+          <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? t('signingIn') : t('signIn')}</button>
           {byEmail === true && <p style={{ fontSize: 15.5, margin: 0 }}><Link to="/forgot-password">{t('forgotLink')}</Link></p>}
           {byEmail === false && <p className="muted" style={{ fontSize: 15.5 }}>{t('forgotHelp')}</p>}
         </form>
