@@ -146,3 +146,9 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
 56. **Backup restore test** restores the three backed-up tables to copies, compares them with the
     live tables (the audit log entry for entry) and deletes only its copies. Its checks are tested
     locally; the restore itself needs AWS and runs after the first deploy.
+57. **A hosted demo on Vercel** (asked for after Phase 7). `APP_ENV=demo` is simulated data by
+    definition: an in-memory database inside the function, no broker, no email, no AWS settings
+    allowed. It is labelled on every screen and served as a Vercel preview behind Vercel's login.
+    Production still refuses simulated devices.
+58. **The client's reference HTML is not in Git.** It lists staff email addresses and passwords, and
+    the repository is public. It stays in the local `reference/` folder.

@@ -6,7 +6,11 @@ const bool = z
   .transform((v) => v === 'true' || v === '1');
 
 const EnvSchema = z.object({
-  APP_ENV: z.enum(['local', 'test', 'production']).default('local'),
+  /**
+   * local/test: a laptop. production: AWS. demo: the hosted demo (Vercel) — simulated devices only,
+   * an in-memory database inside the function, no message broker, no email, no AWS.
+   */
+  APP_ENV: z.enum(['local', 'test', 'production', 'demo']).default('local'),
   PORT: z.coerce.number().int().default(3100),
   WEB_ORIGIN: z.string().url().default('http://localhost:5173'),
   /** More addresses the console may be opened from, comma-separated. Local default: the production preview on 4173. */
@@ -48,10 +52,17 @@ export type Config = ReturnType<typeof loadConfig>;
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const e = EnvSchema.parse(env);
   const production = e.APP_ENV === 'production';
+  const demo = e.APP_ENV === 'demo';
+  if (demo) {
+    // The demo is simulated data by definition, and must never reach a real database or device.
+    if (!e.DDB_ENDPOINT || !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.DDB_ENDPOINT)) throw new Error('APP_ENV=demo needs its in-process database (DDB_ENDPOINT=http://127.0.0.1:<port>).');
+    if (e.EMAIL_TRANSPORT && e.EMAIL_TRANSPORT !== 'off') throw new Error('APP_ENV=demo sends no email.');
+    if (e.PUBLIC_WS_URL || e.ORIGIN_VERIFY) throw new Error('APP_ENV=demo does not use the AWS settings.');
+  }
   if (production && e.SIMULATOR_ENABLED) {
     throw new Error('SIMULATOR_ENABLED=true is not allowed when APP_ENV=production. Simulated data is for development only.');
   }
-  const emailTransport = e.EMAIL_TRANSPORT ?? (production ? 'off' : 'outbox');
+  const emailTransport = e.EMAIL_TRANSPORT ?? (production || demo ? 'off' : 'outbox');
   if (production && emailTransport === 'outbox') {
     throw new Error('EMAIL_TRANSPORT=outbox is for development only. Use ses or off in production.');
   }
@@ -64,9 +75,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   return {
     env: e.APP_ENV,
     production,
+    demo,
+    /** Demo only: the site's address changes with every Vercel deployment, so a POST from the same host is allowed. */
+    allowSameHostOrigin: demo,
     port: e.PORT,
     webOrigin: e.WEB_ORIGIN,
-    allowedOrigins: [e.WEB_ORIGIN, ...(e.EXTRA_WEB_ORIGINS ?? (production ? '' : 'http://localhost:4173')).split(',').map((x) => x.trim()).filter(Boolean)],
+    allowedOrigins: [e.WEB_ORIGIN, ...(e.EXTRA_WEB_ORIGINS ?? (production || demo ? '' : 'http://localhost:4173')).split(',').map((x) => x.trim()).filter(Boolean)],
     ddbEndpoint: e.DDB_ENDPOINT ?? (production ? undefined : 'http://localhost:8000'),
     tablePrefix: e.DDB_TABLE_PREFIX,
     mqttUrl: e.MQTT_URL,
@@ -76,9 +90,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     rawRetentionDays: e.RAW_RETENTION_DAYS,
     sessionIdleMs: e.SESSION_IDLE_HOURS * 3600_000,
     sessionMaxMs: e.SESSION_MAX_DAYS * 24 * 3600_000,
-    simulatorEnabled: !production && e.SIMULATOR_ENABLED,
+    simulatorEnabled: demo || (!production && e.SIMULATOR_ENABLED),
     /** In production the IoT Rule invokes ingest; the MQTT bridge only runs locally. */
-    startLocalBridge: !production && e.START_LOCAL_BRIDGE !== 'false',
+    startLocalBridge: !production && !demo && e.START_LOCAL_BRIDGE !== 'false',
     invoiceNumberFormat: e.INVOICE_NUMBER_FORMAT,
     publicWsUrl: e.PUBLIC_WS_URL,
     originVerify: e.ORIGIN_VERIFY,
@@ -95,7 +109,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       placeholderSender: /example\.invalid/i.test(e.EMAIL_FROM),
       sesRegion: e.SES_REGION ?? e.AWS_REGION,
     },
-    cookie: production
+    cookie: production || demo
       ? { name: '__Host-kgp_session', secure: true }
       : { name: 'kgp_session', secure: false },
   };

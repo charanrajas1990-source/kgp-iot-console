@@ -12,6 +12,7 @@ const en = {
   themeDark: 'Switch to dark theme',
   simulatedBar: 'SIMULATED DATA',
   simulatedBarText: 'Development build. Devices on this screen are simulated, not real equipment.',
+  demoBarText: 'Demo. Every device here is simulated, not real equipment. Changes are lost when the demo restarts.',
   liveConnecting: 'Connecting to live updates…',
   liveLost: 'Live updates paused. Reconnecting… Readings below may be out of date.',
   browserOffline: 'Offline. Showing the last readings received, with their times. Nothing on this screen is live, and control is off until the connection is back.',

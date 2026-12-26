@@ -12,7 +12,7 @@ export interface Me {
   mustChangePassword: boolean;
   csrfToken: string;
   features: Record<FeatureKey, boolean>;
-  environment: 'local' | 'test' | 'production';
+  environment: 'local' | 'test' | 'production' | 'demo';
   simulated: boolean;
 }
 

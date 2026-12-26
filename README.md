@@ -117,6 +117,24 @@ npx cdk synth --quiet -c iotDataEndpoint=xxxx-ats.iot.ap-south-1.amazonaws.com  
 `pnpm test` includes the stack tests (names, no IoT things/certificates/policies, least privilege,
 append-only audit log, headers, alarms, budget) and the AWS handler tests against the local database.
 
+## Hosted demo (Vercel)
+
+A **demo with simulated devices only**, for showing the console without AWS. It is not the production
+setup. `APP_ENV=demo` runs the API inside one Vercel function with an in-memory database, the 34
+sample devices and simulated history. It cannot reach any real device, broker, database or email
+(`apps/api/src/demo/runtime.ts`, checked in `apps/api/test/demo.test.ts`). Every screen shows
+"SIMULATED DATA". Data resets whenever Vercel starts a new instance, and two instances do not share
+data, so a sign-in can occasionally end early.
+
+- Live updates are fetched every 3 seconds (Vercel functions cannot hold a WebSocket).
+- Accounts: `admin@`, `operator@` (two sites only) and `viewer@demo.kgp.invalid`, all with the
+  password in the Vercel variable `DEMO_PASSWORD` (Preview only). The demo refuses to start without it.
+- Deploy it as a **preview**, which Vercel keeps behind its own login:
+
+```bash
+node infra/vercel-build.mjs && vercel deploy --prebuilt --target=preview
+```
+
 ## Documents
 
 - `docs/ARCHITECTURE.md`, `docs/DATA_MODEL.md`, `docs/API.md`

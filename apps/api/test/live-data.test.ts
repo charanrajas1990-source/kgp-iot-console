@@ -126,8 +126,9 @@ describe('ingest rules', () => {
     const r = await admin.req('GET', `/api/devices/dev_bin/readings?metric=fill&from=${new Date(now.getTime() - 7 * 86400_000).toISOString()}&to=${now.toISOString()}`);
     expect(r.json.resolution).toBe('hour');
     expect(r.json.points.length).toBeGreaterThanOrEqual(1);
-    const pt = r.json.points.at(-1);
-    expect(pt.min).toBeLessThanOrEqual(10);
-    expect(pt.max).toBeGreaterThanOrEqual(70);
+    // The two readings are 2 minutes apart, so just after the hour they fall in two hourly points.
+    const last = r.json.points.slice(-2) as { min: number; max: number }[];
+    expect(Math.min(...last.map((p) => p.min))).toBeLessThanOrEqual(10);
+    expect(Math.max(...last.map((p) => p.max))).toBeGreaterThanOrEqual(70);
   });
 });

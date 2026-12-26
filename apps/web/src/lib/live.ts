@@ -46,6 +46,7 @@ class LiveStore {
     window.clearTimeout(this.timer);
     this.ws?.close();
     this.ws = undefined;
+    this.pollId = undefined;
     this.entries.clear();
     this.commands.clear();
     this.lastAlert = undefined;
@@ -69,11 +70,13 @@ class LiveStore {
     }
     let ticket: string;
     let url: string | undefined;
+    let poll: boolean | undefined;
     try {
-      ({ ticket, url } = await api<{ ticket: string; url?: string }>('POST', '/ws-ticket'));
+      ({ ticket, url, poll } = await api<{ ticket: string; url?: string; poll?: boolean }>('POST', '/ws-ticket'));
     } catch {
       return this.scheduleReconnect();
     }
+    if (poll) return this.pollLoop();
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     // In AWS the server names the live-update address (API Gateway WebSocket); locally it is /api/ws.
     const base = url ?? `${proto}//${location.host}/api/ws`;
@@ -84,28 +87,54 @@ class LiveStore {
     ws.onmessage = (m) => {
       let ev: LiveEvent;
       try { ev = JSON.parse(m.data as string) as LiveEvent; } catch { return; }
-      if (ev.type === 'hello') {
-        this.offsetMs = Date.parse(ev.serverTime) - Date.now();
-        this.status = 'open';
-        this.retry = 0;
-        this.emit();
-      } else if (ev.type === 'readings') {
-        const now = Date.now();
-        for (const it of ev.items) {
-          const prev = this.entries.get(it.deviceId);
-          this.entries.set(it.deviceId, { values: { ...(prev?.values ?? {}), ...it.values }, lastSeenAt: it.at, arrivedAt: now });
-        }
-        this.emit();
-      } else if (ev.type === 'command') {
-        this.commands.set(ev.command.id, ev.command);
-        this.emit();
-      } else if (ev.type === 'alert') {
-        this.lastAlert = ev.alert;
-        this.alertTick++;
-        this.emit();
-      }
+      this.handle(ev);
     };
     ws.onclose = () => { if (this.ws === ws) this.scheduleReconnect(); };
+  }
+
+  private pollId: string | undefined;
+
+  /**
+   * Demo only (Vercel cannot keep a WebSocket open): asks the server for new events every 3 seconds.
+   * Only events the server sends are shown, exactly as with the WebSocket.
+   */
+  private async pollLoop() {
+    while (!this.stopped) {
+      try {
+        const r = await api<{ id: string; serverTime: string; events: LiveEvent[] }>('POST', '/live/poll', this.pollId ? { id: this.pollId } : {});
+        if (this.stopped) return;
+        this.pollId = r.id;
+        this.handle({ type: 'hello', serverTime: r.serverTime });
+        for (const ev of r.events) this.handle(ev);
+      } catch {
+        this.pollId = undefined;
+        return this.scheduleReconnect();
+      }
+      await new Promise((ok) => { this.timer = window.setTimeout(ok, 3000); });
+    }
+  }
+
+  private handle(ev: LiveEvent) {
+    if (ev.type === 'hello') {
+      this.offsetMs = Date.parse(ev.serverTime) - Date.now();
+      this.status = 'open';
+      this.retry = 0;
+      this.emit();
+    } else if (ev.type === 'readings') {
+      const now = Date.now();
+      for (const it of ev.items) {
+        const prev = this.entries.get(it.deviceId);
+        this.entries.set(it.deviceId, { values: { ...(prev?.values ?? {}), ...it.values }, lastSeenAt: it.at, arrivedAt: now });
+      }
+      this.emit();
+    } else if (ev.type === 'command') {
+      this.commands.set(ev.command.id, ev.command);
+      this.emit();
+    } else if (ev.type === 'alert') {
+      this.lastAlert = ev.alert;
+      this.alertTick++;
+      this.emit();
+    }
   }
 
   private scheduleReconnect() {

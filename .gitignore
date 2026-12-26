@@ -15,3 +15,5 @@ cdk.context.json
 
 # The client's original file names staff and their passwords: kept out of Git.
 reference/
+.vercel
+.env*

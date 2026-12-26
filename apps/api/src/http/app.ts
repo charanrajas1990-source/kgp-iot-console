@@ -31,6 +31,10 @@ export interface AppDeps {
   health: IngestHealth;
   publisher: CommandPublisher;
   notifier: Notifier;
+  /** Demo only: brings the simulated devices up to date before each request (see src/demo). */
+  beforeRequest?: () => Promise<void>;
+  /** Off to silence request logs (tests, demo). Default: on, except APP_ENV=test. */
+  logger?: boolean;
 }
 
 declare module 'fastify' {
@@ -47,8 +51,8 @@ export class HttpError extends Error {
 
 export async function buildApp(deps: AppDeps) {
   const app = Fastify({
-    logger: deps.config.env === 'test' ? false : { level: 'info', redact: ['req.headers.cookie', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] },
-    trustProxy: deps.config.production,
+    logger: deps.config.env === 'test' || deps.logger === false ? false : { level: 'info', redact: ['req.headers.cookie', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] },
+    trustProxy: deps.config.production || deps.config.demo,
     bodyLimit: 1024 * 1024,
   }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
@@ -57,7 +61,7 @@ export async function buildApp(deps: AppDeps) {
   await app.register(cookie);
   await app.register(websocket, { options: { maxPayload: 16 * 1024 } });
 
-  if (!deps.config.production) {
+  if (!deps.config.production && !deps.config.demo) {
     await app.register(swagger, {
       openapi: { info: { title: 'KGP Inovation Unified IoT Console API', version: '0.1.0' } },
       transform: jsonSchemaTransform,
@@ -99,6 +103,13 @@ export async function buildApp(deps: AppDeps) {
     });
   }
 
+  if (deps.beforeRequest) {
+    const before = deps.beforeRequest;
+    app.addHook('onRequest', async (req) => {
+      if (req.url.startsWith('/api/')) await before();
+    });
+  }
+
   // Session + CSRF for every /api route except the public ones.
   const publicRoutes = new Set(['/api/auth/login', '/api/health', '/api/auth/options', '/api/auth/forgot', '/api/auth/reset']);
   const allowedBeforePasswordChange = new Set(['/api/auth/me', '/api/auth/change-password', '/api/auth/logout']);
@@ -107,7 +118,8 @@ export async function buildApp(deps: AppDeps) {
     if (!path.startsWith('/api/') || path.startsWith('/api/docs') || path === '/api/ws') return;
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       const origin = req.headers.origin;
-      if (origin && !deps.config.allowedOrigins.includes(origin)) {
+      const sameHost = deps.config.allowSameHostOrigin && origin === `https://${req.headers.host}`;
+      if (origin && !sameHost && !deps.config.allowedOrigins.includes(origin)) {
         return reply.status(403).send({ code: 'BAD_ORIGIN', message: 'This request came from another website and was blocked.' });
       }
     }

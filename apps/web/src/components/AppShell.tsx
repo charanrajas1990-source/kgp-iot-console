@@ -135,7 +135,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <div role="status" aria-live="polite">
         {me.simulated && (
-          <div className="envbar"><b>{t('simulatedBar')}</b><span>{t('simulatedBarText')}</span></div>
+          <div className="envbar"><b>{t('simulatedBar')}</b><span>{t(me.environment === 'demo' ? 'demoBarText' : 'simulatedBarText')}</span></div>
         )}
         {offline ? (
           <div className="linkbar warn offline-bar"><b>{savedAt ? t('offlineSavedAt', { time: formatDateTime(savedAt) }) : t('browserOffline')}</b></div>

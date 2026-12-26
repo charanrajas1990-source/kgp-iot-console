@@ -18,100 +18,11 @@ import { createServer } from 'node:http';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import mqtt from 'mqtt';
-import { getType, telemetryTopic, type DeviceTypeDef } from '@kgp/shared';
-import { SAMPLE_DEVICES, SAMPLE_RAW, simulatedEnergy } from '@kgp/shared/sample-fleet';
+import { telemetryTopic } from '@kgp/shared';
+import { SAMPLE_RAW } from '@kgp/shared/sample-fleet';
+import { createFleet, payloadFor, step, type Mode } from './fleet.ts';
 
-export type Mode = 'normal' | 'offline' | 'bad' | 'alert' | 'ignore-commands';
-
-const COUNTERS = new Set(['energy', 'runHours', 'odometer', 'totalFlow', 'totalVolume', 'generated', 'sessionEnergy', 'waterUsedToday', 'totalRainfall', 'entries', 'exits', 'revenue', 'motionEvents']);
-
-interface SimDevice {
-  slug: string;
-  name: string;
-  type: DeviceTypeDef;
-  values: Record<string, number | string>;
-  outputOn: boolean;
-  mode: Mode;
-  badStep: number;
-}
-
-export function createFleet(): SimDevice[] {
-  return SAMPLE_RAW.map((raw, i) => ({
-    slug: SAMPLE_DEVICES[i]!.slug, name: raw.name, type: getType(raw.type)!, values: { ...raw.values },
-    outputOn: raw.outputOn, mode: raw.startsOffline ? 'offline' : 'normal', badStep: 0,
-  }));
-}
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
-
-/** Moves each reading a little, keeps counters rising, and respects whether the output is on. */
-export function step(d: SimDevice, rand = Math.random): void {
-  const v = d.values;
-  for (const m of d.type.metrics) {
-    const cur = v[m.key];
-    if (m.kind !== 'number' || typeof cur !== 'number') continue;
-    // Meters follow a fixed curve over time (shared with the history backfill), so they never go back.
-    const metered = simulatedEnergy(d.slug, m.key, Date.now());
-    if (metered !== undefined) { v[m.key] = metered; continue; }
-    if (COUNTERS.has(m.key)) {
-      if (d.outputOn || !d.type.controllable) v[m.key] = round(cur + rand() * Math.max(0.01, Math.abs(cur) * 0.0005), Math.max(m.decimals, 2));
-      continue;
-    }
-    const [lo, hi] = m.scale ?? [Math.min(0, cur * 0.5), Math.max(1, cur * 1.5)];
-    const span = hi - lo || 1;
-    v[m.key] = round(clamp(cur + (rand() * 2 - 1) * span * 0.02, lo, hi), m.decimals);
-  }
-  switch (d.type.key) {
-    case 'traffic': v.phase = ['Red', 'Yellow', 'Green'][Math.floor(rand() * 3)]!; break;
-    case 'parking': {
-      const total = Number(v.total) || 120;
-      const occ = clamp(Math.round(Number(v.occupied) + (rand() * 6 - 3)), 0, total);
-      v.occupied = occ; v.available = total - occ; v.occupancy = round((occ / total) * 100, 1); break;
-    }
-    case 'gas_leak': v.status = Number(v.gasLevel) > 400 ? 'Leak Detected' : 'Safe'; break;
-    case 'smoke_detector': v.status = Number(v.smokeLevel) > 40 ? 'Smoke Detected' : 'Clear'; break;
-    case 'fire_alarm_gateway': v.status = Number(v.activeAlarms) > 0 ? 'Alarm' : 'Normal'; v.activeAlarms = 0; break;
-    case 'rain_wind': if (rand() < 0.1) v.windDirection = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.floor(rand() * 8)]!; break;
-    case 'irrigation_valve': v.valveStatus = d.outputOn ? 'Open' : 'Closed'; if (!d.outputOn) v.flowRate = 0; break;
-    case 'gps_tracker': if (!d.outputOn) { v.speed = 0; v.ignition = 'OFF'; } else v.ignition = 'ON'; break;
-    case 'generator_monitor': v.status = d.outputOn && Number(v.load) > 0 ? 'Running' : 'Standby'; break;
-    case 'tank': v.volume = Math.round(Number(v.level) * 50); break;
-  }
-  if (d.type.controllable && !d.outputOn && ['street_light', 'smart_meter', 'motor', 'ev_charger', 'water_flow_meter', 'irrigation_controller'].includes(d.type.key)) {
-    if ('load' in v) v.load = 0;
-    if ('current' in v) v.current = 0;
-    if ('rpm' in v) v.rpm = 0;
-    if ('power' in v) v.power = 0;
-    if ('flowRate' in v) v.flowRate = 0;
-  }
-}
-
-/** Pushes the type's watched reading beyond its limit. */
-export function applyAlert(d: SimDevice): void {
-  const lim = d.type.limit;
-  if (!lim) return;
-  if (lim.high !== undefined) d.values[lim.metric] = round(lim.high * 1.25 + 1, 1);
-  else if (lim.low !== undefined) d.values[lim.metric] = round(lim.low * 0.5, 1);
-}
-
-/** A sequence of broken messages, for testing validation and the rejected-messages log. */
-export function badPayload(d: SimDevice): string {
-  const variants = [
-    'not json at all',
-    JSON.stringify({ device: d.name }),
-    JSON.stringify({ device: d.name, values: { [d.type.primary]: 'not-a-number' } }),
-    JSON.stringify({ device: d.name, values: { surpriseField: 42, [d.type.primary]: d.values[d.type.primary] } }),
-    JSON.stringify([1, 2, 3]),
-  ];
-  return variants[d.badStep++ % variants.length]!;
-}
-
-export function payloadFor(d: SimDevice, withTs: boolean): string {
-  if (d.mode === 'bad') return badPayload(d);
-  if (d.mode === 'alert') applyAlert(d);
-  return JSON.stringify({ device: d.name, values: d.values, ...(withTs ? { ts: Math.floor(Date.now() / 1000) } : {}) });
-}
+export * from './fleet.ts';
 
 async function main() {
   const { values: args } = parseArgs({

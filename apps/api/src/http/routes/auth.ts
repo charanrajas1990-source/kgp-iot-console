@@ -74,6 +74,8 @@ export const authRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app) 
 
   app.post('/ws-ticket', async (req) => {
     const { user, session } = requireAuth(req);
+    // Demo (Vercel): functions cannot hold a WebSocket open, so the browser asks for updates instead.
+    if (deps.config.demo) return { ticket: '', poll: true };
     const ticket = await issueWsTicket(deps, user, session);
     return deps.config.publicWsUrl ? { ticket, url: deps.config.publicWsUrl } : { ticket };
   });
