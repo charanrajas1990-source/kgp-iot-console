@@ -7,18 +7,31 @@
  * Nothing is queued. The saved copies are deleted on sign-out and whenever the server says 401.
  */
 import { clientsClaim } from 'workbox-core';
-import { createHandlerBoundToURL, precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
+import { matchPrecache, precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { NetworkFirst } from 'workbox-strategies';
 import { API_CACHE, OFFLINE_HEADER, SAVED_AT_HEADER } from '../src/lib/pwa-constants.ts';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: (string | { url: string; revision: string | null })[] };
 
+// Single-page app: every page address opens index.html, except the API. The newest page is asked for
+// first, so opening the console shows the latest version; the saved copy is used when the phone is
+// offline or the network does not answer within 3 seconds.
+const NAV_TIMEOUT_MS = 3000;
+registerRoute(new NavigationRoute(async ({ request }) => {
+  try {
+    const res = await Promise.race([
+      fetch(request),
+      new Promise<never>((_, fail) => setTimeout(() => fail(new Error('timeout')), NAV_TIMEOUT_MS)),
+    ]);
+    if (res.ok && (res.headers.get('content-type') ?? '').includes('text/html')) return res;
+  } catch { /* offline or slow: use the saved page */ }
+  return (await matchPrecache('/index.html')) ?? Response.error();
+}, { denylist: [/^\/api\//] }));
+
+// Registered after the page rule above, so opening '/' asks the network first instead of the saved copy.
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
-
-// Single-page app: every page address opens index.html, except the API.
-registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//] }));
 
 /** Read-only screens that may be kept for offline viewing. Everything else under /api goes straight to the network. */
 const READ_ONLY = [/^\/api\/auth\/me$/, /^\/api\/network$/, /^\/api\/fleet$/, /^\/api\/devices\/[^/]+$/];
