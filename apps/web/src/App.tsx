@@ -55,14 +55,14 @@ function Allowed({ feature, action, allSites, children }: { feature: FeatureKey;
 
 function LoginRoute() {
   const { state } = useAuth();
-  if (state.status === 'loading') return null;
+  // The form shows at once, while the server is still asked whether this person is already signed in:
+  // on a slow connection that answer can take seconds. If they are, they move on to the overview.
   if (state.status === 'signedIn') return <Navigate to={state.me.mustChangePassword ? '/change-password' : '/'} replace />;
   return <Login />;
 }
 
 function SignedOutOnly({ children }: { children: ReactNode }) {
   const { state } = useAuth();
-  if (state.status === 'loading') return null;
   if (state.status === 'signedIn') return <Navigate to="/" replace />;
   return <>{children}</>;
 }
