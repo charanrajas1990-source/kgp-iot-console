@@ -77,6 +77,13 @@ test('device detail: instrument, readings and history', async ({ page }, info) =
   await shot(page, info, 'device-motor');
 });
 
+test('white by default, even on a device set to dark mode', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(255, 255, 255)');
+});
+
 test('dark theme', async ({ page }, info) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark/i }).click();

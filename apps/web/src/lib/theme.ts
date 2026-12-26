@@ -1,9 +1,10 @@
 export type ThemeChoice = 'system' | 'light' | 'dark';
 const KEY = 'kgp-theme';
 
+/** White (light) unless the person has chosen dark with the theme button; the device's setting is not followed. */
 export function storedTheme(): ThemeChoice {
   const v = localStorage.getItem(KEY);
-  return v === 'light' || v === 'dark' ? v : 'system';
+  return v === 'dark' ? 'dark' : 'light';
 }
 
 export function effectiveTheme(choice: ThemeChoice): 'light' | 'dark' {
