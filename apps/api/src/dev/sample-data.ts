@@ -63,7 +63,7 @@ export async function seedSampleFleet(stores: Stores, config: Config): Promise<{
  * `hourlyDays` days, for simulated devices only. Meters follow the same fixed curve as the simulator
  * (see `simulatedEnergy`), including the two planted problems.
  */
-export async function seedSampleHistory(stores: Stores, config: Config, opts: { now?: number; hourlyDays?: number; onDevice?: () => void } = {}): Promise<{ written: number; devices: number; from?: string; to?: string }> {
+export async function seedSampleHistory(stores: Stores, config: Config, opts: { now?: number; hourlyDays?: number; onDevice?: () => void; olderDayStepMin?: number } = {}): Promise<{ written: number; devices: number; from?: string; to?: string }> {
   refuseProduction(config);
   const now = opts.now ?? Date.now();
   const hourlyDays = opts.hourlyDays ?? 35;
@@ -93,7 +93,10 @@ export async function seedSampleHistory(stores: Stores, config: Config, opts: { 
     await mapLimit(days, 6, async (day) => {
       if (d.slug === SIM_PLANTED.gapSlug && SIM_PLANTED.gapDays.includes(day)) return;
       const rows: TelemetryRow[] = [];
-      for (let t = dayStart(day); t < dayStart(day) + 86400_000; t += STEP) {
+      // Days that only get a daily summary may be sampled less often (the demo uses 60 minutes to start fast).
+      const hourly = days.indexOf(day) >= days.length - hourlyDays;
+      const step = hourly ? STEP : (opts.olderDayStepMin ?? 15) * 60_000;
+      for (let t = dayStart(day); t < dayStart(day) + 86400_000; t += step) {
         const at = new Date(t + 30_000).toISOString();
         const values: Record<string, number> = {};
         for (const m of numeric) {
@@ -111,15 +114,20 @@ export async function seedSampleHistory(stores: Stores, config: Config, opts: { 
         rows.push({ deviceId: d.id, at, receivedAt: at, values });
       }
       const daySum = summarizeRows(rows);
-      await stores.summaries.put('D', { deviceId: d.id, bucket: day, ...daySum, messageCount: perDayMessages, updatedAt: new Date(now).toISOString() });
+      const updatedAt = new Date(now).toISOString();
+      // One daily and up to 24 hourly summaries: one batch write per day (fast cold starts for the demo).
+      const batch: Parameters<Stores['summaries']['putMany']>[0] = [
+        { kind: 'D', item: { deviceId: d.id, bucket: day, ...daySum, messageCount: perDayMessages, updatedAt } },
+      ];
       written++;
-      if (days.indexOf(day) >= days.length - hourlyDays) {
+      if (hourly) {
         for (let h = 0; h < 24; h++) {
           const hourRows = rows.slice(h * 4, h * 4 + 4);
           const hourKey = `${day}T${String(h).padStart(2, '0')}`;
-          await stores.summaries.put('H', { deviceId: d.id, bucket: hourKey, ...summarizeRows(hourRows), messageCount: Math.round(perDayMessages / 24), updatedAt: new Date(now).toISOString() });
+          batch.push({ kind: 'H', item: { deviceId: d.id, bucket: hourKey, ...summarizeRows(hourRows), messageCount: Math.round(perDayMessages / 24), updatedAt } });
         }
       }
+      await stores.summaries.putMany(batch);
     });
 
     // Today's earlier readings of metered devices came from the old simulator and do not match the

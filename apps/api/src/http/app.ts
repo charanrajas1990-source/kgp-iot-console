@@ -3,6 +3,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import websocket from '@fastify/websocket';
 import { timingSafeEqual } from 'node:crypto';
+import type { LiveEvent } from '@kgp/shared';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { roleAllows, type Action } from '@kgp/shared';
@@ -33,6 +34,8 @@ export interface AppDeps {
   notifier: Notifier;
   /** Demo only: brings the simulated devices up to date before each request (see src/demo). */
   beforeRequest?: () => Promise<void>;
+  /** Demo only: live updates as shared rows that browsers poll (see src/demo/shared.ts). */
+  demoLive?: { since(cursor: string | undefined, siteIds: string[] | '*'): Promise<{ cursor: string; events: LiveEvent[] }> };
   /** Off to silence request logs (tests, demo). Default: on, except APP_ENV=test. */
   logger?: boolean;
 }

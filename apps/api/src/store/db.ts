@@ -1,4 +1,4 @@
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, type DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { Config } from '../config.ts';
 
@@ -26,9 +26,10 @@ export function tableNames(prefix: string): TableNames {
   };
 }
 
-export function createDb(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tablePrefix'>): Db {
+export function createDb(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tablePrefix'>, credentials?: DynamoDBClientConfig['credentials']): Db {
   const raw = new DynamoDBClient({
     region: config.region,
+    ...(credentials && !config.ddbEndpoint ? { credentials } : {}),
     ...(config.ddbEndpoint
       ? { endpoint: config.ddbEndpoint, credentials: { accessKeyId: 'local', secretAccessKey: 'local' } }
       : {}),

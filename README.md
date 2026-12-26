@@ -119,20 +119,23 @@ append-only audit log, headers, alarms, budget) and the AWS handler tests agains
 
 ## Hosted demo (Vercel)
 
-A **demo with simulated devices only**, for showing the console without AWS. It is not the production
-setup. `APP_ENV=demo` runs the API inside one Vercel function with an in-memory database, the 34
-sample devices and simulated history. It cannot reach any real device, broker, database or email
-(`apps/api/src/demo/runtime.ts`, checked in `apps/api/test/demo.test.ts`). Every screen shows
-"SIMULATED DATA". Data resets whenever Vercel starts a new instance, and two instances do not share
-data, so a sign-in can occasionally end early.
+A **demo with simulated devices only** at https://kgp-iot-console.vercel.app, for showing the console
+without the client's AWS setup. It is not the production setup. Every screen shows "SIMULATED DATA".
 
-- Live updates are fetched every 3 seconds (Vercel functions cannot hold a WebSocket).
-- Accounts: `admin@`, `operator@` (two sites only) and `viewer@demo.kgp.invalid`, all with the
-  password in the Vercel variable `DEMO_PASSWORD` (Preview only). The demo refuses to start without it.
-- Deploy it as a **preview**, which Vercel keeps behind its own login:
+- `APP_ENV=demo` runs the same API in a Vercel function. Vercel runs several copies at once, so all
+  data is in the demo's own DynamoDB tables (`kgp-console-demo-*`): sessions, readings, commands and
+  live updates are shared. The demo refuses any other table name, email, or AWS console setting.
+- Simulated devices send on fixed 15-second slots; every copy computes the same reading for a slot and
+  only one sends it. Live updates are fetched every 3 seconds (Vercel cannot keep a WebSocket open).
+- The function signs in to AWS with Vercel's OIDC token for one role that may only use those tables.
+  No AWS keys are stored.
+- Accounts: `admin@`, `operator@` (two sites only) and `viewer@demo.kgp.invalid`, all with the password
+  given to `demo-seed` (kept in `.env.demo`, never committed).
+- `apps/api/test/demo.test.ts` runs two copies on one database to prove all of this.
 
 ```bash
-node infra/vercel-build.mjs && vercel deploy --prebuilt --target=preview
+DEMO_PASSWORD=… pnpm --filter @kgp/api demo-seed      # once: creates and fills the demo tables
+node infra/vercel-build.mjs && vercel deploy --prebuilt --prod
 ```
 
 ## Documents

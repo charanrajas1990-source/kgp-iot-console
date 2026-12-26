@@ -46,7 +46,7 @@ class LiveStore {
     window.clearTimeout(this.timer);
     this.ws?.close();
     this.ws = undefined;
-    this.pollId = undefined;
+    this.pollCursor = undefined;
     this.entries.clear();
     this.commands.clear();
     this.lastAlert = undefined;
@@ -92,7 +92,7 @@ class LiveStore {
     ws.onclose = () => { if (this.ws === ws) this.scheduleReconnect(); };
   }
 
-  private pollId: string | undefined;
+  private pollCursor: string | undefined;
 
   /**
    * Demo only (Vercel cannot keep a WebSocket open): asks the server for new events every 3 seconds.
@@ -101,13 +101,13 @@ class LiveStore {
   private async pollLoop() {
     while (!this.stopped) {
       try {
-        const r = await api<{ id: string; serverTime: string; events: LiveEvent[] }>('POST', '/live/poll', this.pollId ? { id: this.pollId } : {});
+        const r = await api<{ cursor: string; serverTime: string; events: LiveEvent[] }>('POST', '/live/poll', this.pollCursor ? { cursor: this.pollCursor } : {});
         if (this.stopped) return;
-        this.pollId = r.id;
+        this.pollCursor = r.cursor;
         this.handle({ type: 'hello', serverTime: r.serverTime });
         for (const ev of r.events) this.handle(ev);
       } catch {
-        this.pollId = undefined;
+        this.pollCursor = undefined;
         return this.scheduleReconnect();
       }
       await new Promise((ok) => { this.timer = window.setTimeout(ok, 3000); });
@@ -124,6 +124,8 @@ class LiveStore {
       const now = Date.now();
       for (const it of ev.items) {
         const prev = this.entries.get(it.deviceId);
+        // The same message again (the demo's polling can repeat one) is not a new arrival: no pulse.
+        if (prev && prev.lastSeenAt === it.at) continue;
         this.entries.set(it.deviceId, { values: { ...(prev?.values ?? {}), ...it.values }, lastSeenAt: it.at, arrivedAt: now });
       }
       this.emit();

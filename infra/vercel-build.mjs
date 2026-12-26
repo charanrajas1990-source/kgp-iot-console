@@ -64,7 +64,7 @@ const r = await build({
 });
 const bad = Object.keys(r.metafile.inputs).filter((i) => /aws\/(runtime|publisher|live-push)\.ts$|client-iot-data-plane|client-secrets-manager|mqtt\/bridge/.test(i));
 if (bad.length) { console.error(`AWS or broker code in the demo bundle:\n  ${bad.join('\n  ')}`); process.exit(1); }
-writeFileSync(join(fn, '.vc-config.json'), JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', memory: 1024, maxDuration: 60 }, null, 2));
+writeFileSync(join(fn, '.vc-config.json'), JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', memory: 2048, maxDuration: 60 }, null, 2));
 writeFileSync(join(fn, 'package.json'), JSON.stringify({ type: 'module' }));
 
 const pageHeaders = {

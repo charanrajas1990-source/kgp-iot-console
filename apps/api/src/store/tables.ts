@@ -4,6 +4,7 @@ import {
   UpdateContinuousBackupsCommand,
   UpdateTimeToLiveCommand,
   type CreateTableCommandInput,
+  waitUntilTableExists,
 } from '@aws-sdk/client-dynamodb';
 import type { Db } from './db.ts';
 
@@ -48,8 +49,8 @@ function input(def: Def): CreateTableCommandInput {
  * Creates the tables if missing. Used for local development and tests only; in AWS the CDK stack
  * owns the tables (same names, keys, TTL and point-in-time recovery settings).
  */
-export async function ensureTables(db: Db): Promise<void> {
-  const defs: Def[] = (Object.keys(TABLE_DEFS) as (keyof typeof TABLE_DEFS)[]).map((k) => ({ name: db.t[k], ...TABLE_DEFS[k], gsis: [...TABLE_DEFS[k].gsis] }));
+export async function ensureTables(db: Db, opts: { pitr?: boolean; waitForActive?: boolean } = {}): Promise<void> {
+  const defs: Def[] = (Object.keys(TABLE_DEFS) as (keyof typeof TABLE_DEFS)[]).map((k) => ({ name: db.t[k], ...TABLE_DEFS[k], gsis: [...TABLE_DEFS[k].gsis], pitr: TABLE_DEFS[k].pitr && opts.pitr !== false }));
   for (const def of defs) {
     try {
       await db.raw.send(new DescribeTableCommand({ TableName: def.name }));
@@ -58,6 +59,8 @@ export async function ensureTables(db: Db): Promise<void> {
       if ((err as { name?: string }).name !== 'ResourceNotFoundException') throw err;
     }
     await db.raw.send(new CreateTableCommand(input(def)));
+    // In AWS a new table takes a few seconds; TTL cannot be switched on before it is ready.
+    if (opts.waitForActive) await waitUntilTableExists({ client: db.raw, maxWaitTime: 300 }, { TableName: def.name });
     // The local emulator does not support these calls; DynamoDB Local and AWS do.
     if (def.ttl) {
       await db.raw

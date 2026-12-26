@@ -1,4 +1,4 @@
-import { GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { BatchWriteCommand, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { isConditionFailed, type Db } from './db.ts';
 
 export interface TelemetryRow {
@@ -98,6 +98,19 @@ export class SummaryRepo {
       TableName: this.db.t.summaries,
       Item: { PK: `${item.deviceId}#${kind}`, SK: item.bucket, ...item },
     }));
+  }
+
+  /** Many summaries at once, 25 per request (used to write simulated history quickly). */
+  async putMany(entries: { kind: 'H' | 'D'; item: SummaryItem }[]): Promise<void> {
+    for (let i = 0; i < entries.length; i += 25) {
+      let items: Record<string, unknown>[] | undefined = entries.slice(i, i + 25).map(({ kind, item }) => ({ PutRequest: { Item: { PK: `${item.deviceId}#${kind}`, SK: item.bucket, ...item } } }));
+      for (let attempt = 0; items?.length; attempt++) {
+        if (attempt > 8) throw new Error('Could not write summaries: the database kept refusing them');
+        const r = await this.db.doc.send(new BatchWriteCommand({ RequestItems: { [this.db.t.summaries]: items as never } }));
+        items = r.UnprocessedItems?.[this.db.t.summaries] as Record<string, unknown>[] | undefined;
+        if (items?.length) await new Promise((ok) => setTimeout(ok, 50 * 2 ** attempt));
+      }
+    }
   }
 
   async get(kind: 'H' | 'D', deviceId: string, bucket: string): Promise<SummaryItem | null> {

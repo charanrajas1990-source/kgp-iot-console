@@ -26,8 +26,9 @@ export interface Stores {
   invoices: InvoiceRepo;
 }
 
-export function createStores(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tablePrefix' | 'rawRetentionDays'>): Stores {
-  const db = createDb(config);
+/** `credentials`: only for the hosted demo, which signs in to AWS through Vercel (see src/demo). */
+export function createStores(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tablePrefix' | 'rawRetentionDays'>, credentials?: Parameters<typeof createDb>[1]): Stores {
+  const db = createDb(config, credentials);
   return {
     db,
     sites: new SiteRepo(db),

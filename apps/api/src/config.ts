@@ -55,7 +55,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const demo = e.APP_ENV === 'demo';
   if (demo) {
     // The demo is simulated data by definition, and must never reach a real database or device.
-    if (!e.DDB_ENDPOINT || !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.DDB_ENDPOINT)) throw new Error('APP_ENV=demo needs its in-process database (DDB_ENDPOINT=http://127.0.0.1:<port>).');
+    // Its database is either the in-process emulator or the demo's own AWS tables, never production's.
+    if (e.DDB_ENDPOINT && !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.DDB_ENDPOINT)) throw new Error('APP_ENV=demo uses the in-process database (http://127.0.0.1:<port>) or AWS, nothing else.');
+    if (!e.DDB_TABLE_PREFIX.startsWith('kgp-console-demo-')) throw new Error('APP_ENV=demo may only use tables named kgp-console-demo-*.');
     if (e.EMAIL_TRANSPORT && e.EMAIL_TRANSPORT !== 'off') throw new Error('APP_ENV=demo sends no email.');
     if (e.PUBLIC_WS_URL || e.ORIGIN_VERIFY) throw new Error('APP_ENV=demo does not use the AWS settings.');
   }
@@ -81,7 +83,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     port: e.PORT,
     webOrigin: e.WEB_ORIGIN,
     allowedOrigins: [e.WEB_ORIGIN, ...(e.EXTRA_WEB_ORIGINS ?? (production || demo ? '' : 'http://localhost:4173')).split(',').map((x) => x.trim()).filter(Boolean)],
-    ddbEndpoint: e.DDB_ENDPOINT ?? (production ? undefined : 'http://localhost:8000'),
+    ddbEndpoint: e.DDB_ENDPOINT ?? (production || demo ? undefined : 'http://localhost:8000'),
     tablePrefix: e.DDB_TABLE_PREFIX,
     mqttUrl: e.MQTT_URL,
     region: e.AWS_REGION,

@@ -138,8 +138,12 @@ function evSessions(slug: string, day: string): [number, number][] {
  * The simulated reading of a metered device at a time: `energy` (lifetime register), `sessionEnergy`
  * (EV, falls to 0 after each session) or `generated` (solar, today's total). Undefined for anything else.
  */
+let rawBySlug: Map<string, SampleDevice> | undefined;
+
 export function simulatedEnergy(slug: string, metric: string, at: number): number | undefined {
-  const raw = SAMPLE_RAW.find((r) => slugFromName(r.name) === slug);
+  // Called millions of times when writing simulated history, so look the device up once.
+  rawBySlug ??= new Map(SAMPLE_RAW.map((r) => [slugFromName(r.name), r]));
+  const raw = rawBySlug.get(slug);
   if (!raw || at < SIM_ENERGY_EPOCH) return undefined;
   const istAt = at + IST;
   const day = dayKey(istAt);
