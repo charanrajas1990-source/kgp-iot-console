@@ -34,6 +34,7 @@ import { createNotifier } from '../notify/notifier.ts';
 import { createStores, type Stores } from '../store/index.ts';
 import { ensureTables } from '../store/tables.ts';
 import { EmailTakenError } from '../store/users.ts';
+import { demoSessionKey, SignedSessionRepo } from './sessions.ts';
 import { DemoState, SharedLiveLog } from './shared.ts';
 
 export const DEMO_TABLE_PREFIX = 'kgp-console-demo-';
@@ -165,8 +166,10 @@ export class DemoSimulation {
 export interface DemoApp { app: App; stores: Stores; config: Config; simulation: DemoSimulation; live: SharedLiveLog; settle(): Promise<void> }
 
 /** The API for one copy of the demo, on a demo database that seedDemo has filled. */
-export async function buildDemoApp(o: { config: Config; stores: Stores; clock?: () => Date; logger?: boolean }): Promise<DemoApp> {
+export async function buildDemoApp(o: { config: Config; stores: Stores; clock?: () => Date; logger?: boolean; sessionKey?: Buffer }): Promise<DemoApp> {
   const { config, stores } = o;
+  // Copies that do not share a database (in-memory) must still accept each other's sign-ins.
+  if (o.sessionKey) stores.ephemeral = new SignedSessionRepo(stores.db, o.sessionKey);
   if (!config.demo || !config.tablePrefix.startsWith(DEMO_TABLE_PREFIX)) throw new Error('The demo app needs APP_ENV=demo and the demo tables.');
   const clock = o.clock ?? (() => new Date());
   const quiet = () => { /* demo: nothing to log */ };
@@ -208,7 +211,7 @@ export async function startDemo(opts: { password: string; env?: NodeJS.ProcessEn
   const stores = createStores(config);
   await ensureTables(stores.db);
   const { history } = await seedDemo(stores, config, opts.password, { now: (opts.clock ?? (() => new Date()))().getTime(), hourlyHistoryDays: opts.hourlyHistoryDays ?? 7, ...(opts.historyInBackground ? { historyInBackground: true } : {}) });
-  const demo = await buildDemoApp({ config, stores, ...(opts.clock ? { clock: opts.clock } : {}), ...(opts.logger === false ? { logger: false } : {}) });
+  const demo = await buildDemoApp({ config, stores, sessionKey: demoSessionKey(opts.password), ...(opts.clock ? { clock: opts.clock } : {}), ...(opts.logger === false ? { logger: false } : {}) });
   return {
     ...demo, endpoint, historyReady: history,
     async stop() { await history; await demo.settle(); await demo.app.close(); await new Promise<void>((ok) => ddb.close(() => ok())); },

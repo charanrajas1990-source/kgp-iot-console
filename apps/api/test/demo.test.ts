@@ -7,6 +7,7 @@ import { SAMPLE_DEVICES, SAMPLE_SITES } from '@kgp/shared/sample-fleet';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 import { DEMO_ACCOUNTS, buildDemoApp, demoConfig, startDemo, type DemoApp, type LocalDemo } from '../src/demo/runtime.ts';
+import { demoSessionKey } from '../src/demo/sessions.ts';
 import { createStores } from '../src/store/index.ts';
 
 const PASSWORD = 'demo-password-for-tests';
@@ -17,7 +18,7 @@ let b: DemoApp;
 beforeAll(async () => {
   a = await startDemo({ password: PASSWORD, intervalSec: 3, logger: false });
   const config = demoConfig({}, { DDB_ENDPOINT: a.endpoint, DEFAULT_INTERVAL_SEC: '3' });
-  b = await buildDemoApp({ config, stores: createStores(config), logger: false });
+  b = await buildDemoApp({ config, stores: createStores(config), logger: false, sessionKey: demoSessionKey(PASSWORD) });
 }, 120_000);
 afterAll(async () => { await b?.settle(); await b?.app.close(); await a?.stop(); });
 
@@ -125,5 +126,51 @@ describe('demo console on two copies sharing one database', () => {
     const viewer = await signIn(DEMO_ACCOUNTS[2]!.email);
     const dev = SAMPLE_DEVICES.find((d) => d.slug === 'gunupudi-street-light')!;
     expect((await viewer.req(b, 'POST', `/api/devices/${dev.id}/commands`, { action: 'off', password: PASSWORD, reason: 'x' })).statusCode).toBe(403);
+  });
+});
+
+describe('demo copies that share nothing (Vercel without a shared database)', () => {
+  let x: LocalDemo;
+  let y: LocalDemo;
+  let z: LocalDemo;
+  beforeAll(async () => {
+    [x, y, z] = await Promise.all([
+      startDemo({ password: PASSWORD, logger: false, historyInBackground: true, hourlyHistoryDays: 1 }),
+      startDemo({ password: PASSWORD, logger: false, historyInBackground: true, hourlyHistoryDays: 1 }),
+      startDemo({ password: 'another-demo-password', logger: false, historyInBackground: true, hourlyHistoryDays: 1 }),
+    ]);
+  }, 120_000);
+  afterAll(async () => { await Promise.all([x?.stop(), y?.stop(), z?.stop()]); });
+
+  const get = (d: LocalDemo, cookie: string) => d.app.inject({ method: 'GET', url: '/api/auth/me', headers: { host: HOST, cookie } });
+
+  it('a sign-in on one copy is accepted by another, and changes made there pass the CSRF check', async () => {
+    const { req, me } = await signIn(DEMO_ACCOUNTS[1]!.email, x);
+    expect(me.role).toBe('Operator');
+    const onY = await req(y, 'GET', '/api/auth/me');
+    expect(onY.statusCode).toBe(200);
+    expect(onY.json()).toMatchObject({ role: 'Operator', siteIds: DEMO_ACCOUNTS[1]!.siteIds });
+    // Site rules still come from the server: the Operator's two sites only, on either copy.
+    const sites = (await req(y, 'GET', '/api/sites')).json().sites as { id: string }[];
+    expect(sites.map((s) => s.id).sort()).toEqual([...(DEMO_ACCOUNTS[1]!.siteIds as string[])].sort());
+    expect((await req(y, 'POST', '/api/live/poll', {})).statusCode).toBe(200);
+  });
+
+  it('refuses a changed, forged or other-password cookie', async () => {
+    const r = await x.app.inject({ method: 'POST', url: '/api/auth/login', headers: { host: HOST, origin: `https://${HOST}` }, payload: { email: DEMO_ACCOUNTS[2]!.email, password: PASSWORD } });
+    const c = r.cookies[0]!;
+    const [v, body, sig] = c.value.split('.');
+    const payload = JSON.parse(Buffer.from(body!, 'base64url').toString()) as Record<string, string>;
+    const promoted = Buffer.from(JSON.stringify({ ...payload, u: 'usr_demo_admin' })).toString('base64url');
+    expect((await get(y, `${c.name}=${c.value}`)).statusCode).toBe(200);
+    expect((await get(y, `${c.name}=${v}.${promoted}.${sig}`)).statusCode).toBe(401);
+    expect((await get(y, `${c.name}=${v}.${body}.${'A'.repeat(sig!.length)}`)).statusCode).toBe(401);
+    expect((await get(z, `${c.name}=${c.value}`)).statusCode).toBe(401);
+  });
+
+  it('signing out ends the session on that copy', async () => {
+    const { req } = await signIn(DEMO_ACCOUNTS[0]!.email, x);
+    expect((await req(x, 'POST', '/api/auth/logout')).statusCode).toBeLessThan(300);
+    expect((await req(x, 'GET', '/api/auth/me')).statusCode).toBe(401);
   });
 });

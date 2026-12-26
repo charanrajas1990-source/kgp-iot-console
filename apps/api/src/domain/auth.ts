@@ -63,22 +63,20 @@ export async function login(deps: AuthDeps, email: string, password: string, met
     return { ok: false, reason: 'disabled' };
   }
 
-  const raw = token();
-  const session: Session = {
-    tokenHash: sha256(raw), userId: user.id, csrfToken: token(), createdAt: now.toISOString(), lastUsedAt: now.toISOString(),
+  const { raw, session } = await ephemeral.createSession({
+    userId: user.id, csrfToken: token(), createdAt: now.toISOString(), lastUsedAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + deps.config.sessionIdleMs).toISOString(),
     ...(meta.ip ? { ip: meta.ip } : {}), ...(meta.userAgent ? { userAgent: meta.userAgent.slice(0, 200) } : {}),
-  };
-  await ephemeral.putSession(session);
+  });
   await audit.append({ id: id(), at: now.toISOString(), userId: user.id, userName: user.name, action: 'Login', result: 'ok', ...(meta.ip ? { ip: meta.ip } : {}) });
   return { ok: true, token: raw, session, user };
 }
 
 /** Resolves a session cookie to a user. Sliding idle expiry, capped by an absolute maximum. */
 export async function authenticate(deps: AuthDeps, rawToken: string | undefined): Promise<{ user: User; session: Session } | null> {
-  if (!rawToken || rawToken.length > 100) return null;
+  if (!rawToken || rawToken.length > 600) return null;
   const now = deps.clock();
-  const session = await deps.stores.ephemeral.getSession(sha256(rawToken));
+  const session = await deps.stores.ephemeral.sessionForToken(rawToken);
   if (!session) return null;
   const absoluteEnd = Date.parse(session.createdAt) + deps.config.sessionMaxMs;
   if (Date.parse(session.expiresAt) <= now.getTime() || absoluteEnd <= now.getTime()) {

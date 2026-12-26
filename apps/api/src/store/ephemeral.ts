@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { isConditionFailed, type Db } from './db.ts';
 
@@ -40,6 +41,19 @@ export class EphemeralRepo {
   constructor(private db: Db) {}
 
   // ---------- sessions ----------
+  /** Starts a session: returns the cookie value (only its hash is stored) and the stored record. */
+  async createSession(s: Omit<Session, 'tokenHash'>): Promise<{ raw: string; session: Session }> {
+    const raw = randomBytes(32).toString('base64url');
+    const session: Session = { ...s, tokenHash: createHash('sha256').update(raw).digest('base64url') };
+    await this.putSession(session);
+    return { raw, session };
+  }
+
+  /** The session for a cookie value, or null. */
+  async sessionForToken(raw: string): Promise<Session | null> {
+    return this.getSession(createHash('sha256').update(raw).digest('base64url'));
+  }
+
   async putSession(s: Session): Promise<void> {
     await this.db.doc.send(new PutCommand({
       TableName: this.db.t.ephemeral,
