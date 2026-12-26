@@ -314,13 +314,16 @@ main { padding: 20px calc(20px + var(--safe-right)) calc(32px + var(--safe-botto
 /* ---------- login ---------- */
 .login { min-height: 100vh; display: grid; grid-template-columns: minmax(360px, 5fr) 7fr; }
 .login-side {
-  background: var(--brand); color: #E8F2F1; padding: calc(40px + var(--safe-top)) 48px 40px; display: grid; align-content: space-between; position: relative; overflow: hidden;
+  /* A clean white sheet beside the dotted paper, joined by the brand wire. */
+  background: var(--surface); color: var(--text); padding: calc(40px + var(--safe-top)) 48px 40px; display: grid; align-content: space-between; position: relative; overflow: hidden;
+  border-right: 3px solid var(--brand);
 }
-:root[data-theme='dark'] .login-side { background: #0B2624; }
-.login-side h1 { color: #FFFFFF; font-size: 34px; margin-top: 28px; }
-.login-side p { max-width: 34ch; margin-top: 10px; color: #CFE3E1; }
-.login-side .side-foot { font-size: 12.5px; color: #B9D3D0; position: relative; }
-.login-lines { position: absolute; right: -40px; bottom: 80px; opacity: 0.35; }
+.login-side .brand-title { font-family: var(--font-display); font-weight: 600; font-size: 20px; color: var(--text); }
+.login-side h1 { color: var(--brand); font-size: 34px; margin-top: 28px; }
+.login-side p { max-width: 34ch; margin-top: 10px; color: var(--muted); }
+.login-side .side-foot { font-size: 12.5px; color: var(--muted); position: relative; }
+.login-lines { position: absolute; right: -40px; bottom: 80px; color: var(--brand); opacity: 0.4; }
+.login-lines .hollow { fill: var(--surface); }
 .login-main { display: grid; place-items: center; padding: 32px 20px calc(32px + var(--safe-bottom)); }
 .login-form { width: 100%; max-width: 380px; display: grid; gap: 18px; }
 .login-form h2 { font-size: 26px; }
@@ -380,7 +383,7 @@ main { padding: 20px calc(20px + var(--safe-right)) calc(32px + var(--safe-botto
   .chart-box { height: 240px; }
 
   .login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .login-side { padding: calc(20px + var(--safe-top)) 20px 20px; }
+  .login-side { padding: calc(20px + var(--safe-top)) 20px 20px; border-right: 0; border-bottom: 3px solid var(--brand); }
   .login-side h1 { font-size: 24px; margin-top: 14px; }
   .login-side p, .login-lines, .login-side .side-foot { display: none; }
 }

@@ -10,13 +10,13 @@ import { t } from '../lib/strings.ts';
 function LineMotif() {
   return (
     <svg className="login-lines" width="420" height="220" viewBox="0 0 420 220" aria-hidden>
-      <path d="M0 60H420" stroke="#FFFFFF" strokeWidth="2" />
-      <path d="M0 150H420" stroke="#FFFFFF" strokeWidth="2" strokeDasharray="7 6" />
-      <path d="M40 20V200" stroke="#FFFFFF" strokeWidth="2" />
-      {[100, 170, 250, 330].map((x) => <circle key={x} cx={x} cy={60} r="6" fill="#FFFFFF" />)}
-      {[130, 210, 290, 370].map((x) => <circle key={x} cx={x} cy={150} r="6" fill="#0B5C5A" stroke="#FFFFFF" strokeWidth="2" />)}
-      <rect x="34" y="54" width="12" height="12" fill="#FFFFFF" />
-      <rect x="34" y="144" width="12" height="12" fill="#FFFFFF" />
+      <path d="M0 60H420" stroke="currentColor" strokeWidth="2" />
+      <path d="M0 150H420" stroke="currentColor" strokeWidth="2" strokeDasharray="7 6" />
+      <path d="M40 20V200" stroke="currentColor" strokeWidth="2" />
+      {[100, 170, 250, 330].map((x) => <circle key={x} cx={x} cy={60} r="6" fill="currentColor" />)}
+      {[130, 210, 290, 370].map((x) => <circle key={x} className="hollow" cx={x} cy={150} r="6" stroke="currentColor" strokeWidth="2" />)}
+      <rect x="34" y="54" width="12" height="12" fill="currentColor" />
+      <rect x="34" y="144" width="12" height="12" fill="currentColor" />
     </svg>
   );
 }
@@ -26,8 +26,8 @@ export function BrandSide() {
     <div className="login-side">
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <LogoMark size={40} inverse />
-          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 20, color: '#FFFFFF' }}>{t('appName')}</span>
+          <LogoMark size={40} />
+          <span className="brand-title">{t('appName')}</span>
         </div>
         <h1>{t('appSub')}</h1>
         <p>{t('loginIntro')}</p>
