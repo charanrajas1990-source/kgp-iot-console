@@ -5,6 +5,7 @@ import { RebootMany } from '../components/RebootMany.tsx';
 import { useMe } from '../lib/auth.tsx';
 import { NetworkDiagram, type NetworkSite } from '../components/NetworkDiagram.tsx';
 import { Icon, StateSymbol } from '../components/Icon.tsx';
+import { TypeIcon } from '../components/TypeIcon.tsx';
 import { StateTag } from '../components/StateTag.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { formatValue, rank, shown, type Shown } from '../lib/device.ts';
@@ -181,7 +182,7 @@ export function Overview() {
                 {anyFilter && <p style={{ marginTop: 12 }}><button className="btn" onClick={() => { setQ(''); setParams(new URLSearchParams(), { replace: true }); }}>{t('clearFilters')}</button></p>}
               </div>
             ) : (
-              <DeviceTable rows={rows} now={now} onOpen={(id) => navigate(`/devices/${id}`)} />
+              <DeviceCards rows={rows} now={now} />
             )}
 
             {fleet && pages > 1 && (
@@ -206,56 +207,76 @@ function groupOf(s: Shown): string {
   return t('groupHealthy');
 }
 
-function DeviceTable({ rows, now, onOpen }: { rows: Shown[]; now: Date; onOpen: (id: string) => void }) {
-  let last = '';
+function DeviceCards({ rows, now }: { rows: Shown[]; now: Date }) {
+  // Cards in groups, problems first (the rows arrive ranked). Each card: type icon, name, site and type,
+  // state, the main reading large, up to four more readings, network, last seen and a Details link.
+  const groups: { name: string; items: Shown[] }[] = [];
+  for (const s of rows) {
+    const g = groupOf(s);
+    if (groups.at(-1)?.name !== g) groups.push({ name: g, items: [] });
+    groups.at(-1)!.items.push(s);
+  }
   return (
-    <table className="dtable">
-      <caption className="sr-only">{t('devicesTitle')}</caption>
-      <thead>
-        <tr>
-          <th scope="col">{t('colState')}</th>
-          <th scope="col">{t('colDevice')}</th>
-          <th scope="col" className="col-type">{t('colType')}</th>
-          <th scope="col" className="col-site">{t('colSite')}</th>
-          <th scope="col" className="col-network">{t('colNetwork')}</th>
-          <th scope="col" style={{ textAlign: 'right' }}>{t('colReading')}</th>
-          <th scope="col">{t('colSeen')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.flatMap((s) => {
-          const g = groupOf(s);
-          const out = [];
-          if (g !== last) {
-            last = g;
-            out.push(<tr className="group" key={`g-${g}`}><td colSpan={7}>{g}</td></tr>);
-          }
-          const type = s.type;
-          const key = s.breach?.metric ?? type?.primary ?? '';
-          const v = formatValue(type, key, s.values[key]);
-          const label = type?.metrics.find((m) => m.key === key)?.label ?? '';
-          out.push(
-            <tr className="row" key={s.device.id} onClick={() => onOpen(s.device.id)}>
-              <td className="state-cell"><StateTag s={s} /></td>
-              <td className="name">
-                <Link to={`/devices/${s.device.id}`} onClick={(e) => e.stopPropagation()}>{s.device.name}</Link>
-                {s.device.simulated && <> <span className="tag tag-sim">{t('simulated')}</span></>}
-                <small>{s.device.slug}</small>
-              </td>
-              <td className="col-type">{type?.label ?? s.device.typeKey}</td>
-              <td className="col-site">{s.device.siteName}</td>
-              <td className="col-network">{s.device.network === 'WiFi' ? t('annWifi') : t('annLte')}</td>
-              <td className="reading" title={label}>
-                <span className="sr-only">{label}: </span>
-                <b key={`${s.device.id}-${s.arrivedAt ?? 0}`} className={`num${s.arrivedAt && Date.now() - s.arrivedAt < 1500 ? ' value-flash' : ''}`}>{v.text}</b>
-                {v.unit && <span className="unit">{v.unit}</span>}
-              </td>
-              <td className="seen">{formatAgo(s.lastSeenAt, now)}</td>
-            </tr>,
-          );
-          return out;
-        })}
-      </tbody>
-    </table>
+    <div className="dcards-wrap">
+      {groups.map((g) => (
+        <section key={g.name} className="dgroup" aria-label={g.name}>
+          <h3 className="dgroup-title">{g.name} <span className="num">({g.items.length})</span></h3>
+          <ul className="dcards">
+            {g.items.map((s) => <DeviceCard key={s.device.id} s={s} now={now} />)}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function DeviceCard({ s, now }: { s: Shown; now: Date }) {
+  const type = s.type;
+  const key = s.breach?.metric ?? type?.primary ?? '';
+  const main = formatValue(type, key, s.values[key]);
+  const mainLabel = type?.metrics.find((m) => m.key === key)?.label ?? '';
+  const more = (type?.metrics ?? []).filter((m) => m.key !== key && s.values[m.key] !== undefined).slice(0, 4);
+  const flash = s.arrivedAt && Date.now() - s.arrivedAt < 1500;
+  return (
+    <li className="dcard">
+      <div className="dcard-head">
+        <span className="dcard-icon"><TypeIcon name={type?.icon} /></span>
+        <div className="dcard-title">
+          <Link to={`/devices/${s.device.id}`} className="dcard-name">{s.device.name}</Link>
+          <span className="dcard-sub">{s.device.siteName} · {type?.label ?? s.device.typeKey}</span>
+        </div>
+      </div>
+      <div className="dcard-main">
+        <div>
+          <span className="dcard-label">{mainLabel}</span>
+          <span className="dcard-value">
+            <b key={`${s.device.id}-${s.arrivedAt ?? 0}`} className={`num${flash ? ' value-flash' : ''}`}>{main.text}</b>
+            {main.unit && <span className="unit">{main.unit}</span>}
+          </span>
+        </div>
+        <div className="dcard-state">
+          <StateTag s={s} />
+          <span className="dcard-seen"><Icon name="clock" size={15} /> {formatAgo(s.lastSeenAt, now)}</span>
+        </div>
+      </div>
+      {more.length > 0 && (
+        <dl className="dcard-grid">
+          {more.map((m) => {
+            const v = formatValue(type, m.key, s.values[m.key]);
+            return (
+              <div key={m.key}>
+                <dt>{m.label}</dt>
+                <dd className="num">{v.text}{v.unit && <span className="unit">{v.unit}</span>}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      )}
+      <div className="dcard-foot">
+        <span className="chip"><Icon name={s.device.network === 'WiFi' ? 'wifi' : 'lte'} size={15} /> {s.device.network === 'WiFi' ? t('annWifi') : t('annLte')}</span>
+        {s.device.simulated && <span className="tag tag-sim">{t('simulated')}</span>}
+        <Link to={`/devices/${s.device.id}`} className="dcard-more" aria-label={`${t('cardDetails')}: ${s.device.name}`}>{t('cardDetails')} <Icon name="chevron" size={16} /></Link>
+      </div>
+    </li>
   );
 }

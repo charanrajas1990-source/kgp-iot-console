@@ -662,3 +662,40 @@ dialog textarea.input, dialog .input { max-width: 100%; box-sizing: border-box; 
 @media (max-width: 760px) {
   body { background-image: none; }
 }
+
+/* ---------- device cards (Fleet overview) ---------- */
+.dcards-wrap { padding: 4px 16px 16px; }
+.dgroup + .dgroup { margin-top: 18px; }
+.dgroup-title { font-size: 15.5px; font-weight: 600; color: var(--muted); margin: 12px 0 10px; }
+.dcards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.dcard { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--lift); min-width: 0; }
+.dcard-head { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; }
+.dcard-icon { width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--wash); display: grid; place-items: center; color: var(--text); }
+.dcard-title { min-width: 0; display: grid; gap: 2px; }
+.dcard-name { font-family: var(--font-display); font-weight: 600; font-size: 18px; color: var(--text); text-decoration: none; overflow-wrap: break-word; line-height: 1.2; }
+.dcard-name:hover, .dcard-name:focus-visible { text-decoration: underline; }
+.dcard-sub { font-size: 14.5px; color: var(--muted); }
+.dcard-main { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px 12px; flex-wrap: wrap; }
+.dcard-main > div:first-child { display: grid; gap: 2px; }
+.dcard-state { display: grid; justify-items: end; gap: 4px; text-align: right; }
+.dcard-label { font-size: 14.5px; color: var(--muted); }
+.dcard-value b { font-size: 34px; font-weight: 600; line-height: 1.1; }
+.dcard-value .unit { font-size: 16px; color: var(--muted); margin-left: 5px; }
+.dcard-grid { margin: 0; display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.dcard-grid > div { padding: 10px 12px; border-top: 1px solid var(--line); min-width: 0; }
+.dcard-grid > div:nth-child(-n + 2) { border-top: 0; }
+.dcard-grid > div:nth-child(2n) { border-left: 1px solid var(--line); }
+.dcard-grid > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.dcard-grid dt { font-size: 13.5px; color: var(--muted); }
+.dcard-grid dd { margin: 0 0 2px; font-size: 16.5px; font-weight: 600; overflow-wrap: anywhere; }
+.dcard-grid > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.dcard-grid .unit { font-size: 13.5px; color: var(--muted); margin-left: 4px; font-weight: 400; }
+.dcard-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: auto; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); border-radius: 999px; padding: 4px 12px; font-size: 14px; }
+.dcard-seen { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: var(--muted); }
+.dcard-more { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap); font-weight: 600; color: var(--brand); text-decoration: none; }
+.dcard-more:hover, .dcard-more:focus-visible { text-decoration: underline; }
+@media (max-width: 760px) {
+  .dcards-wrap { padding: 4px 12px 12px; }
+  .dcards { grid-template-columns: 1fr; }
+}

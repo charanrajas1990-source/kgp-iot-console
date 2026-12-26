@@ -29,8 +29,8 @@ test('overview: network diagram from the database, devices problems first', asyn
   await expect(page.getByText('SIMULATED DATA')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Network' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Bhimavaram:/ })).toBeVisible();
-  await expect(page.locator('.dtable tr.row').first()).toBeVisible();
-  const firstGroup = await page.locator('.dtable tr.group').first().innerText();
+  await expect(page.locator('.dcard').first()).toBeVisible();
+  const firstGroup = await page.locator('.dgroup-title').first().innerText();
   expect(firstGroup).toMatch(/attention|Offline/i);
   // Accessible list equivalent
   await page.getByRole('button', { name: /Show as list/i }).click();
@@ -39,7 +39,7 @@ test('overview: network diagram from the database, devices problems first', asyn
   // Station filters the table
   await page.getByRole('button', { name: /^Palakollu:/ }).click();
   await expect(page).toHaveURL(/site=/);
-  await expect(page.locator('.dtable tr.row .col-site').first()).toHaveText(/Palakollu/);
+  await expect(page.locator('.dcard .dcard-sub').first()).toHaveText(/^Palakollu/);
   await page.getByRole('button', { name: 'Show all sites' }).click();
   await page.waitForTimeout(1500);
   await shot(page, info, 'overview');

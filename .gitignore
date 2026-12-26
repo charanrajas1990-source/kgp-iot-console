@@ -18,3 +18,6 @@ reference/
 .vercel
 .env*
 !.env.example
+
+# Client documents: private, never pushed to the public repository
+docs/SCOPE_GAP.md

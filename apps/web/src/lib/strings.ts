@@ -106,6 +106,7 @@ const en = {
   colReading: 'Main reading',
   colSeen: 'Last seen',
   groupAttention: 'Needs attention',
+  cardDetails: 'Details',
   groupOffline: 'Offline',
   groupNever: 'Never reported',
   groupHealthy: 'Reporting normally',
