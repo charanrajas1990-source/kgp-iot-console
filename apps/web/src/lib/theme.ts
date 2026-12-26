@@ -15,7 +15,7 @@ export function applyTheme(choice: ThemeChoice) {
   const eff = effectiveTheme(choice);
   document.documentElement.dataset.theme = eff;
   // The page sets one colour per system theme for the first paint; after that the chosen theme wins.
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.removeAttribute('media'); m.setAttribute('content', eff === 'dark' ? '#0E1716' : '#F3F5F2'); });
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.removeAttribute('media'); m.setAttribute('content', eff === 'dark' ? '#0E1716' : '#FFFFFF'); });
 }
 
 export function saveTheme(choice: ThemeChoice) {
