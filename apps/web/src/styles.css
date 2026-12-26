@@ -382,7 +382,10 @@ main { padding: 20px calc(20px + var(--safe-right)) calc(32px + var(--safe-botto
   .instrument-caption .reading-big { font-size: 40px; }
   .chart-box { height: 240px; }
 
-  .login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  /* Phones: the form sits in the middle of the whole screen, not just of the space under the header.
+     The bottom padding matches the header's height (--login-head), so the centre lines up with the screen's. */
+  .login { --login-head: 127px; grid-template-columns: 1fr; grid-template-rows: auto 1fr; min-height: 100svh; }
+  .login-main { padding-bottom: calc(var(--login-head) + 30px + var(--safe-bottom)); }
   .login-side { padding: calc(20px + var(--safe-top)) 20px 20px; border-right: 0; border-bottom: 3px solid var(--brand); }
   .login-side h1 { font-size: 26px; margin-top: 14px; }
   .login-side p, .login-lines, .login-side .side-foot { display: none; }
