@@ -145,6 +145,11 @@ Every push to `main` on GitHub deploys automatically: Vercel runs `node infra/ve
 Vercel's sign-in. Settings on Vercel: `DEMO_PASSWORD` (sensitive) and `ENABLE_EXPERIMENTAL_COREPACK=1`
 (so Vercel uses the pnpm version in `package.json`). By hand: `node infra/vercel-build.mjs && vercel deploy --prebuilt --prod`.
 
+**Set up now:** Vercel has `DEMO_BACKEND_URL=https://kgp-console-demo.onrender.com`, so it serves only
+the pages and passes every `/api` request to the one Render server above. Visitors keep using the
+Vercel address and all share one copy of the data. Remove that setting (and redeploy) to go back to
+the API running as Vercel Functions, where each copy keeps its own data.
+
 ### On Vercel with shared AWS tables (needs a paid AWS account)
 
 Vercel runs several copies of the function, so the in-memory demo signs people out at random there.
