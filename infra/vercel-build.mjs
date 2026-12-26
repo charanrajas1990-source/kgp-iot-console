@@ -15,6 +15,15 @@ import { build } from 'esbuild';
 import { contentSecurityPolicy, PERMISSIONS_POLICY } from '../packages/shared/src/csp.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// DEMO_BACKEND_URL (for example https://kgp-console-demo.onrender.com): Vercel serves only the pages and
+// passes every /api request to that one server, so all visitors share one copy of the demo data.
+// Unset: the API runs as Vercel Functions, where each copy keeps its own data in memory.
+const backend = (process.env.DEMO_BACKEND_URL ?? '').trim().replace(/\/+$/, '');
+if (backend && !/^https:\/\/[a-z0-9.-]+$/i.test(backend)) {
+  console.error(`DEMO_BACKEND_URL must be a plain https address with no path, got: ${backend}`);
+  process.exit(1);
+}
 const out = join(root, '.vercel', 'output');
 rmSync(out, { recursive: true, force: true });
 
@@ -22,6 +31,8 @@ execFileSync('pnpm', ['--filter', '@kgp/web', 'build'], { cwd: root, stdio: 'inh
 cpSync(join(root, 'apps', 'web', 'dist'), join(out, 'static'), { recursive: true });
 
 const fn = join(out, 'functions', 'api.func');
+let kb = 0;
+if (!backend) {
 mkdirSync(fn, { recursive: true });
 const r = await build({
   entryPoints: [join(root, 'apps', 'api', 'src', 'demo', 'vercel.ts')],
@@ -66,6 +77,8 @@ const bad = Object.keys(r.metafile.inputs).filter((i) => /aws\/(runtime|publishe
 if (bad.length) { console.error(`AWS or broker code in the demo bundle:\n  ${bad.join('\n  ')}`); process.exit(1); }
 writeFileSync(join(fn, '.vc-config.json'), JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', memory: 2048, maxDuration: 60, regions: ['bom1'] }, null, 2));
 writeFileSync(join(fn, 'package.json'), JSON.stringify({ type: 'module' }));
+kb = Math.round(r.metafile.outputs[Object.keys(r.metafile.outputs)[0]].bytes / 1024);
+}
 
 const pageHeaders = {
   'Content-Security-Policy': contentSecurityPolicy('').trim(),
@@ -82,10 +95,11 @@ writeFileSync(join(out, 'config.json'), JSON.stringify({
     { src: '/(.*)', headers: pageHeaders, continue: true },
     { src: '/(sw\\.js|index\\.html|manifest\\.webmanifest)', headers: { 'Cache-Control': 'no-cache' }, continue: true },
     { src: '/assets/(.*)', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
-    { src: '/api(/.*)?', dest: '/api' },
+    backend ? { src: '/api(/.*)?', dest: `${backend}/api$1` } : { src: '/api(/.*)?', dest: '/api' },
     { handle: 'filesystem' },
     { src: '/(.*)', dest: '/index.html' },
   ],
 }, null, 2));
-const kb = Math.round(r.metafile.outputs[Object.keys(r.metafile.outputs)[0]].bytes / 1024);
-console.log(`Demo build ready in .vercel/output (function ${kb} KiB). Deploy: vercel deploy --prebuilt`);
+console.log(backend
+  ? `Demo build ready in .vercel/output: pages only, /api goes to ${backend}. Deploy: vercel deploy --prebuilt`
+  : `Demo build ready in .vercel/output (function ${kb} KiB). Deploy: vercel deploy --prebuilt`);

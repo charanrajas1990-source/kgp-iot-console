@@ -19,5 +19,8 @@ services:
         value: demo
       - key: NODE_OPTIONS
         value: --max-old-space-size=400
+      # The Vercel address passes /api requests here; allow requests from its pages.
+      - key: WEB_ORIGIN
+        value: https://kgp-iot-console.vercel.app
       - key: DEMO_PASSWORD
         sync: false
