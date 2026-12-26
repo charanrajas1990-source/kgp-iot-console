@@ -74,8 +74,8 @@ export function HistoryChart({ points, from, to, unit, decimals, limit, label, t
               const step = Math.max(1, Math.ceil(all.length / Math.max(2, Math.floor((axis.width || 600) / 56))));
               axis.ticks = all.filter((_, i) => i % step === 0).map((value) => ({ value }));
             },
-            ticks: { color: muted, autoSkip: false, maxRotation: 0, callback: (v) => fmt.format(new Date(Number(v))), font: { family: 'IBM Plex Mono', size: 11 } } },
-          y: { grid: { color: grid }, border: { display: false }, ticks: { color: muted, precision: decimals, callback: (v) => `${formatNumber(Number(v) === 0 ? 0 : Number(v), decimals)}${unit ? ` ${unit}` : ''}`, font: { family: 'IBM Plex Mono', size: 11 } } },
+            ticks: { color: muted, autoSkip: false, maxRotation: 0, callback: (v) => fmt.format(new Date(Number(v))), font: { family: 'IBM Plex Mono', size: 12.5 } } },
+          y: { grid: { color: grid }, border: { display: false }, ticks: { color: muted, precision: decimals, callback: (v) => `${formatNumber(Number(v) === 0 ? 0 : Number(v), decimals)}${unit ? ` ${unit}` : ''}`, font: { family: 'IBM Plex Mono', size: 12.5 } } },
         },
         plugins: {
           legend: { display: false },

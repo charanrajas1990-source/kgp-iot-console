@@ -74,7 +74,7 @@ export function Sites() {
                       <button className="btn" onClick={() => { setErrors([]); setEditing({ id: s.id, name: s.name, order: String(s.order), billingName: s.billingName ?? '', billingAddress: s.billingAddress ?? '' }); }} aria-label={`${t('edit')} ${s.name}`}>{t('edit')}</button>
                       {s.deviceCount === 0
                         ? <button className="btn btn-danger" onClick={() => { setErrors([]); setRemoving(s); }} aria-label={`${t('remove')} ${s.name}`}>{t('remove')}</button>
-                        : <span className="hint muted" style={{ fontSize: 13, alignSelf: 'center' }}>{t('siteNotEmpty')}</span>}
+                        : <span className="hint muted" style={{ fontSize: 14.5, alignSelf: 'center' }}>{t('siteNotEmpty')}</span>}
                     </div>
                   </td>
                 </tr>

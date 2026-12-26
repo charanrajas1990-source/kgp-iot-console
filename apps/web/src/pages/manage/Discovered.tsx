@@ -38,7 +38,7 @@ export function Discovered() {
                 return (
                   <tr key={d.slug} className={d.status === 'ignored' ? 'is-muted' : ''}>
                     <td className="primary-cell">
-                      <b className="mono" style={{ fontFamily: 'var(--font-mono)', fontSize: 13.5 }}>{d.topic}</b>
+                      <b className="mono" style={{ fontFamily: 'var(--font-mono)', fontSize: 15 }}>{d.topic}</b>
                       {d.status === 'ignored' && <> <span className="tag">{t('ignoredTag')}</span></>}
                       <small>{t('colFirstSeen')}: {formatDateTime(d.firstSeenAt)}</small>
                     </td>

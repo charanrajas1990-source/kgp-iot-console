@@ -40,7 +40,7 @@ export function DeviceQr() {
           <h2>{d.name}</h2>
           <div>{getType(d.typeKey)?.label} · {d.siteName}</div>
           <div className="mono">{telemetryTopic(d.slug)}</div>
-          <div style={{ fontSize: 13 }}>{t('qrScanHint')}</div>
+          <div style={{ fontSize: 14.5 }}>{t('qrScanHint')}</div>
         </div>
       </div>
     </>

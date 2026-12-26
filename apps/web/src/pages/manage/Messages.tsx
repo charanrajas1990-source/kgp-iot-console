@@ -71,7 +71,7 @@ export function Messages() {
                   <option value="">{t('allMessageResults')}</option>{RESULTS.map((r) => <option key={r} value={r}>{t(word[r])}</option>)}
                 </select></div>
             </div>
-            <p className="muted" role="status" style={{ fontSize: 13, padding: '8px 16px', borderBottom: '1px solid var(--line)' }}>{paused ? t('paused') : t('refreshing')}</p>
+            <p className="muted" role="status" style={{ fontSize: 14.5, padding: '8px 16px', borderBottom: '1px solid var(--line)' }}>{paused ? t('paused') : t('refreshing')}</p>
           </>
         )}
         {error && !data ? <LoadError error={error} onRetry={() => setTick((x) => x + 1)} /> : !data ? <Loading /> : data.messages.length === 0 ? (
@@ -85,7 +85,7 @@ export function Messages() {
                 <tr key={m.id}>
                   <td data-label={t('colTime')} className="num" style={{ whiteSpace: 'nowrap' }}>{time.format(new Date(m.at))}</td>
                   <td className="primary-cell">
-                    {m.deviceId ? <Link to={`/devices/${m.deviceId}`} className="mono" style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>{m.topic}</Link> : <b style={{ fontFamily: 'var(--font-mono)', fontSize: 13, overflowWrap: 'anywhere' }}>{m.topic}</b>}
+                    {m.deviceId ? <Link to={`/devices/${m.deviceId}`} className="mono" style={{ fontFamily: 'var(--font-mono)', fontSize: 14.5 }}>{m.topic}</Link> : <b style={{ fontFamily: 'var(--font-mono)', fontSize: 14.5, overflowWrap: 'anywhere' }}>{m.topic}</b>}
                   </td>
                   <td data-label={t('fResult')}>
                     <span className={`result result-${m.result}`}>{t(word[m.result])}</span>

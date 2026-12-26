@@ -198,7 +198,7 @@ function ReviewLine({ inv, line, disabled, onSaved, onError }: { inv: InvoiceDto
     <div className="review-line">
       <div>
         <b>{line.deviceName}</b> <LineStatus line={line} />
-        <div className="mono" style={{ fontSize: 13 }}>{readingText(line.openingKwh)} → {readingText(line.closingKwh)} · {kwh(line.usageWh)}</div>
+        <div className="mono" style={{ fontSize: 14.5 }}>{readingText(line.openingKwh)} → {readingText(line.closingKwh)} · {kwh(line.usageWh)}</div>
         {line.flags.map((f) => <p key={f.code} className="flag-text" style={{ margin: '4px 0 0' }}>{f.text}</p>)}
       </div>
       {line.decision ? (

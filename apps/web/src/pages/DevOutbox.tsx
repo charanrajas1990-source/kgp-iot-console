@@ -16,8 +16,8 @@ export function DevOutbox() {
           {q.data.emails.map((e) => (
             <article key={e.id} className="panel">
               <div className="panel-head" style={{ display: 'block' }}>
-                <h2 style={{ fontSize: 16 }}>{e.subject}</h2>
-                <p className="mono" style={{ fontSize: 12.5 }}>{formatDateTime(e.at)} · To: {e.to.join(', ')}</p>
+                <h2 style={{ fontSize: 17 }}>{e.subject}</h2>
+                <p className="mono" style={{ fontSize: 14 }}>{formatDateTime(e.at)} · To: {e.to.join(', ')}</p>
               </div>
               {/* Plain text, shown as text: never rendered as HTML. */}
               <pre className="codeblock" style={{ margin: 12, whiteSpace: 'pre-wrap' }}>{e.text}</pre>

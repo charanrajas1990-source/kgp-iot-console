@@ -105,7 +105,7 @@ export function DeviceDetail() {
                 const breach = s.breach?.metric === m.key;
                 return (
                   <tr key={m.key}>
-                    <th scope="row">{m.label}{range && <div style={{ fontSize: 12 }}>{t('normalRange', { range })}</div>}</th>
+                    <th scope="row">{m.label}{range && <div style={{ fontSize: 13.5 }}>{t('normalRange', { range })}</div>}</th>
                     <td className="num">
                       <span key={s.arrivedAt ?? 0} className={s.arrivedAt && Date.now() - s.arrivedAt < 1500 ? 'value-flash' : ''}>{v.text}</span>
                       {v.unit && <span className="unit">{v.unit}</span>}
@@ -116,7 +116,7 @@ export function DeviceDetail() {
               })}
             </tbody>
           </table>
-          {!type.controllable && <div className="panel-body muted" style={{ borderTop: '1px solid var(--line)', fontSize: 13 }}>{t('monitoringOnly')}</div>}
+          {!type.controllable && <div className="panel-body muted" style={{ borderTop: '1px solid var(--line)', fontSize: 14.5 }}>{t('monitoringOnly')}</div>}
         </section>
       </div>
 
@@ -238,7 +238,7 @@ function History({ deviceId, typeKey, limit, now }: { deviceId: string; typeKey:
           </div>
         )}
         {data && state === 'ready' && data.points.length > 0 && Date.parse(data.points[0]!.t) - Date.parse(data.from) > (Date.parse(data.to) - Date.parse(data.from)) * 0.1 && (
-          <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>{t('historyStarts', { time: formatDateTime(data.points[0]!.t) })}</p>
+          <p className="muted" style={{ fontSize: 14.5, margin: '0 0 8px' }}>{t('historyStarts', { time: formatDateTime(data.points[0]!.t) })}</p>
         )}
         <div className="chart-box" aria-busy={state === 'loading'}>
           {state === 'error' ? (

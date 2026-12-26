@@ -40,11 +40,11 @@ export function DailyChart({ data, decimals, kind = 'line', title, theme }: { da
         animation: reduce ? false : { duration: 250 }, responsive: true, maintainAspectRatio: false,
         interaction: { mode: 'index', intersect: false },
         scales: {
-          x: { stacked: kind === 'bar', grid: { display: false }, ticks: { color: muted, maxRotation: 0, autoSkip: true, autoSkipPadding: 14, font: { family: css('--font-mono'), size: 11 } } },
-          y: { stacked: kind === 'bar', beginAtZero: kind === 'bar', grid: { color: grid }, border: { display: false }, ticks: { color: muted, callback: (v) => `${formatNumber(Number(v), decimals)}${unit}`, font: { family: css('--font-mono'), size: 11 } } },
+          x: { stacked: kind === 'bar', grid: { display: false }, ticks: { color: muted, maxRotation: 0, autoSkip: true, autoSkipPadding: 14, font: { family: css('--font-mono'), size: 12.5 } } },
+          y: { stacked: kind === 'bar', beginAtZero: kind === 'bar', grid: { color: grid }, border: { display: false }, ticks: { color: muted, callback: (v) => `${formatNumber(Number(v), decimals)}${unit}`, font: { family: css('--font-mono'), size: 12.5 } } },
         },
         plugins: {
-          legend: { position: 'bottom', labels: { color: css('--text'), usePointStyle: true, boxWidth: 10, font: { family: css('--font'), size: 13 } } },
+          legend: { position: 'bottom', labels: { color: css('--text'), usePointStyle: true, boxWidth: 10, font: { family: css('--font'), size: 14.5 } } },
           tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw === null ? '—' : `${formatNumber(Number(c.raw), decimals)}${unit}`}` } },
         },
       },

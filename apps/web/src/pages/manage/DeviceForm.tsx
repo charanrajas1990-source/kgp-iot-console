@@ -161,7 +161,7 @@ export function DeviceForm() {
                   <input type="checkbox" checked={form.reboot} onChange={(e) => set('reboot', e.target.checked)} />
                   <b>{t('fReboot')}</b><small>{t('fRebootHint')}</small>
                 </label>
-                <p className="hint muted" style={{ fontSize: 13 }}>{t('fControlLater')}</p>
+                <p className="hint muted" style={{ fontSize: 14.5 }}>{t('fControlLater')}</p>
               </fieldset>
             )}
           </div>

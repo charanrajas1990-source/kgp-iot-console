@@ -148,7 +148,7 @@ export function Users() {
             {me.features.email && (draft.role === 'Viewer'
               ? <p className="hint muted" style={{ margin: 0 }}>{t('userAlertEmailsViewer')}</p>
               : <label className="check" style={{ whiteSpace: 'normal' }}><input type="checkbox" checked={draft.alertEmails} onChange={(e) => setDraft({ ...draft, alertEmails: e.target.checked })} /> {t('userAlertEmails')}</label>)}
-            {draft.id && <p className="hint muted" style={{ fontSize: 13 }}>{t('rightsChangeNote')}</p>}
+            {draft.id && <p className="hint muted" style={{ fontSize: 14.5 }}>{t('rightsChangeNote')}</p>}
           </form>
         )}
       </Dialog>

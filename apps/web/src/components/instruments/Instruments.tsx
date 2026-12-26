@@ -141,7 +141,7 @@ export function Compass({ type, metric, value, values, tone }: Props) {
         <circle cx="85" cy="85" r="4" fill="var(--text)" />
       </svg>
       <Caption type={type} metric={metric} value={value} />
-      <div className="muted" style={{ fontSize: 13 }}>{getMetric(type, 'windDirection')?.label}: <b style={{ color: 'var(--text)' }}>{dir || t('noValue')}</b></div>
+      <div className="muted" style={{ fontSize: 14.5 }}>{getMetric(type, 'windDirection')?.label}: <b style={{ color: 'var(--text)' }}>{dir || t('noValue')}</b></div>
     </div>
   );
 }
@@ -162,7 +162,7 @@ export function SignalHead({ type, metric, value, values }: Props) {
         </svg>
         <div>
           <div className="eyebrow">{getMetric(type, 'phase')?.label}</div>
-          <div style={{ fontFamily: 'var(--font-display)', fontSize: 30, fontWeight: 600 }}>{String(values.phase ?? t('noValue'))}</div>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontWeight: 600 }}>{String(values.phase ?? t('noValue'))}</div>
         </div>
       </div>
       <Caption type={type} metric={metric} value={value} />
@@ -186,8 +186,8 @@ export function SlotGrid({ type, metric, value, values, tone }: Props) {
             fill={i < filled ? toneColor[tone] : 'var(--surface-2)'} stroke="var(--line-strong)" strokeWidth="1" opacity={i < filled ? 0.85 : 1} />
         ))}
       </svg>
-      {per > 1 && <div className="muted" style={{ fontSize: 12.5 }}>One square = {formatNumber(per, per % 1 ? 1 : 0)} slots</div>}
-      <div className="muted num" style={{ fontSize: 14 }}><b style={{ color: 'var(--text)' }}>{formatNumber(occupied)}</b> occupied · <b style={{ color: 'var(--text)' }}>{formatNumber(total - occupied)}</b> free · {formatNumber(total)} slots</div>
+      {per > 1 && <div className="muted" style={{ fontSize: 14 }}>One square = {formatNumber(per, per % 1 ? 1 : 0)} slots</div>}
+      <div className="muted num" style={{ fontSize: 15.5 }}><b style={{ color: 'var(--text)' }}>{formatNumber(occupied)}</b> occupied · <b style={{ color: 'var(--text)' }}>{formatNumber(total - occupied)}</b> free · {formatNumber(total)} slots</div>
       <Caption type={type} metric={metric} value={value} />
     </div>
   );

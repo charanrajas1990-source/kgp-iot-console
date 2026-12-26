@@ -87,8 +87,8 @@ export function Login() {
             </div>
           </div>
           <button className="btn btn-primary" type="submit" disabled={busy || !email || !password}>{busy ? t('signingIn') : t('signIn')}</button>
-          {byEmail === true && <p style={{ fontSize: 14, margin: 0 }}><Link to="/forgot-password">{t('forgotLink')}</Link></p>}
-          {byEmail === false && <p className="muted" style={{ fontSize: 14 }}>{t('forgotHelp')}</p>}
+          {byEmail === true && <p style={{ fontSize: 15.5, margin: 0 }}><Link to="/forgot-password">{t('forgotLink')}</Link></p>}
+          {byEmail === false && <p className="muted" style={{ fontSize: 15.5 }}>{t('forgotHelp')}</p>}
         </form>
       </main>
     </div>
@@ -170,7 +170,7 @@ export function ForgotPassword() {
               <button className="btn btn-primary" type="submit" disabled={busy || !email}>{t('forgotSend')}</button>
             </>
           )}
-          <p style={{ fontSize: 14, margin: 0 }}><Link to="/login">{t('forgotBack')}</Link></p>
+          <p style={{ fontSize: 15.5, margin: 0 }}><Link to="/login">{t('forgotBack')}</Link></p>
         </form>
       </main>
     </div>
@@ -207,7 +207,7 @@ export function ResetPassword() {
               <button className="btn btn-primary" type="submit" disabled={busy || !next || !confirm}>{t('resetSave')}</button>
             </>
           )}
-          <p style={{ fontSize: 14, margin: 0 }}><Link to={done ? '/login' : '/forgot-password'}>{done ? t('signIn') : t('forgotTitle')}</Link></p>
+          <p style={{ fontSize: 15.5, margin: 0 }}><Link to={done ? '/login' : '/forgot-password'}>{done ? t('signIn') : t('forgotTitle')}</Link></p>
         </form>
       </main>
     </div>

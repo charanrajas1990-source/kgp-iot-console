@@ -95,8 +95,8 @@ export function ControlPanel({ deviceId, deviceName, typeLabel, conn }: { device
           {liveCurrent && (
             <>
               <b style={{ marginRight: 10 }}>{liveCurrent.actionLabel}</b><CommandStatusText c={liveCurrent} now={now} />
-              {liveCurrent.detail && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>{liveCurrent.detail}</p>}
-              {pending && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>{t('controlPending', { label: pending.actionLabel })}</p>}
+              {liveCurrent.detail && <p className="muted" style={{ margin: '4px 0 0', fontSize: 15 }}>{liveCurrent.detail}</p>}
+              {pending && <p className="muted" style={{ margin: '4px 0 0', fontSize: 15 }}>{t('controlPending', { label: pending.actionLabel })}</p>}
             </>
           )}
         </div>

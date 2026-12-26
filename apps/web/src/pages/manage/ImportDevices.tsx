@@ -82,7 +82,7 @@ export function ImportDevices() {
                   <td className="primary-cell"><b>{r.name || '—'}</b><small>{r.slug}</small></td>
                   <td data-label={t('colResult')}>
                     <b className={r.status === 'error' || r.status === 'failed' ? 'mark mark-bad' : 'mark mark-ok'}>{statusWord(r.status)}</b>
-                    {r.errors.length > 0 && <ul style={{ margin: '4px 0 0 18px', fontSize: 13.5 }}>{r.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+                    {r.errors.length > 0 && <ul style={{ margin: '4px 0 0 18px', fontSize: 15 }}>{r.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
                   </td>
                 </tr>
               ))}
