@@ -1,20 +1,32 @@
 /**
  * Vercel function for the hosted demo (SIMULATED DATA ONLY). Bundled by infra/vercel-build.mjs.
  *
- * Data lives in the demo's own DynamoDB tables (kgp-console-demo-*), shared by every copy of this
- * function. The function signs in to AWS with Vercel's short-lived OIDC token, exchanged for the role
- * in DEMO_AWS_ROLE_ARN, which may only use those tables. No AWS keys are stored anywhere.
+ * Two ways to run, chosen by settings:
+ * - DEMO_AWS_ROLE_ARN set: data lives in the demo's own DynamoDB tables (kgp-console-demo-*), shared by
+ *   every copy of this function. It signs in to AWS with Vercel's short-lived OIDC token, exchanged for
+ *   that role, which may only use those tables. No AWS keys are stored anywhere.
+ * - Not set: each copy holds its own in-memory demo (DEMO_PASSWORD). It answers within a second or two
+ *   of starting and fills the simulated history in the background. Copies do not share data, so a
+ *   session made on one copy is unknown to another; a single server (src/demo/serve.ts) avoids that.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { waitUntil } from '@vercel/functions';
 import { awsCredentialsProvider } from '@vercel/oidc-aws-credentials-provider';
 import { createStores } from '../store/index.ts';
-import { buildDemoApp, demoConfig, type DemoApp } from './runtime.ts';
+import { buildDemoApp, demoConfig, startDemo, type DemoApp } from './runtime.ts';
 
 let demo: Promise<DemoApp> | undefined;
 
 function start(): Promise<DemoApp> {
   demo ??= (async () => {
     const roleArn = process.env.DEMO_AWS_ROLE_ARN;
+    if (!roleArn) {
+      const local = await startDemo({ password: process.env.DEMO_PASSWORD ?? '', logger: false, historyInBackground: true });
+      await local.app.ready();
+      // Keep this copy running until the history is in, even after the first answer has gone out.
+      waitUntil(local.historyReady);
+      return local;
+    }
     if (!roleArn || !/^arn:aws:iam::\d{12}:role\/kgp-console-demo-/.test(roleArn)) throw new Error('DEMO_AWS_ROLE_ARN is missing or is not a kgp-console-demo-* role');
     const config = demoConfig(process.env, { AWS_REGION: process.env.DEMO_AWS_REGION ?? 'ap-south-1' });
     const stores = createStores(config, awsCredentialsProvider({ roleArn, roleSessionName: 'kgp-console-demo' }));

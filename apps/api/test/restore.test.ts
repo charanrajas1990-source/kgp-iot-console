@@ -2,7 +2,7 @@
  * The backup restore test's checks. In AWS the copy comes from a point-in-time restore; here the
  * local emulator has no restores, so the copy is made by copying items. The checks are the same.
  */
-import { CreateTableCommand, PutItemCommand, ScanCommand, DeleteItemCommand } from '@aws-sdk/client-dynamodb';
+import { CreateTableCommand, PutItemCommand, ScanCommand, DeleteItemCommand, waitUntilTableExists } from '@aws-sdk/client-dynamodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assertDeletable, canonical, restoreName, verifyRestore } from '../src/scripts/restore-test.ts';
 import { seedBasic, signedIn, startHarness, type Harness } from './harness.ts';
@@ -26,6 +26,8 @@ async function copy(source: string, target: string) {
     AttributeDefinitions: [{ AttributeName: 'PK', AttributeType: 'S' }, { AttributeName: 'SK', AttributeType: 'S' }],
     KeySchema: [{ AttributeName: 'PK', KeyType: 'HASH' }, { AttributeName: 'SK', KeyType: 'RANGE' }],
   }));
+  // The emulator, like DynamoDB, may take a moment to make a new table usable.
+  await waitUntilTableExists({ client: h.stores.db.raw, maxWaitTime: 30, minDelay: 0.1, maxDelay: 0.5 }, { TableName: target });
   const r = await h.stores.db.raw.send(new ScanCommand({ TableName: source }));
   for (const it of r.Items ?? []) await h.stores.db.raw.send(new PutItemCommand({ TableName: target, Item: it }));
   return r.Items ?? [];

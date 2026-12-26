@@ -50,14 +50,14 @@ function checkPassword(password: string) {
 }
 
 /**
- * Writes the sample fleet, simulated history and demo accounts. Safe to run again: it adds what is
- * missing and sets the demo password on the three accounts. Run once per demo database.
+ * Writes the sample fleet, demo accounts and simulated history. Safe to run again: it adds what is
+ * missing and sets the demo password on the three accounts. With `historyInBackground` it returns as
+ * soon as devices and accounts are in, and `history` finishes later (newest days first).
  */
-export async function seedDemo(stores: Stores, config: Config, password: string, opts: { now?: number; hourlyHistoryDays?: number; olderDayStepMin?: number } = {}): Promise<void> {
+export async function seedDemo(stores: Stores, config: Config, password: string, opts: { now?: number; hourlyHistoryDays?: number; olderDayStepMin?: number; historyInBackground?: boolean } = {}): Promise<{ history: Promise<void> }> {
   checkPassword(password);
   const now = opts.now ?? Date.now();
   await seedSampleFleet(stores, config);
-  await seedSampleHistory(stores, config, { now, hourlyDays: opts.hourlyHistoryDays ?? 7, olderDayStepMin: opts.olderDayStepMin ?? 60 });
   const at = new Date(now).toISOString();
   const hash = await hashPassword(password);
   for (const a of DEMO_ACCOUNTS) {
@@ -69,7 +69,10 @@ export async function seedDemo(stores: Stores, config: Config, password: string,
       await stores.users.setPassword(id, hash, false, at);
     }
   }
-  await stores.audit.append({ id: randomBytes(9).toString('base64url'), at, action: 'Demo data written', result: 'ok', detail: 'Simulated devices, history and demo accounts.' });
+  const history = seedSampleHistory(stores, config, { now, hourlyDays: opts.hourlyHistoryDays ?? 7, olderDayStepMin: opts.olderDayStepMin ?? 60 })
+    .then(() => stores.audit.append({ id: randomBytes(9).toString('base64url'), at, action: 'Demo data written', result: 'ok', detail: 'Simulated devices, history and demo accounts.' }));
+  if (!opts.historyInBackground) await history;
+  return { history: history.catch((err: Error) => console.error(`Demo history not written: ${err.message}`)) };
 }
 
 /**
@@ -190,13 +193,13 @@ export function demoConfig(env: NodeJS.ProcessEnv, extra: Record<string, string>
   return loadConfig({ ...env, APP_ENV: 'demo', DDB_TABLE_PREFIX: DEMO_TABLE_PREFIX, ...extra });
 }
 
-export interface LocalDemo extends DemoApp { endpoint: string; stop(): Promise<void> }
+export interface LocalDemo extends DemoApp { endpoint: string; historyReady: Promise<void>; stop(): Promise<void> }
 
 /**
  * The whole demo in this process (tests, trying it locally): an in-memory database, seeded, with one
  * app on it. Tests can start a second copy on the same `endpoint` with buildDemoApp.
  */
-export async function startDemo(opts: { password: string; env?: NodeJS.ProcessEnv; hourlyHistoryDays?: number; clock?: () => Date; intervalSec?: number; logger?: boolean }): Promise<LocalDemo> {
+export async function startDemo(opts: { password: string; env?: NodeJS.ProcessEnv; hourlyHistoryDays?: number; clock?: () => Date; intervalSec?: number; logger?: boolean; historyInBackground?: boolean }): Promise<LocalDemo> {
   checkPassword(opts.password);
   const ddb = dynalite({ createTableMs: 0, deleteTableMs: 0, updateTableMs: 0 });
   await new Promise<void>((ok, fail) => ddb.once('error', fail).listen(0, '127.0.0.1', ok));
@@ -204,10 +207,10 @@ export async function startDemo(opts: { password: string; env?: NodeJS.ProcessEn
   const config = demoConfig(opts.env ?? {}, { DDB_ENDPOINT: endpoint, ...(opts.intervalSec ? { DEFAULT_INTERVAL_SEC: String(opts.intervalSec) } : {}) });
   const stores = createStores(config);
   await ensureTables(stores.db);
-  await seedDemo(stores, config, opts.password, { now: (opts.clock ?? (() => new Date()))().getTime(), hourlyHistoryDays: opts.hourlyHistoryDays ?? 7 });
+  const { history } = await seedDemo(stores, config, opts.password, { now: (opts.clock ?? (() => new Date()))().getTime(), hourlyHistoryDays: opts.hourlyHistoryDays ?? 7, ...(opts.historyInBackground ? { historyInBackground: true } : {}) });
   const demo = await buildDemoApp({ config, stores, ...(opts.clock ? { clock: opts.clock } : {}), ...(opts.logger === false ? { logger: false } : {}) });
   return {
-    ...demo, endpoint,
-    async stop() { await demo.settle(); await demo.app.close(); await new Promise<void>((ok) => ddb.close(() => ok())); },
+    ...demo, endpoint, historyReady: history,
+    async stop() { await history; await demo.settle(); await demo.app.close(); await new Promise<void>((ok) => ddb.close(() => ok())); },
   };
 }

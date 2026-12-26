@@ -90,7 +90,8 @@ export async function seedSampleHistory(stores: Stores, config: Config, opts: { 
     const numeric = type.metrics.filter((m) => m.kind === 'number');
     const perDayMessages = Math.round((86400 / d.expectedIntervalSec) * (0.96 + hash01(`${d.slug}|msg`) * 0.035));
 
-    await mapLimit(days, 6, async (day) => {
+    // Newest days first: when the demo fills history after it has started, recent charts fill first.
+    await mapLimit([...days].reverse(), 6, async (day) => {
       if (d.slug === SIM_PLANTED.gapSlug && SIM_PLANTED.gapDays.includes(day)) return;
       const rows: TelemetryRow[] = [];
       // Days that only get a daily summary may be sampled less often (the demo uses 60 minutes to start fast).

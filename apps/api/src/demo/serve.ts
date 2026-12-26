@@ -44,7 +44,7 @@ function sendFile(req: IncomingMessage, res: ServerResponse) {
 }
 
 const started = Date.now();
-const demo = await startDemo({ password: process.env.DEMO_PASSWORD ?? '', env: process.env, logger: false });
+const demo = await startDemo({ password: process.env.DEMO_PASSWORD ?? '', env: process.env, logger: false, historyInBackground: true });
 await demo.app.ready();
 
 const server = createServer((req, res) => {
