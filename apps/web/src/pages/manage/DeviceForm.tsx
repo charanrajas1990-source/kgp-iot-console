@@ -1,0 +1,187 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { DEVICE_TYPES, formatDateTime, SLUG_PATTERN, slugFromName, telemetryTopic, type DeviceAdmin, type DeviceInput, type SiteAdmin } from '@kgp/shared';
+import { Dialog, FormErrors } from '../../components/Dialog.tsx';
+import { Icon } from '../../components/Icon.tsx';
+import { api, ApiError } from '../../lib/api.ts';
+import { t } from '../../lib/strings.ts';
+import { useLoad } from '../../lib/useLoad.ts';
+import { LoadError, Loading, PageHead } from './common.tsx';
+
+const TYPES = Object.values(DEVICE_TYPES).sort((a, b) => a.label.localeCompare(b.label));
+
+type Form = { name: string; slug: string; typeKey: string; siteId: string; network: 'WiFi' | 'LTE'; vendor: string; interval: string; commandMode: 'legacy' | 'json'; reboot: boolean };
+
+export function DeviceForm() {
+  const { id } = useParams();
+  const editing = Boolean(id);
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const sitesQ = useLoad<{ sites: SiteAdmin[] }>('/manage/sites');
+  const devQ = useLoad<{ device: DeviceAdmin }>(id ? `/manage/devices/${encodeURIComponent(id)}` : null);
+  const fromDiscovered = params.get('slug');
+
+  const [form, setForm] = useState<Form>(() => ({
+    name: params.get('name') ?? '', slug: params.get('slug') ?? '', typeKey: params.get('type') ?? '', siteId: '',
+    network: 'WiFi', vendor: '', interval: '15', commandMode: 'legacy', reboot: false,
+  }));
+  const [slugTouched, setSlugTouched] = useState(Boolean(params.get('slug')));
+  const [errors, setErrors] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const errRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const d = devQ.data?.device;
+    if (!d) return;
+    setForm({ name: d.name, slug: d.slug, typeKey: d.typeKey, siteId: d.siteId, network: d.network, vendor: d.vendor ?? '', interval: String(d.expectedIntervalSec), commandMode: d.commandMode, reboot: d.capabilities.reboot });
+  }, [devQ.data]);
+  useEffect(() => {
+    const sites = sitesQ.data?.sites;
+    if (!editing && sites?.length === 1 && !form.siteId) setForm((f) => ({ ...f, siteId: sites[0]!.id }));
+  }, [sitesQ.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const slug = editing ? form.slug : slugTouched ? form.slug : slugFromName(form.name);
+  const slugOk = SLUG_PATTERN.test(slug);
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const typeDef = useMemo(() => DEVICE_TYPES[form.typeKey], [form.typeKey]);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErrors([]);
+    const body: DeviceInput = {
+      name: form.name, slug, typeKey: form.typeKey, siteId: form.siteId, network: form.network,
+      ...(form.vendor.trim() ? { vendor: form.vendor } : {}), expectedIntervalSec: Number(form.interval),
+      commandMode: form.commandMode, capabilities: { reboot: form.reboot },
+    };
+    try {
+      if (editing) {
+        await api('PUT', `/manage/devices/${id}`, body);
+        navigate('/manage/devices', { state: { flash: t('deviceSaved') } });
+      } else {
+        await api('POST', '/manage/devices', body);
+        navigate('/manage/devices', { state: { flash: t('deviceAdded') } });
+      }
+    } catch (err) {
+      setErrors(err instanceof ApiError ? err.all : [t('loadFailed')]);
+      setTimeout(() => errRef.current?.focus(), 0);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleArchive = async () => {
+    const d = devQ.data!.device;
+    setBusy(true);
+    try {
+      const r = await api<{ device: DeviceAdmin }>('POST', `/manage/devices/${d.id}/${d.archivedAt ? 'restore' : 'archive'}`);
+      devQ.setData(r);
+      setConfirmArchive(false);
+      navigate('/manage/devices', { state: { flash: r.device.archivedAt ? `${r.device.name}: ${t('statusArchived')}.` : `${r.device.name}: ${t('statusActive')}.` } });
+    } catch (err) {
+      setConfirmArchive(false);
+      setErrors(err instanceof ApiError ? err.all : [t('loadFailed')]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadErr = sitesQ.error ?? devQ.error;
+  if (loadErr) return <><Link to="/manage/devices" className="back"><Icon name="back" /> {t('devicesManageTitle')}</Link><LoadError error={loadErr} onRetry={() => { sitesQ.reload(); devQ.reload(); }} /></>;
+  if (!sitesQ.data || (editing && !devQ.data)) return <Loading />;
+  const device = devQ.data?.device;
+
+  return (
+    <>
+      <Link to="/manage/devices" className="back"><Icon name="back" /> {t('devicesManageTitle')}</Link>
+      <PageHead title={editing ? t('deviceEditTitle', { name: device!.name }) : t('deviceAddTitle')} />
+      {fromDiscovered && !editing && <div className="info-box" style={{ marginBottom: 16 }}>{t('fromDiscovered', { topic: telemetryTopic(fromDiscovered) })}</div>}
+      {device?.archivedAt && <div className="warn-box" style={{ marginBottom: 16 }}>{t('archivedNote', { time: formatDateTime(device.archivedAt) })}</div>}
+      <section className="panel panel-body">
+        <form className="form" onSubmit={submit} noValidate>
+          <div ref={errRef} tabIndex={-1}><FormErrors errors={errors} /></div>
+          <div className="form-grid">
+            <div className="field span-2">
+              <label htmlFor="d-name">{t('fName')}</label>
+              <input id="d-name" className="input" value={form.name} onChange={(e) => set('name', e.target.value)} maxLength={80} required aria-describedby="d-name-h" autoComplete="off" />
+              <span className="hint" id="d-name-h">{t('fNameHint')}</span>
+            </div>
+            <div className="field span-2">
+              <label htmlFor="d-slug">{t('fSlug')}</label>
+              <input id="d-slug" className="input mono" value={slug} readOnly={editing} onChange={(e) => { setSlugTouched(true); set('slug', e.target.value.toLowerCase()); }} maxLength={64} aria-describedby="d-slug-h" aria-invalid={!editing && slug !== '' && !slugOk} autoComplete="off" spellCheck={false} />
+              <span className="hint" id="d-slug-h">{editing ? t('fSlugFixed') : t('fSlugHint')} {slugOk && <>{t('fTopic')} <span className="mono">{telemetryTopic(slug)}</span></>}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="d-type">{t('fType')}</label>
+              <select id="d-type" className="select" value={form.typeKey} onChange={(e) => set('typeKey', e.target.value)} required>
+                <option value="">{t('fChooseType')}</option>
+                {TYPES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="d-site">{t('fSite')}</label>
+              <select id="d-site" className="select" value={form.siteId} onChange={(e) => set('siteId', e.target.value)} required>
+                <option value="">{t('fChooseSite')}</option>
+                {sitesQ.data.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </div>
+            <fieldset className="choice-list">
+              <legend>{t('fNetwork')}</legend>
+              <div className="toolbar">
+                {(['WiFi', 'LTE'] as const).map((n) => (
+                  <label key={n} className="choice" style={{ flex: 1 }}>
+                    <input type="radio" name="network" checked={form.network === n} onChange={() => set('network', n)} />
+                    <b>{n === 'WiFi' ? t('annWifi') : t('annLte')}</b>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="field">
+              <label htmlFor="d-int">{t('fInterval')}</label>
+              <input id="d-int" className="input num" type="number" inputMode="numeric" min={5} max={86400} step={1} value={form.interval} onChange={(e) => set('interval', e.target.value)} aria-describedby="d-int-h" />
+              <span className="hint" id="d-int-h">{t('fIntervalHint')}</span>
+            </div>
+            <div className="field span-2">
+              <label htmlFor="d-vendor">{t('fVendor')}</label>
+              <input id="d-vendor" className="input" value={form.vendor} onChange={(e) => set('vendor', e.target.value)} maxLength={60} autoComplete="off" />
+            </div>
+            {(!typeDef || typeDef.controllable) && (
+              <fieldset className="choice-list span-2">
+                <legend>{t('fCommandMode')}</legend>
+                <label className="choice">
+                  <input type="radio" name="cmd" checked={form.commandMode === 'legacy'} onChange={() => set('commandMode', 'legacy')} />
+                  <b>{t('cmdLegacy')}</b><small>{t('fLegacyHint')}</small>
+                </label>
+                <label className="choice">
+                  <input type="radio" name="cmd" checked={form.commandMode === 'json'} onChange={() => set('commandMode', 'json')} />
+                  <b>{t('cmdJson')}</b><small>{t('fJsonHint').replace('{id}', slugOk ? slug : '{id}')}</small>
+                </label>
+                <label className="choice">
+                  <input type="checkbox" checked={form.reboot} onChange={(e) => set('reboot', e.target.checked)} />
+                  <b>{t('fReboot')}</b><small>{t('fRebootHint')}</small>
+                </label>
+                <p className="hint muted" style={{ fontSize: 13 }}>{t('fControlLater')}</p>
+              </fieldset>
+            )}
+          </div>
+          <div className="form-actions">
+            <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? t('saving') : editing ? t('save') : t('addDevice')}</button>
+            <Link className="btn btn-quiet" to="/manage/devices">{t('cancel')}</Link>
+            {device && (
+              <button type="button" className={`btn ${device.archivedAt ? '' : 'btn-danger'}`} style={{ marginLeft: 'auto' }} onClick={() => (device.archivedAt ? void toggleArchive() : setConfirmArchive(true))} disabled={busy}>
+                {device.archivedAt ? t('restoreDevice') : t('archiveDevice')}
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+      {device && (
+        <Dialog open={confirmArchive} title={t('archiveTitle', { name: device.name })} onClose={() => setConfirmArchive(false)} role="alertdialog"
+          footer={<><button className="btn" onClick={() => setConfirmArchive(false)} autoFocus>{t('cancel')}</button><button className="btn btn-danger" onClick={() => void toggleArchive()} disabled={busy}>{t('archiveDevice')}</button></>}>
+          <p>{t('archiveBody')}</p>
+        </Dialog>
+      )}
+    </>
+  );
+}

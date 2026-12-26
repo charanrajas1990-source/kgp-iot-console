@@ -1,0 +1,17 @@
+{
+  "name": "@kgp/local-infra",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "aedes": "^2.2.1",
+    "dynalite": "^4.0.0"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

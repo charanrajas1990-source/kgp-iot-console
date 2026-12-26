@@ -1,0 +1,25 @@
+{
+  "name": "kgp-console",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "infra": "pnpm --filter @kgp/local-infra start",
+    "api": "pnpm --filter @kgp/api dev",
+    "web": "pnpm --filter @kgp/web dev",
+    "sim": "pnpm --filter @kgp/simulator start",
+    "dev": "node tools/dev.mjs",
+    "seed": "pnpm --filter @kgp/api seed",
+    "create-admin": "pnpm --filter @kgp/api create-admin",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:browser": "pnpm --filter @kgp/web test:browser"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.0",
+    "tsx": "^4.20.0",
+    "@types/node": "^24.0.0"
+  },
+  "packageManager": "pnpm@11.5.1"
+}

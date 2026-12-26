@@ -1,0 +1,12 @@
+{
+  "app": "npx tsx src/app.ts",
+  "output": "cdk.out",
+  "watch": {
+    "include": []
+  },
+  "context": {
+    "stage": "prod",
+    "region": "ap-south-1"
+  },
+  "toolkitStackName": "kgp-console-cdk-toolkit"
+}

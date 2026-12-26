@@ -1,0 +1,163 @@
+import cookie from '@fastify/cookie';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import websocket from '@fastify/websocket';
+import { timingSafeEqual } from 'node:crypto';
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
+import { roleAllows, type Action } from '@kgp/shared';
+import type { Config } from '../config.ts';
+import { authenticate, toPrincipal, type AuthedUser } from '../domain/auth.ts';
+import { ConflictError, ForbiddenError, InputError, NotFoundError, TooManyError } from '../domain/errors.ts';
+import type { IngestHealth } from '../domain/ingest.ts';
+import type { LiveHubLike } from '../live/push.ts';
+import type { CommandPublisher } from '../mqtt/publisher.ts';
+import type { Notifier } from '../notify/notifier.ts';
+import type { Session } from '../store/ephemeral.ts';
+import type { Stores } from '../store/index.ts';
+import type { User } from '../store/users.ts';
+import { authRoutes } from './routes/auth.ts';
+import { controlRoutes } from './routes/control.ts';
+import { businessRoutes } from './routes/business.ts';
+import { fleetRoutes } from './routes/fleet.ts';
+import { liveRoutes } from './routes/live.ts';
+import { manageRoutes } from './routes/manage.ts';
+
+export interface AppDeps {
+  config: Config;
+  stores: Stores;
+  hub: LiveHubLike;
+  clock: () => Date;
+  health: IngestHealth;
+  publisher: CommandPublisher;
+  notifier: Notifier;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    auth?: { user: User; session: Session; principal: AuthedUser };
+  }
+}
+
+export class HttpError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+export async function buildApp(deps: AppDeps) {
+  const app = Fastify({
+    logger: deps.config.env === 'test' ? false : { level: 'info', redact: ['req.headers.cookie', 'req.headers["x-csrf-token"]', 'res.headers["set-cookie"]'] },
+    trustProxy: deps.config.production,
+    bodyLimit: 1024 * 1024,
+  }).withTypeProvider<ZodTypeProvider>();
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
+  await app.register(cookie);
+  await app.register(websocket, { options: { maxPayload: 16 * 1024 } });
+
+  if (!deps.config.production) {
+    await app.register(swagger, {
+      openapi: { info: { title: 'KGP Inovation Unified IoT Console API', version: '0.1.0' } },
+      transform: jsonSchemaTransform,
+    });
+    await app.register(swaggerUi, { routePrefix: '/api/docs' });
+  }
+
+  app.setErrorHandler((err: unknown, req, reply) => {
+    if (err instanceof HttpError) return reply.status(err.status).send({ code: err.code, message: err.message });
+    if (err instanceof InputError) return reply.status(400).send({ code: 'INVALID_INPUT', message: err.message, errors: err.errors });
+    if (err instanceof NotFoundError) return reply.status(404).send({ code: 'NOT_FOUND', message: err.message });
+    if (err instanceof ForbiddenError) return reply.status(403).send({ code: 'FORBIDDEN', message: err.message });
+    if (err instanceof ConflictError) return reply.status(409).send({ code: 'CONFLICT', message: err.message });
+    if (err instanceof TooManyError) return reply.status(429).send({ code: 'RATE_LIMITED', message: err.message });
+    const e = err as { validation?: unknown; statusCode?: number; message?: string };
+    if (e.validation) return reply.status(400).send({ code: 'INVALID_INPUT', message: 'Some fields are missing or not valid. Check the form and try again.' });
+    if (e.statusCode && e.statusCode < 500) return reply.status(e.statusCode).send({ code: 'BAD_REQUEST', message: e.message ?? 'Bad request' });
+    req.log.error(err);
+    return reply.status(500).send({ code: 'SERVER_ERROR', message: 'Something went wrong on the server. Try again; if it keeps happening, tell an Admin.' });
+  });
+
+  // Security headers for API responses (CloudFront adds the page-level ones in AWS).
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'same-origin');
+    reply.header('Cache-Control', 'no-store');
+  });
+
+  // In AWS every request must come through CloudFront, which adds a secret header. Calls straight to
+  // the API Gateway address are refused, so the viewer address CloudFront sets can be trusted.
+  const verify = deps.config.originVerify ? Buffer.from(deps.config.originVerify) : undefined;
+  if (verify) {
+    app.addHook('onRequest', async (req, reply) => {
+      const got = req.headers['x-kgp-origin-verify'];
+      const b = typeof got === 'string' ? Buffer.from(got) : Buffer.alloc(0);
+      if (b.length !== verify.length || !timingSafeEqual(b, verify)) {
+        return reply.status(403).send({ code: 'FORBIDDEN', message: 'Use the console address.' });
+      }
+    });
+  }
+
+  // Session + CSRF for every /api route except the public ones.
+  const publicRoutes = new Set(['/api/auth/login', '/api/health', '/api/auth/options', '/api/auth/forgot', '/api/auth/reset']);
+  const allowedBeforePasswordChange = new Set(['/api/auth/me', '/api/auth/change-password', '/api/auth/logout']);
+  app.addHook('preHandler', async (req: FastifyRequest, reply: FastifyReply) => {
+    const path = req.routeOptions.url ?? req.url;
+    if (!path.startsWith('/api/') || path.startsWith('/api/docs') || path === '/api/ws') return;
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const origin = req.headers.origin;
+      if (origin && !deps.config.allowedOrigins.includes(origin)) {
+        return reply.status(403).send({ code: 'BAD_ORIGIN', message: 'This request came from another website and was blocked.' });
+      }
+    }
+    if (publicRoutes.has(path)) return;
+    const found = await authenticate(deps, req.cookies[deps.config.cookie.name]);
+    if (!found) return reply.status(401).send({ code: 'NOT_SIGNED_IN', message: 'Your session has ended. Sign in again.' });
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers['x-csrf-token'] !== found.session.csrfToken) {
+      return reply.status(403).send({ code: 'CSRF', message: 'The page is out of date. Reload it and try again.' });
+    }
+    if (found.user.mustChangePassword && !allowedBeforePasswordChange.has(path)) {
+      return reply.status(403).send({ code: 'PASSWORD_CHANGE_REQUIRED', message: 'Set a new password before continuing.' });
+    }
+    req.auth = { ...found, principal: toPrincipal(found.user) };
+  });
+
+  app.get('/api/health', async () => ({ ok: true }));
+
+  await app.register(authRoutes(deps), { prefix: '/api' });
+  await app.register(fleetRoutes(deps), { prefix: '/api' });
+  await app.register(liveRoutes(deps), { prefix: '/api' });
+  await app.register(manageRoutes(deps), { prefix: '/api' });
+  await app.register(controlRoutes(deps), { prefix: '/api' });
+  await app.register(businessRoutes(deps), { prefix: '/api' });
+
+  return app;
+}
+
+export type App = Awaited<ReturnType<typeof buildApp>>;
+
+/** Role check for routes that only some roles may use at all (sites are checked per item). */
+export function requireRole(req: FastifyRequest, action: Action) {
+  const a = requireAuth(req);
+  if (!roleAllows(a.principal.role, action)) throw new HttpError(403, 'FORBIDDEN', 'Your role cannot do this. Ask an Admin if you need it.');
+  return a;
+}
+
+/**
+ * The person's IP address, for rate limits and the audit log. Behind CloudFront it is the
+ * CloudFront-Viewer-Address header ("ip:port"), trusted only because requests without the
+ * origin-verify header were already refused. Locally it is the socket address.
+ */
+export function clientIp(req: FastifyRequest, config: Pick<Config, 'originVerify'>): string {
+  if (config.originVerify) {
+    const v = req.headers['cloudfront-viewer-address'];
+    if (typeof v === 'string' && v.includes(':')) return v.slice(0, v.lastIndexOf(':')).replace(/^\[|\]$/g, '');
+  }
+  return req.ip;
+}
+
+export function requireAuth(req: FastifyRequest) {
+  if (!req.auth) throw new HttpError(401, 'NOT_SIGNED_IN', 'Your session has ended. Sign in again.');
+  return req.auth;
+}

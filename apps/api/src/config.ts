@@ -1,0 +1,102 @@
+import { z } from 'zod';
+
+const bool = z
+  .string()
+  .optional()
+  .transform((v) => v === 'true' || v === '1');
+
+const EnvSchema = z.object({
+  APP_ENV: z.enum(['local', 'test', 'production']).default('local'),
+  PORT: z.coerce.number().int().default(3100),
+  WEB_ORIGIN: z.string().url().default('http://localhost:5173'),
+  /** More addresses the console may be opened from, comma-separated. Local default: the production preview on 4173. */
+  EXTRA_WEB_ORIGINS: z.string().optional(),
+  DDB_ENDPOINT: z.string().url().optional(),
+  DDB_TABLE_PREFIX: z.string().min(1).default('kgp-console-local-'),
+  MQTT_URL: z.string().default('mqtt://localhost:1883'),
+  AWS_REGION: z.string().default('ap-south-1'),
+  TELEMETRY_TOPIC_FILTER: z.string().default('devices/+/telemetry'),
+  DEFAULT_INTERVAL_SEC: z.coerce.number().int().positive().default(15),
+  RAW_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
+  SESSION_IDLE_HOURS: z.coerce.number().positive().default(12),
+  SESSION_MAX_DAYS: z.coerce.number().positive().default(7),
+  SIMULATOR_ENABLED: bool,
+  COMMAND_TIMEOUT_SEC: z.coerce.number().int().min(3).max(120).default(10),
+  COMMAND_TOPIC_LEGACY: z.string().default('devices/{slug}/telemetry/command'),
+  COMMAND_TOPIC_JSON: z.string().default('devices/{slug}/command'),
+  STATUS_TOPIC_FILTER: z.string().default('devices/+/status'),
+  EMAIL_TRANSPORT: z.enum(['outbox', 'ses', 'off']).optional(),
+  EMAIL_FROM: z.string().default('KGP Inovation console <alerts@example.invalid>'),
+  SES_REGION: z.string().optional(),
+  START_LOCAL_BRIDGE: z.string().optional(),
+  /** Production scripts run from a laptop (create-admin, restore test) do not serve HTTP and set this to false. */
+  REQUIRE_ORIGIN_VERIFY: z.string().optional(),
+  /** Invoice number pattern (open question 23): {fy} = 2026-27, {seq} = running number padded to 4 digits. */
+  /** AWS only: the live-update address browsers connect to (API Gateway WebSocket stage URL). */
+  PUBLIC_WS_URL: z.string().regex(/^wss:\/\//, 'PUBLIC_WS_URL must start with wss://').optional(),
+  /**
+   * AWS only: a random value CloudFront adds to every request it forwards (header x-kgp-origin-verify).
+   * Requests without it did not come through CloudFront and are refused. Read from Secrets Manager at
+   * start-up by src/aws/runtime.ts, never stored in a file.
+   */
+  ORIGIN_VERIFY: z.string().min(32).optional(),
+  INVOICE_NUMBER_FORMAT: z.string().regex(/\{seq\}/, 'INVOICE_NUMBER_FORMAT must contain {seq}').default('KGP/{fy}/{seq}'),
+});
+
+export type Config = ReturnType<typeof loadConfig>;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
+  const e = EnvSchema.parse(env);
+  const production = e.APP_ENV === 'production';
+  if (production && e.SIMULATOR_ENABLED) {
+    throw new Error('SIMULATOR_ENABLED=true is not allowed when APP_ENV=production. Simulated data is for development only.');
+  }
+  const emailTransport = e.EMAIL_TRANSPORT ?? (production ? 'off' : 'outbox');
+  if (production && emailTransport === 'outbox') {
+    throw new Error('EMAIL_TRANSPORT=outbox is for development only. Use ses or off in production.');
+  }
+  if (production && !e.ORIGIN_VERIFY && e.REQUIRE_ORIGIN_VERIFY !== 'false') {
+    throw new Error('ORIGIN_VERIFY is required in production (the API only accepts requests through CloudFront).');
+  }
+  if (production && e.DDB_ENDPOINT) {
+    throw new Error('DDB_ENDPOINT must not be set in production.');
+  }
+  return {
+    env: e.APP_ENV,
+    production,
+    port: e.PORT,
+    webOrigin: e.WEB_ORIGIN,
+    allowedOrigins: [e.WEB_ORIGIN, ...(e.EXTRA_WEB_ORIGINS ?? (production ? '' : 'http://localhost:4173')).split(',').map((x) => x.trim()).filter(Boolean)],
+    ddbEndpoint: e.DDB_ENDPOINT ?? (production ? undefined : 'http://localhost:8000'),
+    tablePrefix: e.DDB_TABLE_PREFIX,
+    mqttUrl: e.MQTT_URL,
+    region: e.AWS_REGION,
+    telemetryTopicFilter: e.TELEMETRY_TOPIC_FILTER,
+    defaultIntervalSec: e.DEFAULT_INTERVAL_SEC,
+    rawRetentionDays: e.RAW_RETENTION_DAYS,
+    sessionIdleMs: e.SESSION_IDLE_HOURS * 3600_000,
+    sessionMaxMs: e.SESSION_MAX_DAYS * 24 * 3600_000,
+    simulatorEnabled: !production && e.SIMULATOR_ENABLED,
+    /** In production the IoT Rule invokes ingest; the MQTT bridge only runs locally. */
+    startLocalBridge: !production && e.START_LOCAL_BRIDGE !== 'false',
+    invoiceNumberFormat: e.INVOICE_NUMBER_FORMAT,
+    publicWsUrl: e.PUBLIC_WS_URL,
+    originVerify: e.ORIGIN_VERIFY,
+    commands: {
+      timeoutSec: e.COMMAND_TIMEOUT_SEC,
+      legacyTopic: e.COMMAND_TOPIC_LEGACY,
+      jsonTopic: e.COMMAND_TOPIC_JSON,
+      statusFilter: e.STATUS_TOPIC_FILTER,
+    },
+    email: {
+      transport: emailTransport,
+      from: e.EMAIL_FROM,
+      /** The sender is still the placeholder until the client gives a domain (OPEN_QUESTIONS.md). */
+      placeholderSender: /example\.invalid/i.test(e.EMAIL_FROM),
+      sesRegion: e.SES_REGION ?? e.AWS_REGION,
+    },
+    cookie: production
+      ? { name: '__Host-kgp_session', secure: true }
+      : { name: 'kgp_session', secure: false },
+  };
+}

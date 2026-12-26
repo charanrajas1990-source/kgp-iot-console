@@ -1,0 +1,244 @@
+/**
+ * Phase 2: device management, sites, users, discovered devices, audit log and live messages.
+ * Every route checks the role first, then the site of each item it touches (in the domain layer).
+ */
+import { randomBytes } from 'node:crypto';
+import { FEATURES, ROLES, type MessageDto } from '@kgp/shared';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { auditCsv, auditPage, queryAudit } from '../../domain/audit-log.ts';
+import {
+  createDevice, exportDevices, getManagedDevice, importDevices, importTemplate, listManagedDevices, setArchived, updateDevice,
+} from '../../domain/devices.ts';
+import { listDiscovered, setDiscoveredStatus } from '../../domain/discovered.ts';
+import { createSite, deleteSite, listSitesAdmin, updateSite } from '../../domain/sites.ts';
+import { createUser, listUsers, resetPassword, setUserDisabled, updateUser } from '../../domain/users.ts';
+import { requireRole, type AppDeps } from '../app.ts';
+
+const id = z.string().min(1).max(64);
+const text = (max: number) => z.string().max(max);
+
+const deviceInput = z.object({
+  name: text(200),
+  slug: text(64).optional(),
+  typeKey: text(64),
+  siteId: text(64),
+  network: z.enum(['WiFi', 'LTE']),
+  vendor: text(200).optional(),
+  expectedIntervalSec: z.number().int(),
+  commandMode: z.enum(['legacy', 'json']),
+  capabilities: z.object({ reboot: z.boolean() }),
+});
+
+const deviceFile = z.object({
+  format: z.literal('kgp-console-devices'),
+  version: z.literal(1),
+  exportedAt: z.string().max(40).optional(),
+  devices: z.array(z.object({
+    name: text(200),
+    slug: text(64).optional(),
+    type: text(64),
+    site: text(200),
+    network: z.enum(['WiFi', 'LTE']),
+    vendor: text(200).optional(),
+    intervalSeconds: z.number().int().optional(),
+    commandMode: z.enum(['legacy', 'json']).optional(),
+    canReboot: z.boolean().optional(),
+  })).max(500),
+});
+
+const siteIds = z.union([z.literal('*'), z.array(text(64)).max(200)]);
+
+export const manageRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app) => {
+  const userDeps = { ...deps, hub: deps.hub };
+
+  // ---------- devices ----------
+  if (FEATURES.deviceManagement) {
+    app.get('/manage/devices', async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      return { devices: await listManagedDevices(deps, principal) };
+    });
+    app.get('/manage/devices/export', { schema: { querystring: z.object({ archived: z.enum(['0', '1']).default('0') }) } }, async (req, reply) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      const file = await exportDevices(deps, principal, req.query.archived === '1');
+      reply.header('content-disposition', `attachment; filename="kgp-devices-${new Date().toISOString().slice(0, 10)}.json"`);
+      return file;
+    });
+    app.get('/manage/devices/template', async (req, reply) => {
+      requireRole(req, 'manageDevices');
+      reply.header('content-disposition', 'attachment; filename="kgp-devices-template.json"');
+      return importTemplate();
+    });
+    app.post('/manage/devices/import', { schema: { body: z.object({ dryRun: z.boolean(), file: deviceFile }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      return importDevices(deps, principal, req.body.file, req.body.dryRun);
+    });
+    app.get('/manage/devices/:id', { schema: { params: z.object({ id }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      return { device: await getManagedDevice(deps, principal, req.params.id) };
+    });
+    app.post('/manage/devices', { schema: { body: deviceInput } }, async (req, reply) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      const device = await createDevice(deps, principal, req.body);
+      return reply.status(201).send({ device });
+    });
+    app.put('/manage/devices/:id', { schema: { params: z.object({ id }), body: deviceInput } }, async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      return { device: await updateDevice(deps, principal, req.params.id, req.body) };
+    });
+    app.post('/manage/devices/:id/archive', { schema: { params: z.object({ id }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      return { device: await setArchived(deps, principal, req.params.id, true) };
+    });
+    app.post('/manage/devices/:id/restore', { schema: { params: z.object({ id }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      return { device: await setArchived(deps, principal, req.params.id, false) };
+    });
+  }
+
+  // ---------- sites ----------
+  if (FEATURES.sites) {
+    const siteBody = z.object({ name: text(200), order: z.number().int().optional() });
+    app.get('/manage/sites', async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      return { sites: await listSitesAdmin(deps, principal) };
+    });
+    app.post('/manage/sites', { schema: { body: siteBody } }, async (req, reply) => {
+      const { principal } = requireRole(req, 'manageSettings');
+      return reply.status(201).send({ site: await createSite(deps, principal, req.body.name, req.body.order) });
+    });
+    app.put('/manage/sites/:id', {
+      schema: { params: z.object({ id }), body: z.object({ name: text(200), order: z.number().int(), billingName: text(200).optional(), billingAddress: text(400).optional() }) },
+    }, async (req) => {
+      const { principal } = requireRole(req, 'manageSettings');
+      const b = req.body;
+      return { site: await updateSite(deps, principal, req.params.id, b.name, b.order, b.billingName === undefined && b.billingAddress === undefined ? undefined : { name: b.billingName ?? '', address: b.billingAddress ?? '' }) };
+    });
+    app.delete('/manage/sites/:id', { schema: { params: z.object({ id }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageSettings');
+      await deleteSite(deps, principal, req.params.id);
+      return { ok: true };
+    });
+  }
+
+  // ---------- discovered devices ----------
+  if (FEATURES.discovered) {
+    app.get('/manage/discovered', async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      return { discovered: await listDiscovered(deps, principal) };
+    });
+    app.post('/manage/discovered/:slug/ignore', { schema: { params: z.object({ slug: id }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      await setDiscoveredStatus(deps, principal, req.params.slug, 'ignored');
+      return { ok: true };
+    });
+    app.post('/manage/discovered/:slug/unignore', { schema: { params: z.object({ slug: id }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      await setDiscoveredStatus(deps, principal, req.params.slug, 'new');
+      return { ok: true };
+    });
+  }
+
+  // ---------- users ----------
+  if (FEATURES.users) {
+    const role = z.enum(ROLES as [string, ...string[]]).transform((r) => r as (typeof ROLES)[number]);
+    app.get('/manage/users', async (req) => {
+      const { principal } = requireRole(req, 'manageUsers');
+      return { users: await listUsers(deps, principal) };
+    });
+    app.post('/manage/users', { schema: { body: z.object({ name: text(200), email: text(200), role, siteIds, alertEmails: z.boolean().optional() }) } }, async (req, reply) => {
+      const { principal } = requireRole(req, 'manageUsers');
+      return reply.status(201).send(await createUser(userDeps, principal, req.body));
+    });
+    app.put('/manage/users/:id', { schema: { params: z.object({ id }), body: z.object({ name: text(200), role, siteIds, alertEmails: z.boolean().optional() }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageUsers');
+      return { user: await updateUser(userDeps, principal, req.params.id, req.body) };
+    });
+    app.post('/manage/users/:id/disable', { schema: { params: z.object({ id }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageUsers');
+      return { user: await setUserDisabled(userDeps, principal, req.params.id, true) };
+    });
+    app.post('/manage/users/:id/enable', { schema: { params: z.object({ id }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageUsers');
+      return { user: await setUserDisabled(userDeps, principal, req.params.id, false) };
+    });
+    app.post('/manage/users/:id/reset-password', { schema: { params: z.object({ id }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageUsers');
+      return resetPassword(userDeps, principal, req.params.id);
+    });
+  }
+
+  // ---------- audit log ----------
+  if (FEATURES.auditScreen) {
+    const filters = z.object({
+      month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+      action: text(100).optional(),
+      result: z.enum(['ok', 'denied', 'failed']).optional(),
+      user: text(100).optional(),
+      device: text(100).optional(),
+      q: text(100).optional(),
+    });
+    const pick = (q: z.infer<typeof filters>) => Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined && v !== ''));
+    app.get('/manage/audit', {
+      schema: { querystring: filters.extend({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(50) }) },
+    }, async (req) => {
+      const { principal } = requireRole(req, 'viewAudit');
+      const { page, pageSize, ...f } = req.query;
+      return auditPage(deps, principal, pick(f), page, pageSize);
+    });
+    app.get('/manage/audit.csv', { schema: { querystring: filters } }, async (req, reply) => {
+      const { principal } = requireRole(req, 'viewAudit');
+      const r = await queryAudit(deps, principal, pick(req.query));
+      await deps.stores.audit.append({
+        id: randomBytes(9).toString('base64url'), at: deps.clock().toISOString(), userId: principal.id, userName: principal.name,
+        action: 'Audit log exported', result: 'ok', detail: `${r.month}, ${r.entries.length} rows`,
+      });
+      reply.header('content-type', 'text/csv; charset=utf-8');
+      reply.header('content-disposition', `attachment; filename="kgp-audit-${r.month}.csv"`);
+      return auditCsv(r.entries);
+    });
+  }
+
+  // ---------- live messages (hardware debugging) ----------
+  if (FEATURES.liveMessages) {
+    app.get('/manage/messages', {
+      schema: {
+        querystring: z.object({
+          minutes: z.coerce.number().int().min(1).max(60).default(10),
+          limit: z.coerce.number().int().min(1).max(500).default(200),
+          result: z.enum(['accepted', 'partial', 'rejected', 'duplicate', 'discovered', 'older']).optional(),
+          q: text(100).optional(),
+        }),
+      },
+    }, async (req) => {
+      requireRole(req, 'viewLiveMessages');
+      const { minutes, limit, result, q } = req.query;
+      const now = deps.clock();
+      // Counts come from the stored message log, not from memory, so they are right whichever
+      // server (or Lambda) handled the messages.
+      const raw = await deps.stores.ephemeral.recentMessages(now, minutes, 2000);
+      const count = (r: string) => raw.filter((m) => (m as MessageDto).result === r).length;
+      const health = {
+        ...(raw[0] ? { lastMessageAt: (raw[0] as MessageDto).at } : {}),
+        accepted: count('accepted') + count('partial') + count('older'), rejected: count('rejected'), duplicates: count('duplicate'), discovered: count('discovered'),
+        minutes, capped: raw.length >= 2000,
+      };
+      const needle = q?.toLowerCase();
+      const messages = (raw as MessageDto[])
+        .filter((m) => !result || m.result === result)
+        .filter((m) => !needle || m.topic.toLowerCase().includes(needle) || m.body.toLowerCase().includes(needle))
+        .slice(0, limit);
+      return { messages, generatedAt: now.toISOString(), health };
+    });
+    /** Rejected and partly rejected messages from the last 24 hours. */
+    app.get('/manage/messages/rejected', async (req) => {
+      requireRole(req, 'viewLiveMessages');
+      const now = deps.clock();
+      const since = new Date(now.getTime() - 24 * 3600_000).toISOString();
+      const days = [...new Set([now.toISOString().slice(0, 10), since.slice(0, 10)])];
+      const lists = await Promise.all(days.map((d) => deps.stores.ephemeral.rejectedOn(d, 500)));
+      const messages = (lists.flat() as MessageDto[]).filter((m) => m.at >= since).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 500);
+      return { since, messages };
+    });
+  }
+};

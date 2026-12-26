@@ -1,0 +1,551 @@
+/** Shapes the API returns, shared by the web app. */
+import type { Connectivity } from './online.ts';
+import type { Role } from './roles.ts';
+import type { FeatureKey } from './features.ts';
+
+export interface Me {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  siteIds: string[] | '*';
+  mustChangePassword: boolean;
+  csrfToken: string;
+  features: Record<FeatureKey, boolean>;
+  environment: 'local' | 'test' | 'production';
+  simulated: boolean;
+}
+
+export interface SiteDto {
+  id: string;
+  name: string;
+  order: number;
+  /** Who the site's energy bill is addressed to (open question 21). Defaults to the site name. */
+  billingName?: string;
+  billingAddress?: string;
+}
+
+export interface FleetDevice {
+  id: string;
+  slug: string;
+  name: string;
+  typeKey: string;
+  siteId: string;
+  siteName: string;
+  network: 'WiFi' | 'LTE';
+  vendor?: string;
+  expectedIntervalSec: number;
+  connectivity: Connectivity;
+  lastSeenAt?: string;
+  values: Record<string, number | string>;
+  /** Readings outside the device's current alert limit, judged only while it reports. */
+  outOfRange: { metric: string; direction: 'low' | 'high' }[];
+  /** The limit in force for this device (reference default, or as changed by an Admin). */
+  limit?: { metric: string; low?: number; high?: number };
+  simulated: boolean;
+}
+
+export interface FleetResponse {
+  devices: FleetDevice[];
+  total: number;
+  counts: { online: number; offline: number; never: number; attention: number; wifi: number; lte: number };
+  sites: SiteDto[];
+  page: number;
+  pageSize: number;
+  generatedAt: string;
+}
+
+export interface ReadingPoint {
+  t: string;
+  v: number | null;
+  min?: number;
+  max?: number;
+}
+
+export interface ReadingsResponse {
+  deviceId: string;
+  metric: string;
+  resolution: 'raw' | 'hour' | 'day';
+  from: string;
+  to: string;
+  points: ReadingPoint[];
+}
+
+export type LiveEvent =
+  | { type: 'readings'; items: { deviceId: string; at: string; values: Record<string, number | string> }[] }
+  | { type: 'connectivity'; items: { deviceId: string; connectivity: Connectivity; lastSeenAt?: string }[] }
+  | { type: 'hello'; serverTime: string }
+  | { type: 'command'; command: CommandDto }
+  | { type: 'alert'; alert: AlertDto };
+
+// ---------- Phase 2: devices, sites, users, audit, discovered, messages ----------
+
+export type CommandMode = 'legacy' | 'json';
+
+/** A device as the management screens see it (no live values). */
+export interface DeviceAdmin {
+  id: string;
+  slug: string;
+  name: string;
+  typeKey: string;
+  siteId: string;
+  siteName: string;
+  network: 'WiFi' | 'LTE';
+  vendor?: string;
+  expectedIntervalSec: number;
+  commandMode: CommandMode;
+  capabilities: { reboot: boolean };
+  simulated: boolean;
+  createdAt: string;
+  archivedAt?: string;
+  lastSeenAt?: string;
+}
+
+/** What the add and edit forms send. `slug` is fixed once the device exists. */
+export interface DeviceInput {
+  name: string;
+  slug?: string;
+  typeKey: string;
+  siteId: string;
+  network: 'WiFi' | 'LTE';
+  vendor?: string;
+  expectedIntervalSec: number;
+  commandMode: CommandMode;
+  capabilities: { reboot: boolean };
+}
+
+/** One row of the JSON import and export file. Sites are named, not referred to by id. */
+export interface DeviceFileRow {
+  name: string;
+  slug?: string;
+  type: string;
+  site: string;
+  network: 'WiFi' | 'LTE';
+  vendor?: string;
+  intervalSeconds?: number;
+  commandMode?: CommandMode;
+  canReboot?: boolean;
+}
+
+export interface DeviceFile {
+  format: 'kgp-console-devices';
+  version: 1;
+  exportedAt?: string;
+  devices: DeviceFileRow[];
+}
+
+export interface ImportRowResult {
+  row: number;
+  name: string;
+  slug: string;
+  status: 'ok' | 'error' | 'created' | 'failed';
+  errors: string[];
+}
+
+export interface ImportResult {
+  dryRun: boolean;
+  total: number;
+  valid: number;
+  created: number;
+  rows: ImportRowResult[];
+}
+
+export interface SiteAdmin extends SiteDto {
+  deviceCount: number;
+  createdAt: string;
+}
+
+export interface UserDto {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  siteIds: string[] | '*';
+  mustChangePassword: boolean;
+  disabled: boolean;
+  createdAt: string;
+  passwordChangedAt?: string;
+  /** Receives alert emails for their sites (Admins and Operators only). */
+  alertEmails: boolean;
+}
+
+export interface UserInput {
+  name: string;
+  email: string;
+  role: Role;
+  siteIds: string[] | '*';
+  alertEmails?: boolean;
+}
+
+/** Returned once when a user is created or a password is reset. It is never stored in plain text. */
+export interface OneTimePassword {
+  user: UserDto;
+  oneTimePassword: string;
+}
+
+export interface AuditDto {
+  id: string;
+  at: string;
+  userName?: string;
+  userId?: string;
+  deviceName?: string;
+  deviceId?: string;
+  action: string;
+  reason?: string;
+  result: 'ok' | 'denied' | 'failed';
+  detail?: string;
+}
+
+export interface AuditPage {
+  month: string;
+  entries: AuditDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** True when the month held more entries than one request reads; narrow the filters. */
+  truncated: boolean;
+}
+
+export interface DiscoveredDto {
+  slug: string;
+  topic: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  messageCount: number;
+  lastBody: string;
+  status: 'new' | 'ignored';
+  /** Best guess from the reading names in the last message; the Admin confirms it. */
+  suggestedType?: string;
+  suggestedName?: string;
+}
+
+export interface MessageDto {
+  id: string;
+  at: string;
+  topic: string;
+  body: string;
+  result: 'accepted' | 'partial' | 'rejected' | 'duplicate' | 'discovered' | 'older';
+  reason?: string;
+  deviceId?: string;
+  unknownFields?: string[];
+  rejectedFields?: { key: string; reason: string }[];
+}
+
+// ---------- Phase 3: control, alerts, email ----------
+
+export type CommandAction = 'auto' | 'on' | 'off' | 'reboot';
+
+/**
+ * Every status comes from the server. Only `confirmed` means the device answered that it acted.
+ * - sending: saved, being published
+ * - waiting: published, waiting for the device's reply
+ * - confirmed: the device replied that it acted
+ * - sent_unconfirmed: legacy firmware; published, but the device never replies
+ * - no_reply: no reply before the deadline
+ * - replied_late: a reply came after "No reply" was shown
+ * - failed: could not be published, or the device replied that it did not act
+ */
+export type CommandStatus = 'sending' | 'waiting' | 'confirmed' | 'sent_unconfirmed' | 'no_reply' | 'replied_late' | 'failed';
+
+export interface CommandDto {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  siteId: string;
+  action: CommandAction;
+  /** The label the person saw, for example "Valve OPEN". */
+  actionLabel: string;
+  mode: CommandMode;
+  status: CommandStatus;
+  reason: string;
+  userName: string;
+  createdAt: string;
+  deadline: string;
+  repliedAt?: string;
+  detail?: string;
+}
+
+export interface ControlActionInfo {
+  action: CommandAction;
+  label: string;
+  allowed: boolean;
+  /** Why it is not allowed right now, in plain words. */
+  why?: string;
+}
+
+/** What the device page needs to draw the control panel. Worked out by the server. */
+export interface ControlInfo {
+  deviceId: string;
+  /** The person may control devices at this site. */
+  mayControl: boolean;
+  controllable: boolean;
+  mode: CommandMode;
+  strongWarning: boolean;
+  actions: ControlActionInfo[];
+  /** A command still waiting for the device; others are blocked until it ends. */
+  pending?: CommandDto;
+  recent: CommandDto[];
+  /** Why nothing can be sent right now (offline, never reported). */
+  blocked?: string;
+  timeoutSec: number;
+}
+
+export interface SendCommandInput {
+  action: CommandAction;
+  password: string;
+  reason: string;
+  /** Required for devices with the stronger warning. */
+  acceptWarning?: boolean;
+}
+
+export interface RebootManyInput {
+  siteId?: string;
+  confirmCount: number;
+  password: string;
+  reason: string;
+}
+
+export interface RebootManyResult {
+  requested: number;
+  batches: number;
+}
+
+export type AlertKind = 'limit' | 'offline';
+export type EmailStatus = 'sent' | 'failed' | 'off' | 'no_recipients' | 'not_configured';
+
+export interface AlertDto {
+  id: string;
+  kind: AlertKind;
+  deviceId: string;
+  deviceName: string;
+  siteId: string;
+  siteName: string;
+  typeKey: string;
+  metric?: string;
+  direction?: 'low' | 'high';
+  limit?: number;
+  value?: number;
+  lastValue?: number;
+  openedAt: string;
+  resolvedAt?: string;
+  ackAt?: string;
+  ackByName?: string;
+  ackNote?: string;
+  email: EmailStatus;
+  lifeSafety: boolean;
+}
+
+export interface AlertsPage {
+  alerts: AlertDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: { active: number; unacknowledged: number };
+}
+
+export interface AlertRuleShape {
+  limit?: { metric: string; low?: number; high?: number };
+  /** Limit alerts on or off. */
+  enabled: boolean;
+  /** A reading must stay outside the limit this long before an alert opens. */
+  delaySec: number;
+  /** After an alert ends, no new one opens for this device for this long. */
+  cooldownMin: number;
+  email: boolean;
+  offline: { enabled: boolean; email: boolean };
+}
+
+export interface TypeRuleDto extends AlertRuleShape {
+  typeKey: string;
+  /** True if an Admin changed it from the reference default. */
+  changed: boolean;
+  updatedAt?: string;
+  updatedByName?: string;
+}
+
+export interface DeviceRuleDto extends AlertRuleShape {
+  deviceId: string;
+  deviceName: string;
+  typeKey: string;
+  siteName: string;
+  updatedAt?: string;
+  updatedByName?: string;
+}
+
+export interface SettingsDto {
+  alertEmails: boolean;
+  email: { transport: 'outbox' | 'ses' | 'off'; from: string; configured: boolean; problem?: string };
+  commandTimeoutSec: number;
+  offlineAfter: string;
+  /** Printed at the top of every invoice. */
+  seller: SellerDetails;
+  updatedAt?: string;
+  updatedByName?: string;
+}
+
+export interface OutboxEmail {
+  id: string;
+  at: string;
+  to: string[];
+  subject: string;
+  text: string;
+}
+
+export interface AuthOptions {
+  passwordResetByEmail: boolean;
+}
+
+// ---------------------------------------------------------------- Phase 5: billing, reports, analytics
+
+export interface SellerDetails {
+  name: string;
+  address: string;
+  phone: string;
+  email: string;
+}
+
+export interface GstSettings {
+  enabled: boolean;
+  /** Basis points: 1800 = 18 %. */
+  rateBp: number;
+  gstin?: string;
+  sac?: string;
+}
+
+/** A tariff version. Never edited: a change is a new version with a later start date. */
+export interface TariffDto {
+  id: string;
+  /** yyyy-mm-dd (IST). The version in force on the 1st of a month applies to the whole month. */
+  effectiveFrom: string;
+  ratePaisePerKwh: number;
+  fixedPaisePerDeviceMonth: number;
+  gst: GstSettings;
+  note?: string;
+  createdAt: string;
+  createdByName: string;
+  /** True for the built-in default (₹7.50 per kWh, ₹25 per device per month), used until an Admin adds one. */
+  builtIn?: boolean;
+}
+
+export interface TariffInput {
+  effectiveFrom: string;
+  ratePaisePerKwh: number;
+  fixedPaisePerDeviceMonth: number;
+  gst: GstSettings;
+  note?: string;
+}
+
+export type BillingFlagCode = 'no_data' | 'meter_reset' | 'unclear_drop' | 'late_start' | 'early_end' | 'missing_days';
+
+export interface BillingFlag { code: BillingFlagCode; text: string }
+
+export interface LineDecision { kind: 'bill' | 'exclude'; note: string; byName: string; at: string }
+
+export interface BillingLine {
+  deviceId: string;
+  deviceName: string;
+  typeKey: string;
+  role: 'consumption' | 'sessions';
+  openingKwh?: number;
+  openingAt?: string;
+  closingKwh?: number;
+  closingAt?: string;
+  /** Measured usage. null when it cannot be measured (no data). */
+  usageWh: number | null;
+  flags: BillingFlag[];
+  /** Facts that do not change the amount, such as days without readings between two good ones. */
+  notes: string[];
+  /** A person's decision on a flagged line. Needed before the invoice can be issued. */
+  decision?: LineDecision;
+  /** Whether this line counts in the totals: unflagged, or flagged and decided "bill". */
+  included: boolean;
+  energyPaise: number;
+  fixedPaise: number;
+  gstPaise: number;
+  totalPaise: number;
+}
+
+/** Solar: reported, never billed. */
+export interface GenerationLine {
+  deviceId: string;
+  deviceName: string;
+  generatedWh: number | null;
+  flags: BillingFlag[];
+}
+
+export interface BillingTotals { usageWh: number; energyPaise: number; fixedPaise: number; gstPaise: number; totalPaise: number }
+
+export interface BillingPreview {
+  siteId: string;
+  siteName: string;
+  month: string;
+  /** The month has ended in IST. Invoices are made only for ended months. */
+  monthComplete: boolean;
+  tariff: TariffDto;
+  lines: BillingLine[];
+  generation: GenerationLine[];
+  totals: BillingTotals;
+  /** Flagged lines with no decision yet. */
+  needsReview: number;
+  /** The site's current (not void) invoice for the month, if any. */
+  invoice?: InvoiceSummary;
+}
+
+export type InvoiceStatus = 'draft' | 'issued' | 'void';
+
+export interface InvoiceSummary {
+  id: string;
+  number?: string;
+  siteId: string;
+  siteName: string;
+  month: string;
+  status: InvoiceStatus;
+  totalPaise: number;
+  needsReview: number;
+  createdAt: string;
+  issuedAt?: string;
+}
+
+export interface InvoiceDto extends InvoiceSummary {
+  billTo: { name: string; address?: string };
+  seller: SellerDetails;
+  tariff: TariffDto;
+  lines: BillingLine[];
+  generation: GenerationLine[];
+  totals: BillingTotals;
+  computedAt: string;
+  createdByName: string;
+  issuedByName?: string;
+  voidedAt?: string;
+  voidedByName?: string;
+  voidReason?: string;
+}
+
+export interface MonthlyReportRow {
+  deviceId: string;
+  deviceName: string;
+  typeKey: string;
+  siteId: string;
+  siteName: string;
+  network: 'WiFi' | 'LTE';
+  messages: number;
+  expected: number;
+  /** messages / expected, 0–100, one decimal. */
+  completenessPct: number;
+  alerts: number;
+  metric?: { key: string; min: number; avg: number; max: number };
+  energy?: { role: 'consumption' | 'sessions' | 'generation'; usageWh: number | null; flags: BillingFlagCode[] };
+}
+
+export interface MonthlyReport { month: string; siteId?: string; rows: MonthlyReportRow[] }
+
+export interface MixCounts { online: number; offline: number; never: number; WiFi: number; LTE: number; total: number }
+/** How the visible fleet is connected right now, overall and per site. */
+export interface FleetMix { all: MixCounts; bySite: (MixCounts & { siteId: string; siteName: string })[] }
+
+/** Daily values (IST days), one series per line on a chart. null = no data that day. */
+export interface DailySeries {
+  days: string[];
+  unit: string;
+  series: { key: string; label: string; values: (number | null)[] }[];
+}

@@ -1,0 +1,87 @@
+import { expect, test } from '@playwright/test';
+import { scenario, shot, testUser } from './helpers.ts';
+
+test.describe.configure({ mode: 'serial' });
+
+test.describe('signed out', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+  test('login: wrong password is refused, right password signs in', async ({ page }, info) => {
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/login/);
+  await shot(page, info, 'login');
+  await page.getByLabel('Email').fill(testUser().email);
+  await page.getByLabel('Password', { exact: true }).fill('not-the-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page).toHaveURL(/\/login/);
+  await page.getByLabel('Password', { exact: true }).fill(testUser().password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Fleet overview' })).toBeVisible();
+  // The session cookie is HttpOnly: page script cannot read it.
+  expect(await page.evaluate(() => document.cookie)).not.toContain('kgp_session');
+  await page.getByRole('button', { name: /Sign out/ }).click();
+  await expect(page).toHaveURL(/\/login/);
+  });
+});
+
+test('overview: network diagram from the database, devices problems first', async ({ page }, info) => {
+  await page.goto('/');
+  await expect(page.getByText('SIMULATED DATA')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Network' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Bhimavaram:/ })).toBeVisible();
+  await expect(page.locator('.dtable tr.row').first()).toBeVisible();
+  const firstGroup = await page.locator('.dtable tr.group').first().innerText();
+  expect(firstGroup).toMatch(/attention|Offline/i);
+  // Accessible list equivalent
+  await page.getByRole('button', { name: /Show as list/i }).click();
+  await expect(page.locator('table.site-list')).toBeVisible();
+  await page.getByRole('button', { name: /Show as diagram/i }).click();
+  // Station filters the table
+  await page.getByRole('button', { name: /^Palakollu:/ }).click();
+  await expect(page).toHaveURL(/site=/);
+  await expect(page.locator('.dtable tr.row .col-site').first()).toHaveText(/Palakollu/);
+  await page.getByRole('button', { name: 'Show all sites' }).click();
+  await page.waitForTimeout(1500);
+  await shot(page, info, 'overview');
+});
+
+test('live update: an alert value from the device reaches the screen', async ({ page }, info) => {
+  const slug = 'ohss-overhead-tank';
+  await scenario(slug, 'normal');
+  await page.goto('/');
+  await page.getByRole('link', { name: 'OHSS-OVERHEAD-TANK' }).first().click();
+  await expect(page.getByRole('heading', { name: 'OHSS-OVERHEAD-TANK' })).toBeVisible();
+  await expect(page.locator('.dev-status .state')).toHaveText(/Reporting/, { timeout: 20_000 });
+  await scenario(slug, 'alert');
+  try {
+    await expect(page.locator('.dev-status .state')).toHaveText(/Below normal/, { timeout: 20_000 });
+    await expect(page.locator('.chart-box canvas')).toBeVisible();
+    await page.waitForTimeout(800);
+    await shot(page, info, 'device-alert');
+  } finally {
+    await scenario(slug, 'normal');
+  }
+  await expect(page.locator('.dev-status .state')).toHaveText(/Reporting/, { timeout: 20_000 });
+});
+
+test('device detail: instrument, readings and history', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'BOREWELL-MOTOR-01' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Readings' })).toBeVisible();
+  await expect(page.getByText('Monitoring only')).toHaveCount(0); // motor is controllable
+  await expect(page.getByRole('group', { name: 'Control' })).toBeVisible(); // controls arrived in phase 3
+  await page.getByRole('button', { name: '7 days' }).click();
+  await expect(page.locator('.chart-box')).toBeVisible();
+  await page.getByRole('button', { name: '24 hours' }).click();
+  await page.waitForTimeout(1200);
+  await shot(page, info, 'device-motor');
+});
+
+test('dark theme', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /dark/i }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.waitForTimeout(1200);
+  await shot(page, info, 'overview-dark');
+  await page.getByRole('button', { name: /light/i }).click();
+});

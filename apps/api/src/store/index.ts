@@ -1,0 +1,47 @@
+import type { Config } from '../config.ts';
+import { AlertRepo, SettingsRepo } from './alerts.ts';
+import { AuditRepo, DiscoveredRepo } from './audit.ts';
+import { InvoiceRepo, TariffRepo } from './billing.ts';
+import { CommandRepo } from './commands.ts';
+import { createDb, type Db } from './db.ts';
+import { DeviceRepo, SiteRepo } from './devices.ts';
+import { EphemeralRepo } from './ephemeral.ts';
+import { SummaryRepo, TelemetryRepo } from './telemetry.ts';
+import { UserRepo } from './users.ts';
+
+export interface Stores {
+  db: Db;
+  sites: SiteRepo;
+  devices: DeviceRepo;
+  telemetry: TelemetryRepo;
+  summaries: SummaryRepo;
+  users: UserRepo;
+  ephemeral: EphemeralRepo;
+  audit: AuditRepo;
+  discovered: DiscoveredRepo;
+  commands: CommandRepo;
+  alerts: AlertRepo;
+  settings: SettingsRepo;
+  tariffs: TariffRepo;
+  invoices: InvoiceRepo;
+}
+
+export function createStores(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tablePrefix' | 'rawRetentionDays'>): Stores {
+  const db = createDb(config);
+  return {
+    db,
+    sites: new SiteRepo(db),
+    devices: new DeviceRepo(db),
+    telemetry: new TelemetryRepo(db, config.rawRetentionDays),
+    summaries: new SummaryRepo(db),
+    users: new UserRepo(db),
+    ephemeral: new EphemeralRepo(db),
+    audit: new AuditRepo(db),
+    discovered: new DiscoveredRepo(db),
+    commands: new CommandRepo(db),
+    alerts: new AlertRepo(db),
+    settings: new SettingsRepo(db),
+    tariffs: new TariffRepo(db),
+    invoices: new InvoiceRepo(db),
+  };
+}

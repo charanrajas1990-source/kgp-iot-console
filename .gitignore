@@ -1,0 +1,17 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+.data
+.mail
+.files
+coverage
+test-results
+playwright-report
+apps/web/screenshots/*.png
+cdk.out
+cdk.context.json
+
+# The client's original file names staff and their passwords: kept out of Git.
+reference/

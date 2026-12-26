@@ -1,0 +1,12 @@
+# Optional: use with LOCAL_INFRA=docker once Docker Desktop or OrbStack is installed.
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath /data"
+    ports: ["8000:8000"]
+    volumes: ["./.data/dynamodb:/data"]
+    user: root
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports: ["1883:1883"]
+    volumes: ["./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"]

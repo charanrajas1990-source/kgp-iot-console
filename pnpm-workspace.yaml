@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+  - tools/*
+  - infra
+allowBuilds:
+  esbuild: true
+  classic-level: true

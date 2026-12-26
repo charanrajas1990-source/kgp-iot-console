@@ -1,0 +1,129 @@
+# KGP Inovation — Unified IoT Console
+
+Monitoring console for KGP Inovation's devices. The browser talks only to our API; the API is the
+only thing that talks to AWS. Everything below runs on a laptop with **no AWS account**.
+
+Status: **Phase 7** (launch, ready to deploy; not deployed). OTA (Phase 6) stays hidden until the client
+confirms the firmware supports it. Phase 1 gave Login, Overview, Device detail, live readings and
+history. Phase 2 added, for Admins: Devices (add, edit, archive, JSON import/export), Discovered devices,
+Sites, Users and roles, Audit log with CSV, Live messages, and a printable QR label per device.
+Phase 3 adds ON/OFF/Auto control with password and reason, reboot (one device, or many by typing the
+count), Alerts with acknowledge, Alert limits, offline alerts, alert email, Settings, and forgotten
+password by email. Phase 4 makes it an installable app (Android and iPhone home screen) that shows the
+last readings saved on the phone when offline, with control off. Phase 5 adds Billing (monthly energy
+invoices with review of flagged meters, issue and void, print or save as PDF), Reports (monthly table
+and CSV), Analytics (energy per day, fleet mix, device comparison) and CSV of readings. OTA stays
+hidden until its phase.
+
+> **Fire, smoke and gas alerts in this console are an extra view. They do not replace a certified
+> alarm system.** The app says so on those devices, on the Alerts page and in every such email.
+
+## Run it locally
+
+Needs Node 24 LTS (Node 26 also works) and pnpm 10+.
+
+```bash
+pnpm install
+cp .env.example .env
+pnpm dev
+```
+
+`pnpm dev` starts, in order:
+
+| Piece | Where | Notes |
+|---|---|---|
+| MQTT broker | mqtt://localhost:1883 | embedded (Aedes); development only, no TLS |
+| DynamoDB emulator | http://localhost:8000 | embedded (dynalite); data kept in `.data/` |
+| Seed | — | 5 sites, 34 **simulated** devices (all 29 types) |
+| API | http://localhost:3100 | docs at http://localhost:3100/api/docs |
+| Simulator | control on http://127.0.0.1:3999 | refuses to run when `APP_ENV=production` |
+| Web | http://localhost:5173 | |
+
+With Docker installed you can use the real DynamoDB Local and Mosquitto instead:
+`docker compose up -d`, set `LOCAL_INFRA=docker` in `.env`, then `pnpm dev`.
+
+### First Admin
+
+```bash
+pnpm create-admin --email you@example.com --name "Your Name"
+```
+
+It prints a one-time password once. You must change it at first sign-in.
+
+### Simulator scenarios
+
+```bash
+curl -X POST localhost:3999/scenario -H 'content-type: application/json' -d '{"slug":"ohss-overhead-tank","mode":"alert"}'
+```
+
+Modes: `normal`, `offline` (stops sending), `bad` (malformed messages), `alert` (out-of-range values),
+`ignore-commands` (never answers commands, to see "No reply").
+
+Commands, development data only: the client's real firmware takes plain `ON`/`OFF` and never replies
+("legacy"). So the confirmed path can be tried locally, `pnpm seed` sets the first controllable device
+of each type (for example BOREWELL-MOTOR-01) to the JSON format with replies and remote reboot; the
+simulator answers on `devices/{slug}/status`. The rest stay legacy and show "Sent, not confirmed".
+
+Email, development only: `EMAIL_TRANSPORT=outbox` keeps emails in the local database and shows them to
+Admins at Settings → Open the development outbox. Nothing is delivered. Production refuses this setting. `GET /state` lists devices; `POST /unregistered` publishes from an unknown device.
+
+### The installable app (Phase 4)
+
+The service worker exists only in a production build, so try installing and offline with:
+
+```bash
+pnpm --filter @kgp/web build && pnpm --filter @kgp/web preview   # http://localhost:4173, uses the same local API
+```
+
+In Chrome, DevTools → Application shows the manifest and service worker; Network → Offline shows the
+offline view. Icons are made from the logo mark by `node apps/web/scripts-make-icons.mjs`.
+
+## Tests
+
+```bash
+pnpm test            # unit, integration and permission tests (starts its own embedded broker and database)
+pnpm test:browser    # Playwright in Google Chrome at 375, 768 and 1440 px, plus the installed app on
+                     # iPhone (WebKit) and Android (Chrome) settings; needs `pnpm dev` running
+```
+
+The browser tests create a development-only test Admin (`pnpm --filter @kgp/api e2e-user`, refused in
+production) and write screenshots to `apps/web/screenshots/`.
+
+## Known limits of the local setup
+
+- The embedded DynamoDB emulator has no transactions. The code uses conditional writes instead,
+  including an Admin counter for the last-Admin rule, and lock and number-claim items for invoices.
+  These will be checked again on real DynamoDB in Phase 7.
+- History only covers the time the simulator has been running, unless you back-fill development
+  history: `pnpm --filter @kgp/api seed-history` (simulated devices only, refused in production).
+  It adds daily data from 1 Sep 2026 with a planted meter reset and gap in November 2026, which the
+  Phase 5 browser tests use.
+- Real email needs Amazon SES with a verified domain and the client's sender address (open question 28).
+  Until then the sender is a placeholder and production email is off.
+- Phones were tested with Playwright's WebKit (Safari's engine) using iPhone settings, and Chrome using
+  Android settings, on a Mac. Not yet on a real iPhone or Android phone: see `OPEN_QUESTIONS.md` 37.
+- Command timeouts are checked once a second and offline alerts every 30 seconds, in the API process.
+  In AWS a Lambda does the same, started every minute by EventBridge.
+
+## AWS (Phase 7)
+
+`infra/` is the AWS CDK app. Nothing is deployed without approval: see `docs/DEPLOY.md`.
+
+```bash
+cd infra && node build.mjs     # bundle the four Lambdas (fails if development code gets in)
+npx cdk synth --quiet -c iotDataEndpoint=xxxx-ats.iot.ap-south-1.amazonaws.com   # local only
+```
+
+`pnpm test` includes the stack tests (names, no IoT things/certificates/policies, least privilege,
+append-only audit log, headers, alarms, budget) and the AWS handler tests against the local database.
+
+## Documents
+
+- `docs/ARCHITECTURE.md`, `docs/DATA_MODEL.md`, `docs/API.md`
+- `docs/REFERENCE_NOTES.md`: what was taken from the client's HTML file, and its problems
+- `docs/PROMPT_CHANGES.md`: where this build departs from the brief, and why
+- `OPEN_QUESTIONS.md`: facts only the client can give; defaults used until then
+- `docs/HANDOVER.md`: notes for the client, including the fire, smoke and gas statement
+- `docs/DEPLOY.md`: deploying to AWS, rollback, backup restore test, Lambda permissions
+- `docs/ADMIN_GUIDE.md`: day-to-day guide for KGP's Admins
+- `docs/COSTS.md`: monthly AWS cost estimate and what changes it

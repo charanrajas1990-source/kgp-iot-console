@@ -1,0 +1,25 @@
+/**
+ * The page's Content-Security-Policy, in one place: CloudFront sends it in AWS (infra) and the local
+ * production preview sends the same one, so the browser tests prove the app works under it.
+ * `liveOrigin` is where the browser opens the live-update WebSocket.
+ */
+export function contentSecurityPolicy(liveOrigin: string): string {
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    // React and Chart.js set element styles from script (allowed); no inline <style> or style="" in HTML.
+    "style-src 'self'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    `connect-src 'self' ${liveOrigin}`,
+    "manifest-src 'self'",
+    "worker-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join('; ');
+}
+
+/** Turned off features the console never uses. */
+export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
