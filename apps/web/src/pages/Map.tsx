@@ -154,7 +154,7 @@ export function MapPage() {
               {matching.length > placed.length && <p className="empty-line">{t('mapNoPosition', { n: matching.length - placed.length })}</p>}
             </div>
             <div className="map-side" aria-live="polite">
-              {matching.length === 0 ? <p className="muted">{t('mapNone')}</p> : cards.length === 0 ? <p className="muted">{t('mapPick')}</p> : (
+              {matching.length === 0 ? <p className="muted">{t(all.length ? 'mapNone' : 'mapEmpty')}</p> : cards.length === 0 ? <p className="muted">{t('mapPick')}</p> : (
                 <>
                   {cards.length > 1 && <p><b>{t('mapHere', { n: cards.length })}</b></p>}
                   <ul className="dcards">{cards.map((s) => <DeviceCard key={s.device.id} s={s} now={now} />)}</ul>

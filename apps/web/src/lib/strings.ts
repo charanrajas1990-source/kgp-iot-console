@@ -66,6 +66,13 @@ const en = {
 
   // overview
   overviewTitle: 'Fleet overview',
+  buildTitle: 'Getting started', buildDone: 'done',
+  buildLede: 'The console is ready. Add your first site and device to bring the town to life.', buildLedeViewer: 'The console is ready. No device has been added yet.',
+  buildSite: 'Add a site', buildSiteText: 'A place where devices stand, for example Bhimavaram.', buildSiteDone: 'Sites added: {n}.',
+  buildDevice: 'Add a device', buildDeviceText: 'Give it a name, a type and its site. It takes its place in the town above.',
+  buildCode: 'Connect the device', buildCodeText: 'Download its starter code from the device page and put it on the board. Once the console is connected to your message broker, its first reading appears here.',
+  buildKinds: 'What stands in your town?', buildKindsText: 'Choose a kind of device to add the first one.', buildKindsWait: 'These are the kinds of device the console knows. Add a site first, then choose one.',
+  mapEmpty: 'No devices yet. Each device appears on the map once it has a position.',
   skyHint: 'One landmark for each kind of device. The mark above it is its worst state right now. Choose one to see those devices.',
   skyKind: '{online} of {n} reporting.', skyNeeds: '{n} need attention.',
   skyEmpty: 'This is the town, waiting for its devices. Each kind of device you add takes its place here and shows its live state.',

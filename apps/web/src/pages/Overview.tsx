@@ -6,6 +6,7 @@ import { useMe } from '../lib/auth.tsx';
 import { NetworkDiagram, type NetworkSite } from '../components/NetworkDiagram.tsx';
 import { Icon, StateSymbol } from '../components/Icon.tsx';
 import { Skyline } from '../components/Skyline.tsx';
+import { BuildTown } from '../components/BuildTown.tsx';
 import { DeviceCard } from '../components/DeviceCard.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { rank, shown, type Shown } from '../lib/device.ts';
@@ -89,39 +90,42 @@ export function Overview() {
 
   const presentTypes = useMemo(() => [...new Set(all.map((s) => s.device.typeKey))].sort((a, b) => (DEVICE_TYPES[a]?.label ?? a).localeCompare(DEVICE_TYPES[b]?.label ?? b)), [all]);
 
+  // Before the first device there is nothing to count, filter or draw: the page helps to begin instead.
+  const isNew = Boolean(network_) && all.length === 0;
+
   return (
     <>
       <div className="page-head overview-head">
         <div>
           <h1>{t('overviewTitle')}</h1>
-          {network_ ? (
+          {isNew ? <p className="lede">{t(me.features.deviceManagement && can(me, 'manageDevices') ? 'buildLede' : 'buildLedeViewer')}</p> : network_ ? (
             <p className="lede">
               {t('overviewLede', { online: counts.online, total: counts.total, sites: network_.length })}{' '}
               {needs ? <b className="state-attention">{t('overviewAttention', { n: needs })}</b> : t('overviewAllGood')}
             </p>
           ) : <div className="skeleton" style={{ width: 320, marginTop: 10 }} />}
           {/* Admins add devices from here too; the server checks the role again on save. */}
-          {((me.features.deviceManagement && can(me, 'manageDevices')) || (me.features.reboot && can(me, 'bulkCommands') && network_)) && (
+          {!isNew && ((me.features.deviceManagement && can(me, 'manageDevices')) || (me.features.reboot && can(me, 'bulkCommands') && network_)) && (
             <div className="head-actions">
               {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-primary" to="/manage/devices/new"><Icon name="plus" /> {t('addDevice')}</Link>}
               {me.features.reboot && can(me, 'bulkCommands') && network_ && <RebootMany sites={network_.map((x) => ({ id: x.id, name: x.name }))} />}
             </div>
           )}
         </div>
-        <div className="annunciator" role="group" aria-label="Fleet status">
+        {!isNew && <div className="annunciator" role="group" aria-label="Fleet status">
           <div className="ann"><b className="num">{counts.total}</b><span>{t('annTotal')}</span></div>
           <div className="ann"><b className="num">{counts.online} / {counts.total}</b><span><StateSymbol tone="online" size={10} />{t('annOnlineOf')}</span></div>
           <div className="ann"><b className="num">{presentTypes.length}</b><span>{t('annTypes')}</span></div>
           <div className="ann"><b className="num">{counts.wifi}</b><span>{t('annWifi')}</span></div>
           <div className="ann"><b className="num">{counts.lte}</b><span>{t('annLte')}</span></div>
           <div className={`ann${needs ? ' is-attention' : ''}`}><b className="num">{needs}</b><span><StateSymbol tone="attention" size={10} />{t('annNeeds')}</span></div>
-        </div>
+        </div>}
         <Skyline all={network_ ? all : null} type={type} onType={(k) => setParam('type', k)} />
       </div>
 
       {error && !network_ ? (
         <div className="panel empty" role="alert"><h3>{t('loadFailed')}</h3><p>{error}</p><p style={{ marginTop: 12 }}><button className="btn" onClick={() => setTick((x) => x + 1)}>{t('retry')}</button></p></div>
-      ) : (
+      ) : isNew ? <BuildTown sites={fleet?.sites.length ?? network_?.length ?? 0} /> : (
         <>
           {network_ ? (
             <NetworkDiagram sites={network_} entries={live.entries} now={now} selectedSite={site} onSelectSite={(id) => setParam('site', id)} />

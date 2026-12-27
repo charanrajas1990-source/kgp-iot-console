@@ -48,7 +48,7 @@ test('overview: network diagram from the database, devices problems first', asyn
 test('live update: an alert value from the device reaches the screen', async ({ page }, info) => {
   const slug = 'ohss-overhead-tank';
   await scenario(slug, 'normal');
-  await page.goto('/');
+  await page.goto('/?q=OHSS');
   await page.getByRole('link', { name: 'OHSS-OVERHEAD-TANK' }).first().click();
   await expect(page.getByRole('heading', { name: 'OHSS-OVERHEAD-TANK' })).toBeVisible();
   await expect(page.locator('.dev-status .state')).toHaveText(/Reporting/, { timeout: 20_000 });
@@ -125,4 +125,16 @@ test('signing in waits for a server that is starting, and says "offline" only wh
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('alert')).toContainText('You are offline');
   await ctx.close();
+});
+
+test('before the first device the overview helps to begin', async ({ page }) => {
+  const site = { id: 'site_x', name: 'Bhimavaram', order: 1 };
+  await page.route('**/api/network', (r) => r.fulfill({ json: { sites: [] } }));
+  await page.route('**/api/fleet?*', (r) => r.fulfill({ json: { devices: [], total: 0, page: 1, pageSize: 50, sites: [site] } }));
+  await page.goto('/');
+  await expect(page.getByRole('list', { name: 'Getting started' })).toContainText('Sites added: 1.');
+  await expect(page.locator('.ann')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Tank Level Indicator' }).click();
+  await expect(page).toHaveURL(/\/manage\/devices\/new\?type=tank$/);
+  await expect(page.getByLabel('Device type')).toHaveValue('tank');
 });
