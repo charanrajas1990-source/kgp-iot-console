@@ -14,6 +14,7 @@ import { startLocalBridge } from './mqtt/bridge.ts';
 import { MqttCommandPublisher } from './mqtt/publisher.ts';
 import { createNotifier } from './notify/notifier.ts';
 import { createStores } from './store/index.ts';
+import { removeExpired } from './store/postgres.ts';
 import { ensureTables } from './store/tables.ts';
 
 const config = loadConfig();
@@ -65,6 +66,8 @@ every(2_000, 'firmware updates', () => runUpdates(updateDeps));
 every(60_000, 'approvals', () => expireApprovals(alertDeps));
 every(30_000, 'offline alerts', () => sweepOffline(alertDeps));
 every(3600_000, 'data keeping', () => runRetention({ stores, clock, config }));
+const { sql, t: tables } = stores.db;
+if (sql) every(600_000, 'expired records', () => removeExpired(sql, tables, clock()));
 every(15_000, 'schedules', () => runAutomationTick(automationDeps));
 
 await app.listen({ port: config.port, host: '127.0.0.1' });

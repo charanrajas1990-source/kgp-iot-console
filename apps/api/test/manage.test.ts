@@ -227,6 +227,7 @@ describe('live messages', () => {
     await h.publisher.publishAsync('devices/ohss-overhead-tank/telemetry', JSON.stringify({ values: { level: 51 } }));
     await h.publisher.publishAsync('devices/ohss-overhead-tank/telemetry', 'not json at all');
     const r = await waitFor(async () => {
+      h.clock.now = new Date(); // messages are stamped with the real time, which may be in a newer minute
       const x = await admin.req('GET', '/api/manage/messages?minutes=5');
       return x.json.messages.some((m: any) => m.result === 'rejected') && x.json.messages.some((m: any) => m.result === 'accepted') ? x : undefined;
     });

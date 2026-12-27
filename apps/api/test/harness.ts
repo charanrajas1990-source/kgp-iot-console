@@ -42,7 +42,7 @@ export async function startHarness(opts: { bridge?: boolean; env?: Record<string
   const [mqttPort, ddbPort, apiPort] = [await freePort(), await freePort(), await freePort()];
   const infra = await startLocalInfra({ mqttPort, ddbPort, memory: true });
   const config = loadConfig({
-    APP_ENV: 'test', DDB_ENDPOINT: `http://127.0.0.1:${ddbPort}`, DDB_TABLE_PREFIX: `t${randomBytes(3).toString('hex')}-`,
+    APP_ENV: 'test', ...(process.env.TEST_DATABASE_URL ? { DATABASE_URL: process.env.TEST_DATABASE_URL, DATABASE_POOL: '5' } : { DDB_ENDPOINT: `http://127.0.0.1:${ddbPort}` }), DDB_TABLE_PREFIX: `t${randomBytes(3).toString('hex')}-`,
     MQTT_URL: `mqtt://127.0.0.1:${mqttPort}`, WEB_ORIGIN: 'http://localhost:5173', SIMULATOR_ENABLED: 'true',
     // Approvals have their own tests; here an Admin's action happens at once unless a test turns them on.
     APPROVALS: 'off',
@@ -76,6 +76,7 @@ export async function startHarness(opts: { bridge?: boolean; env?: Record<string
       await bridge?.endAsync();
       hub.stop();
       await app.close();
+      await stores.db.sql?.end();
       await infra.stop();
     },
   };

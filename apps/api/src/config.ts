@@ -16,6 +16,14 @@ const EnvSchema = z.object({
   /** More addresses the console may be opened from, comma-separated. Local default: the production preview on 4173. */
   EXTRA_WEB_ORIGINS: z.string().optional(),
   DDB_ENDPOINT: z.string().url().optional(),
+  /**
+   * PostgreSQL (client scope 11 and 13: Supabase, Mumbai) instead of DynamoDB. Holds a password: only in the
+   * environment or a secret store, never in a file under Git.
+   */
+  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must start with postgresql://').optional(),
+  /** The database provider's certificate file, when it is not signed by a public authority (Supabase gives one). */
+  DATABASE_CA_FILE: z.string().optional(),
+  DATABASE_POOL: z.coerce.number().int().min(1).max(200).default(20),
   DDB_TABLE_PREFIX: z.string().min(1).default('kgp-console-local-'),
   MQTT_URL: z.string().default('mqtt://localhost:1883'),
   AWS_REGION: z.string().default('ap-south-1'),
@@ -63,6 +71,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     // Its database is either the in-process emulator or the demo's own AWS tables, never production's.
     if (e.DDB_ENDPOINT && !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.DDB_ENDPOINT)) throw new Error('APP_ENV=demo uses the in-process database (http://127.0.0.1:<port>) or AWS, nothing else.');
     if (!e.DDB_TABLE_PREFIX.startsWith('kgp-console-demo-')) throw new Error('APP_ENV=demo may only use tables named kgp-console-demo-*.');
+    if (e.DATABASE_URL) throw new Error('APP_ENV=demo does not use DATABASE_URL.');
     if (e.EMAIL_TRANSPORT && e.EMAIL_TRANSPORT !== 'off') throw new Error('APP_ENV=demo sends no email.');
     if (e.PUBLIC_WS_URL || e.ORIGIN_VERIFY) throw new Error('APP_ENV=demo does not use the AWS settings.');
   }
@@ -80,6 +89,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   if (production && e.DDB_ENDPOINT) {
     throw new Error('DDB_ENDPOINT must not be set in production.');
   }
+  if (e.DATABASE_URL && e.DDB_ENDPOINT) throw new Error('Set DATABASE_URL or DDB_ENDPOINT, not both.');
   return {
     env: e.APP_ENV,
     production,
@@ -94,6 +104,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     allowedOrigins: [e.WEB_ORIGIN, ...(e.EXTRA_WEB_ORIGINS ?? (production || demo ? '' : 'http://localhost:4173')).split(',').map((x) => x.trim()).filter(Boolean)],
     ddbEndpoint: e.DDB_ENDPOINT ?? (production || demo ? undefined : 'http://localhost:8000'),
     tablePrefix: e.DDB_TABLE_PREFIX,
+    postgres: e.DATABASE_URL ? { url: e.DATABASE_URL, caFile: e.DATABASE_CA_FILE, max: e.DATABASE_POOL } : undefined,
     mqttUrl: e.MQTT_URL,
     region: e.AWS_REGION,
     telemetryTopicFilter: e.TELEMETRY_TOPIC_FILTER,

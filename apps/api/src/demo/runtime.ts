@@ -169,7 +169,7 @@ export class DemoSimulation {
   private async run(): Promise<void> {
     const { stores, clock, health, alertDeps, commandDeps } = this.deps;
     const automationDeps: AutomationDeps = { ...commandDeps, ...alertDeps, config: { ...commandDeps.config, ...alertDeps.config } };
-    const updateDeps: UpdateDeps = { ...commandDeps, config: automationDeps.config, onUpdateOutcome: (d, version, ok) => updateOutcome(alertDeps, d, version, ok) };
+    const updateDeps: UpdateDeps = { ...commandDeps, config: alertDeps.config as Config, onUpdateOutcome: (d, version, ok) => updateOutcome(alertDeps, d, version, ok) };
     const now = clock().getTime();
     this.lastRun = now;
     for (const r of await this.state.takeDueReplies()) await deviceStatus(updateDeps, r.topic, r.payload);

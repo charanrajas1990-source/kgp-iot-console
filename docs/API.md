@@ -148,15 +148,25 @@ Sites: `PUT /manage/sites/:id` also takes `billingName` and `billingAddress` (th
 All CSV files start with a byte-order mark (Excel shows ₹ correctly) and cells that start with
 `= + - @` are prefixed with `'` so a spreadsheet does not run them as formulas.
 
-## OTA and firmware code (Phase 6, behind a flag)
+## Firmware updates
 
 | Method | Path | Who |
 |---|---|---|
-| GET / POST | `/firmware` (upload `.bin`, size limit, SHA-256 computed server-side) | A |
-| POST | `/rollouts` {fwId, firstDeviceId, stages, stopAfterFailures} | A |
-| POST | `/rollouts/:id/advance`, `/rollouts/:id/stop` | A |
-| GET | `/rollouts`, `/rollouts/:id` | A |
-| GET | `/devices/:id/firmware-sketch.ino` (certificate placeholders only) | A |
+| GET / POST | `/firmware` (upload `.bin`; size, type and version checked, SHA-256 computed on the server) | Admin |
+| DELETE | `/firmware/:id` (only if it was never sent) | Admin |
+| GET | `/firmware/:id/devices` (who can take it, and why not) | Admin |
+| GET / POST | `/updates` (POST needs password and reason; answers 202 `{approval}`) | Admin |
+| GET | `/updates/:id` | Admin |
+| GET | `/fw/:job/:device/:secret` (the download; made for one device and one try, ends with it) | the device |
+| GET | `/devices/:id/starter-code`, `/devices/:id/messages` | who may see the device; starter code: Admin, its Vendor |
+
+## Approvals and notices
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/notices` (what the bell shows) | everyone, own view |
+| GET | `/approvals?status=`, `/approvals/:id` | Admin; others only their own requests |
+| POST | `/approvals/:id/approve` {password}, `/approvals/:id/reject` {reason} | another Admin |
 
 ## WebSocket `/ws?ticket=…`
 

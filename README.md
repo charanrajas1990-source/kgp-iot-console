@@ -3,8 +3,8 @@
 Monitoring console for KGP Inovation's devices. The browser talks only to our API; the API is the
 only thing that talks to AWS. Everything below runs on a laptop with **no AWS account**.
 
-Status: **Phase 7** (launch, ready to deploy; not deployed). OTA (Phase 6) stays hidden until the client
-confirms the firmware supports it. Phase 1 gave Login, Overview, Device detail, live readings and
+Status: built and running as a demo with simulated devices; **not deployed for real use**. It runs on
+DynamoDB or PostgreSQL (`docs/POSTGRES.md`). Phase 1 gave Login, Overview, Device detail, live readings and
 history. Phase 2 added, for Admins: Devices (add, edit, archive, JSON import/export), Discovered devices,
 Sites, Users and roles, Audit log with CSV, Live messages, and a printable QR label per device.
 Phase 3 adds ON/OFF/Auto control with password and reason, reboot (one device, or many by typing the
@@ -12,8 +12,9 @@ count), Alerts with acknowledge, Alert limits, offline alerts, alert email, Sett
 password by email. Phase 4 makes it an installable app (Android and iPhone home screen) that shows the
 last readings saved on the phone when offline, with control off. Phase 5 adds Billing (monthly energy
 invoices with review of flagged meters, issue and void, print or save as PDF), Reports (monthly table
-and CSV), Analytics (energy per day, fleet mix, device comparison) and CSV of readings. OTA stays
-hidden until its phase.
+and CSV), Analytics (energy per day, fleet mix, device comparison) and CSV of readings. Since then:
+weekly schedules and automation rules, a map, seven reports in Excel and PDF, a Vendor role, a second
+sign-in step, firmware updates over the air, and approvals by a second Admin.
 
 > **Fire, smoke and gas alerts in this console are an extra view. They do not replace a certified
 > alarm system.** The app says so on those devices, on the Alerts page and in every such email.
@@ -82,12 +83,19 @@ offline view. Icons are made from the logo mark by `node apps/web/scripts-make-i
 
 ```bash
 pnpm test            # unit, integration and permission tests (starts its own embedded broker and database)
+pnpm test:postgres   # the server tests again, on a real PostgreSQL started for the run
+pnpm --filter @kgp/api load-test     # 1,000 simulated devices, 20 people and commands together, 3 minutes
 pnpm test:browser    # Playwright in Google Chrome at 375, 768 and 1440 px, plus the installed app on
                      # iPhone (WebKit) and Android (Chrome) settings; needs `pnpm dev` running
 ```
 
 The browser tests create a development-only test Admin (`pnpm --filter @kgp/api e2e-user`, refused in
 production) and write screenshots to `apps/web/screenshots/`.
+
+## PostgreSQL (Supabase)
+
+The console runs on DynamoDB or on PostgreSQL with the same code: set `DATABASE_URL` for PostgreSQL. See
+`docs/POSTGRES.md` for setup, protections and the load test result.
 
 ## Known limits of the local setup
 

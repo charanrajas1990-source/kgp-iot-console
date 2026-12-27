@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/index.ts",
+    "postgres": "tsx src/postgres.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
@@ -12,6 +13,10 @@
     "dynalite": "^4.0.0"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./postgres": "./src/postgres.ts"
+  },
+  "devDependencies": {
+    "embedded-postgres": "17.12.0-beta.19"
   }
 }

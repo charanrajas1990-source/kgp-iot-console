@@ -1,6 +1,7 @@
 import { DynamoDBClient, type DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import { BatchWriteCommand, DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { Config } from '../config.ts';
+import { connectPostgres, PostgresDoc, type Sql } from './postgres.ts';
 
 export interface TableNames {
   main: string;
@@ -14,6 +15,8 @@ export interface Db {
   doc: DynamoDBDocumentClient;
   raw: DynamoDBClient;
   t: TableNames;
+  /** Set when the console runs on PostgreSQL. */
+  sql?: Sql;
 }
 
 export function tableNames(prefix: string): TableNames {
@@ -26,7 +29,13 @@ export function tableNames(prefix: string): TableNames {
   };
 }
 
-export function createDb(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tablePrefix'>, credentials?: DynamoDBClientConfig['credentials']): Db {
+export function createDb(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tablePrefix'> & Partial<Pick<Config, 'postgres'>>, credentials?: DynamoDBClientConfig['credentials']): Db {
+  if (config.postgres) {
+    const sql = connectPostgres(config.postgres.url, { max: config.postgres.max, ...(config.postgres.caFile ? { caFile: config.postgres.caFile } : {}) });
+    // The repositories only call doc.send(); PostgresDoc answers the same commands. Table upkeep has its own path.
+    const raw = { send: () => Promise.reject(new Error('This job is for DynamoDB only')) } as unknown as DynamoDBClient;
+    return { doc: new PostgresDoc(sql) as unknown as DynamoDBDocumentClient, raw, t: tableNames(config.tablePrefix), sql };
+  }
   const raw = new DynamoDBClient({
     region: config.region,
     ...(credentials && !config.ddbEndpoint ? { credentials } : {}),

@@ -20,10 +20,11 @@ import { confirmed } from './confirm.ts';
 import { ConflictError, ForbiddenError, InputError, NotFoundError } from './errors.ts';
 import { visibleDevicesWithSites } from './fleet.ts';
 import { forgetNewest, latestVersions } from './newest-firmware.ts';
+import { retentionOf } from './settings.ts';
 import { inspectImage } from './firmware-image.ts';
 
 export interface UpdateDeps extends Omit<CommandDeps, 'config'> {
-  config: Pick<Config, 'commands' | 'webOrigin'>;
+  config: Pick<Config, 'commands' | 'webOrigin' | 'rawRetentionDays'>;
   /** Raises or ends the "update failed" alert. */
   onUpdateOutcome?: (d: UpdateDevice, version: string, ok: boolean) => Promise<void>;
 }
@@ -340,5 +341,11 @@ export async function downloadFirmware(deps: Pick<UpdateDeps, 'stores' | 'clock'
 
 /** Every message on a status topic: about an update, or the answer to a command. */
 export async function deviceStatus(deps: UpdateDeps, topic: string, payload: Uint8Array | string): Promise<string> {
+  const slug = slugFromStatusTopic(deps.config.commands.statusFilter, topic);
+  const deviceId = slug ? await deps.stores.devices.idForSlug(slug) : null;
+  if (deviceId) {
+    const { messagesMonths } = retentionOf(await deps.stores.settings.get(), deps.config);
+    await deps.stores.ephemeral.keepDeviceMessage(deviceId, deps.clock().toISOString(), typeof payload === 'string' ? payload : Buffer.from(payload).toString('utf8'), randomBytes(6).toString('base64url'), messagesMonths);
+  }
   return (await handleUpdateStatus(deps, topic, payload)) ? 'update' : handleStatusMessage(deps, topic, payload);
 }

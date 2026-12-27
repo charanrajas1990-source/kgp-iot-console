@@ -8,3 +8,9 @@ allowBuilds:
   classic-level: true
   # Its install script only prints a message.
   core-js: false
+  # A real PostgreSQL for tests on this computer; its script only restores file links inside its own folder.
+  '@embedded-postgres/darwin-arm64': true
+  '@embedded-postgres/darwin-x64': true
+  '@embedded-postgres/linux-x64': true
+  '@embedded-postgres/linux-arm64': true
+  '@embedded-postgres/windows-x64': true

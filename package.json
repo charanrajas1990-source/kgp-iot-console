@@ -13,6 +13,7 @@
     "create-admin": "pnpm --filter @kgp/api create-admin",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
+    "test:postgres": "TEST_DB=postgres vitest run apps/api",
     "test:browser": "pnpm --filter @kgp/web test:browser"
   },
   "devDependencies": {

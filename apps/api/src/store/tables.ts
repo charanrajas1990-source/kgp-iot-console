@@ -7,6 +7,7 @@ import {
   waitUntilTableExists,
 } from '@aws-sdk/client-dynamodb';
 import type { Db } from './db.ts';
+import { ensurePostgres } from './postgres.ts';
 
 type Def = { name: string; gsis: string[]; ttl?: string; pitr: boolean };
 
@@ -50,6 +51,7 @@ function input(def: Def): CreateTableCommandInput {
  * owns the tables (same names, keys, TTL and point-in-time recovery settings).
  */
 export async function ensureTables(db: Db, opts: { pitr?: boolean; waitForActive?: boolean } = {}): Promise<void> {
+  if (db.sql) return ensurePostgres(db.sql, db.t);
   const defs: Def[] = (Object.keys(TABLE_DEFS) as (keyof typeof TABLE_DEFS)[]).map((k) => ({ name: db.t[k], ...TABLE_DEFS[k], gsis: [...TABLE_DEFS[k].gsis], pitr: TABLE_DEFS[k].pitr && opts.pitr !== false }));
   for (const def of defs) {
     try {

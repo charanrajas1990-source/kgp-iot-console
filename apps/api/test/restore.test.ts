@@ -33,7 +33,7 @@ async function copy(source: string, target: string) {
   return r.Items ?? [];
 }
 
-describe('backup restore test', () => {
+describe.skipIf(process.env.TEST_DATABASE_URL)('backup restore test', () => {
   it('passes for a faithful copy of the audit log and the main table', async () => {
     for (const key of ['audit', 'main']) {
       const source = `${prefix}${key}`;

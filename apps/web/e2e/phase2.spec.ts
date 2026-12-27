@@ -20,8 +20,9 @@ test('devices: add a device, see it listed, then archive it', async ({ page }, i
   await page.goto('/');
   await nav(page, 'Devices');
   await expect(page.getByRole('heading', { name: 'Devices', level: 1 })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'OHSS-OVERHEAD-TANK', exact: true })).toBeVisible();
   await shot(page, info, 'p2-devices');
+  await page.getByLabel('Search').fill('OHSS'); // the list shows 50 at a time
+  await expect(page.getByRole('link', { name: 'OHSS-OVERHEAD-TANK', exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Add device' }).click();
   await page.getByRole('button', { name: 'Add device' }).click();

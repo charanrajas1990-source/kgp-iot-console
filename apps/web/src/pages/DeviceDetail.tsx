@@ -127,7 +127,28 @@ export function DeviceDetail() {
       {me.features.alerts && <DeviceAlerts deviceId={device.id} siteId={device.siteId} />}
       <History deviceId={device.id} typeKey={device.typeKey} limit={device.limit} now={now} />
       <DeviceInfo device={device} typeLabel={type.label} />
+      <DeviceMessages deviceId={device.id} />
     </>
+  );
+}
+
+/** What the device said about itself, exactly as it arrived. Not shown until there is something. */
+function DeviceMessages({ deviceId }: { deviceId: string }) {
+  const [list, setList] = useState<{ at: string; body: string }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    setList([]);
+    api<{ messages: { at: string; body: string }[] }>('GET', `/devices/${deviceId}/messages`).then((r) => { if (alive) setList(r.messages); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [deviceId]);
+  if (!list.length) return null;
+  return (
+    <section className="panel" style={{ marginTop: 16 }} aria-labelledby="devmsg-title">
+      <div className="panel-head"><h2 id="devmsg-title">{t('devMsgTitle')}</h2><p>{t('devMsgSub')}</p></div>
+      <ul className="devmsg" tabIndex={0} aria-labelledby="devmsg-title">
+        {list.map((m, i) => <li key={`${m.at}${i}`}><time dateTime={m.at}>{formatDateTime(m.at)}</time><code>{m.body}</code></li>)}
+      </ul>
+    </section>
   );
 }
 

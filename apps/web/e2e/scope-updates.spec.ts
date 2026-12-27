@@ -62,6 +62,11 @@ test('firmware: upload, ask to send, approve from the bell, follow it to "Update
   await page.goto('/');
   await page.getByRole('link', { name: 'BOREWELL-MOTOR-01' }).first().click();
   await expect(page.getByRole('region', { name: 'Device information' })).toContainText(version);
+  const said = page.getByRole('region', { name: 'Messages from the device' });
+  await expect(said).toContainText('"stage"');
+  await said.scrollIntoViewIfNeeded();
+  await noSideScroll(page);
+  await shot(page, info, 'scope-device-messages');
 });
 
 test('a rejected request says why and nothing happens', async ({ page, browser }, info) => {

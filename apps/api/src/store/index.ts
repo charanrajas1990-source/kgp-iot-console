@@ -37,7 +37,7 @@ export interface Stores {
 }
 
 /** `credentials`: only for the hosted demo, which signs in to AWS through Vercel (see src/demo). */
-export function createStores(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tablePrefix' | 'rawRetentionDays'>, credentials?: Parameters<typeof createDb>[1]): Stores {
+export function createStores(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tablePrefix' | 'rawRetentionDays'> & Partial<Pick<Config, 'postgres'>>, credentials?: Parameters<typeof createDb>[1]): Stores {
   const db = createDb(config, credentials);
   return {
     db,

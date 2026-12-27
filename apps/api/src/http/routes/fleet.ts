@@ -67,6 +67,14 @@ export const fleetRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app)
     return { device: toFleetDevice(found, site?.name ?? '', deps.clock(), effectiveRule(await rulesNow(deps), found.device), site ?? undefined, await deps.stores.schedules.list(), await newestFirmware(deps.stores)), commandMode: found.device.commandMode, lastAt: found.state.lastAt ?? null };
   });
 
+  /** The newest messages the device sent about itself: command replies, reboots, update progress. */
+  app.get('/devices/:id/messages', { schema: { params: z.object({ id: z.string().max(64) }) } }, async (req) => {
+    const { principal } = requireAuth(req);
+    const device = await deps.stores.devices.getMeta(req.params.id);
+    if (!device || !can(principal, 'view', device)) throw NOT_FOUND();
+    return { messages: await deps.stores.ephemeral.deviceMessages(device.id, deps.clock()) };
+  });
+
   /** Starter code (.ino) for this device: Admin, or the Vendor of the device (DEV-05). */
   const broker = async () => { const b = brokerOf(await deps.stores.settings.get(), deps.config); return { mqttHost: b.host, mqttPort: b.port }; };
   app.get('/devices/:id/starter-code', { schema: { params: z.object({ id: z.string().max(64) }) } }, async (req, reply) => {

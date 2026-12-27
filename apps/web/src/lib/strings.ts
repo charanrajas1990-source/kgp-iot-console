@@ -291,6 +291,7 @@ const en = {
   range1h: 'Hour',
   infoTitle: 'Device information',
   infoSub: 'As the device last reported it.',
+  devMsgTitle: 'Messages from the device', devMsgSub: 'What it sent about itself: answers to commands and update progress. The newest 50.',
   infoSim: 'SIM operator',
   infoSignal: 'Signal strength',
   infoAdded: 'Date added',

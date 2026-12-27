@@ -264,6 +264,20 @@ export class EphemeralRepo {
     }
   }
 
+  /** What a device sent about itself (replies, update progress), kept as long as Settings says (scope 11.4). */
+  async keepDeviceMessage(deviceId: string, at: string, body: string, rid: string, keepMonths: number): Promise<void> {
+    await this.db.doc.send(new PutCommand({
+      TableName: this.db.t.ephemeral,
+      Item: { PK: `DEVMSG#${deviceId}`, SK: `${at}#${rid}`, at, body: body.slice(0, 1000), ttl: epoch(at) + Math.round(keepMonths * 30.44 * 86400) },
+    }));
+  }
+  async deviceMessages(deviceId: string, now: Date, limit = 50): Promise<{ at: string; body: string }[]> {
+    const r = await this.db.doc.send(new QueryCommand({
+      TableName: this.db.t.ephemeral, KeyConditionExpression: 'PK = :p', ExpressionAttributeValues: { ':p': `DEVMSG#${deviceId}` }, ScanIndexForward: false, Limit: limit,
+    }));
+    return (r.Items ?? []).filter((i) => (i.ttl as number) > now.getTime() / 1000).map((i) => ({ at: i.at as string, body: i.body as string }));
+  }
+
   /** Recent log entries, newest first, reading minute buckets backwards. */
   async recentMessages(now: Date, minutes: number, limit: number): Promise<MessageLogEntry[]> {
     const out: MessageLogEntry[] = [];

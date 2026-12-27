@@ -27,6 +27,34 @@ For the people at KGP Inovation who run the console day to day. The technical se
 - **Labels:** each device page has a printable QR label that opens that device in the console.
 - Archived devices stop counting and showing, but their history is kept.
 
+## Approvals
+
+These wait for a second Admin: adding, importing or deleting a device, a firmware update, rebooting many
+devices at once or at a chosen time, a new user, and a change of role.
+
+1. The person does the action as usual, with password and reason. The console checks it and says "Sent for
+   approval". Nothing has happened yet.
+2. Other Admins see it at the bell, by email if email is set up, and under **Menu, Approvals**.
+3. The Admin reads "What will happen" and approves with their password, or rejects with a reason. Everything is
+   checked again at that moment, then done.
+4. The person who asked is told by the bell.
+
+A request ends after 48 hours if nobody decides. Nobody can approve their own request, except when there is only
+one Admin. **Have at least two Admins**, so that there is always a second person. After a new user is approved, use
+"Reset password" on the Users page to get their one-time password.
+
+## Firmware updates
+
+1. In Arduino IDE raise `FW_VERSION` in the device's starter code, then Sketch, Export Compiled Binary.
+2. **Menu, Updates**: choose the type, write the same version, what changed, and upload the `.ino.bin` file
+   (up to 3 MB, for plain ESP32 boards). The console checks it before it is saved.
+3. "Send to devices": choose the devices. For many, use "Try it on some of them first".
+4. After approval each device shows Starting, Downloading, Installing, then Updated, or Failed with the reason.
+
+Only devices that reply to commands and are marked for updates can be chosen. Nothing is sent to a device that is
+offline; it is marked as failed and can be tried again. Test every new version
+on one device on a table first: the starter code has not yet been tried on a real board.
+
 ## Daily checks
 
 - **Overview:** red and amber stops on the line diagram, and the Alerts count.

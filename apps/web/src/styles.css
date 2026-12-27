@@ -844,3 +844,7 @@ input[type='file'].input { padding-top: 8px; }
 @media (max-width: 1700px) { .hide-lg { display: none; } .nav { gap: 0; } .nav a { padding-inline: 9px; } }
 @media (max-width: 1400px) and (min-width: 1101px) { .topbar .who, .brand-name small { display: none; } .topbar-right { gap: 6px; } .nav a { padding-inline: 7px; } }
 @media (max-width: 1240px) and (min-width: 1101px) { .topbar .clock { display: none; } }
+.devmsg { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.devmsg li { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 14.5px; }
+.devmsg time { color: var(--muted); }
+.devmsg code { font-family: var(--font-mono); font-size: 13.5px; overflow-wrap: anywhere; min-width: 0; }
