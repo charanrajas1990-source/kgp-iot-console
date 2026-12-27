@@ -126,15 +126,16 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a className="skip-link" href="#main">{t('skip')}</a>
       <header className="topbar">
         <Link to="/" className="brand" aria-label={`${t('appName')} ${t('appSub')}, ${t('navOverview')}`}>
-          <LogoMark size={36} />
+          <LogoMark size={42} onDark />
           <span className="brand-name">{t('appName')}<small>{t('appSub')}</small></span>
         </Link>
         <nav className="nav" aria-label={t('navMain')}>
-          <NavLinks items={nav.main} />
+          <NavLinks icons items={nav.main} />
         </nav>
         <div className="topbar-right">
+          <span className={`live-pill is-${l.status}`} role="status"><i aria-hidden />{t(l.status === 'open' ? 'liveOn' : l.status === 'lost' ? 'liveOff' : 'liveStarting')}</span>
           <span className="clock" aria-label={t('clockLabel')}>{formatTime(now)} {zoneLabel()}</span>
-          <Link to="/profile" className="who" aria-label={`${t('navProfile')}: ${me.name}, ${me.role}`}>{me.name}<small>{me.role}</small></Link>
+          <Link to="/profile" className="who" aria-label={`${t('navProfile')}: ${me.name}, ${me.role}`}><span className="avatar" aria-hidden>{[...me.name.trim()][0]?.toUpperCase()}</span><span>{me.name}<small>{me.role}</small></span></Link>
           <Bell on={me.features.approvals} />
           {nav.main.length + nav.admin.length > 1 && (
             <button className={`btn btn-quiet menu-btn${nav.admin.length ? ' has-admin' : ''}`} aria-expanded={menuOpen} aria-controls="menu-panel" aria-label={menuOpen ? t('navClose') : t('navMenu')} onClick={() => setMenuOpen(!menuOpen)}>

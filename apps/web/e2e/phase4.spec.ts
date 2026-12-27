@@ -112,7 +112,7 @@ test('offline: last readings with their time, control off, nothing sent', async 
   await shot(page, info, 'p4-offline-device');
 
   await page.goto('/');
-  await expect(page.getByRole('link', { name: 'BOREWELL-MOTOR-01' }).first()).toBeVisible();
+  await expect(page.locator('.dcard').first()).toBeVisible();
   await expect(bar).toBeVisible();
   await shot(page, info, 'p4-offline-overview');
 

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Path, Rect } from 'react-native-svg';
 import { formatTime } from '@kgp/shared';
 import { MARK, type Tone } from './device';
 import { t } from './strings';
@@ -130,6 +130,7 @@ const PATHS = {
 } as const;
 export type IconName = keyof typeof PATHS;
 export const Icon = ({ name, color, size = 24 }: { name: IconName; color: string; size?: number }) => <Svg width={size} height={size} viewBox="0 0 24 24"><Path d={PATHS[name]} fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /></Svg>;
+/** The client's logo mark, the same paths as on the website (apps/web/src/components/logo-paths.mjs). */
 export const Logo = ({ size = 48 }: { size?: number }) => (
-  <Svg width={size} height={size} viewBox="0 0 32 32"><Rect width={32} height={32} rx={7} fill="#0B5C5A" /><Path d="M11 9v14M11 16.500 19.500 9M13.800 14.200 20 23" fill="none" stroke="#FFFFFF" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" /><Circle cx={24.4} cy={8.2} r={2} fill="#FFFFFF" /></Svg>
+  <Svg width={size} height={size} viewBox="0 0 32 32"><Rect width={32} height={32} rx={7} fill="#FFFFFF" /><Path transform="translate(-22.187 2.24) scale(0.046174)" d="M915 67A249.5 249.5 0 0 1 1066 253L1035 255A218.5 218.5 0 0 0 906 96ZM1031 345A50 50 0 1 1 1075 345V307L1053 289 1031 307ZM574 341A249.5 249.5 0 0 0 739 534L748 504A218.5 218.5 0 0 1 606 341V320H574ZM545 292H633V301A44 44 0 0 1 545 301ZM541 282.5H637A7.5 7.5 0 0 1 637 297.5H541A7.5 7.5 0 0 1 541 282.5ZM559.5 290V244A7.5 7.5 0 0 1 574.5 244V290ZM603.5 290V244A7.5 7.5 0 0 1 618.5 244V290Z" fill="#1F3B6E" /><Path transform="translate(-22.187 2.24) scale(0.046174)" d="M873 54A249.5 249.5 0 0 0 592 197A15.5 15.5 0 0 0 620 209A218.5 218.5 0 0 1 853 82ZM1056 381A249.5 249.5 0 0 1 781 545L802 516A218.5 218.5 0 0 0 1027 371A15.5 15.5 0 0 1 1056 381ZM907 35 835 271 960 269 749 560 816 339H697Z" fill="#3B7DEB" /></Svg>
 );

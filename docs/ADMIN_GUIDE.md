@@ -65,7 +65,7 @@ on one device on a table first: the starter code compiles for ESP32 (board packa
 
 ## Daily checks
 
-- **Overview:** red and amber stops on the line diagram, and the Alerts count.
+- **Overview:** the devices under "Needs attention", and the Alerts count.
 - **Alerts:** acknowledge with a note what you have looked at.
 - **Live messages** (menu): what arrived in the last 10 minutes, and messages that were rejected
   (wrong format, unknown device). Useful when a device "is sending but nothing shows".

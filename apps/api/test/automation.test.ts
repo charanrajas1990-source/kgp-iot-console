@@ -62,7 +62,7 @@ describe('schedules', () => {
     for (const u of [op, viewer]) expect((await u.client.req('POST', '/api/schedules', { ...night(), confirm: confirmBy(u) })).status).toBe(403);
     expect((await admin.client.req('POST', '/api/schedules', { ...night({ days: [] }), confirm: confirmBy(admin) })).status).toBe(400);
     expect((await admin.client.req('POST', '/api/schedules', { ...night(), confirm: { password: 'no', reason: 'Trying' } })).status).toBe(403);
-    expect((await admin.client.req('POST', '/api/schedules', { ...night({ target: { kind: 'type', typeKey: 'tank' } }), confirm: confirmBy(admin) })).json.errors[0]).toMatch(/readings only/);
+    expect((await admin.client.req('POST', '/api/schedules', { ...night({ target: { kind: 'type', typeKey: 'water_quality' } }), confirm: confirmBy(admin) })).json.errors[0]).toMatch(/readings only/);
     expect(await h.stores.schedules.list()).toHaveLength(0);
   });
 

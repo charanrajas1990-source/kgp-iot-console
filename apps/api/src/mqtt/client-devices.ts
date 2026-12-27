@@ -12,8 +12,8 @@ import type { ExtraSubscription } from './bridge.ts';
  *   small sensors  device/{id}/telemetry     water quality, tank, parking, dustbin: flat JSON
  *                  device/{id}/status        "online" and warnings
  *
- * Left out on purpose: numbers the device software makes up (dissolved oxygen, conductivity, humidity,
- * parking stay and peak hours), and the SIM's private numbers, which are never stored or logged.
+ * Left out on purpose: numbers the device software makes up (water: dissolved oxygen and conductivity;
+ * dustbin: humidity; parking: stay and peak hours), and the SIM's private numbers, which are never stored or logged.
  */
 type Format = 'light' | 'sensor';
 interface Known { id: string; format: Format; relay?: boolean }
@@ -32,18 +32,18 @@ const LATE_MS = 60_000;
 /** A warning repeated with every reading is kept once an hour, not every 5 seconds. */
 const REPEAT_MS = 3600_000;
 
-const LIGHT = { voltage: 'voltage', current: 'current', power: 'load', energy: 'energy', pf: 'pf', temperature: 'temp' };
+const LIGHT = { voltage: 'voltage', current: 'current', power: 'load', energy: 'energy', pf: 'pf', temperature: 'temp', frequency: 'freq', door: 'door' };
 /** Recognised by the first field; no two kinds share it. */
 const SENSORS: Record<string, string>[] = [
-  { pH: 'ph', tds: 'tds', turbidity: 'turbidity', temperature: 'temp' },
-  { waterLevel: 'level', waterVolume: 'volume', motorStatus: 'pump' },
+  { pH: 'ph', tds: 'tds', turbidity: 'turbidity', temperature: 'temp', status: 'status' },
+  { waterLevel: 'level', waterVolume: 'volume', capacity: 'capacity', motorStatus: 'pump' },
   { totalSlots: 'total', occupiedSlots: 'occupied', freeSlots: 'available', occupancyRate: 'occupancy' },
-  { fillLevel: 'fill' },
+  { fillLevel: 'fill', capacity: 'capacity', temperature: 'temp', gasLevel: 'gasLevel', odorLevel: 'odorLevel' },
 ];
 
 const pick = (body: Record<string, unknown>, map: Record<string, string>) =>
   Object.fromEntries(Object.entries(map).filter(([from]) => body[from] !== undefined)
-    .map(([from, to]) => [to, from === 'motorStatus' && typeof body[from] === 'string' ? (body[from] as string).toUpperCase() : body[from]]));
+    .map(([from, to]) => [to, from === 'door' && typeof body[from] === 'boolean' ? (body[from] ? 'Open' : 'Closed') : from === 'motorStatus' && typeof body[from] === 'string' ? (body[from] as string).toUpperCase() : body[from]]));
 
 function readObject(text: string): Record<string, unknown> | null {
   try {

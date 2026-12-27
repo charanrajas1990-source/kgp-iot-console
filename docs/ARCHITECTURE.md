@@ -96,7 +96,7 @@ IoT Core lifecycle events (`$aws/events/presence/...`) can add instant disconnec
 
 ## Design approach (summary)
 
-Control-room feel from utility panels: a live line diagram of sites as stations and devices as stops
+Control-room feel from utility panels: live tiles and a picture of how the fleet connects
 on the Overview; a few reusable SVG instruments (fill level, dial with safe band, compass, signal head,
 slot grid, number + sparkline + normal band). Colours from the brief, contrast-checked; state colours
 only for device state and always with an icon or word. Barlow / Barlow Semi Condensed / IBM Plex Mono,

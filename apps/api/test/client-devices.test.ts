@@ -54,7 +54,7 @@ afterAll(async () => { await bus?.endAsync(); await h?.stop(); });
 describe('the client’s street light', () => {
   it('shows its readings, operator and signal, and keeps the SIM’s private numbers nowhere', async () => {
     const d = (await h.stores.devices.get('d_light'))!;
-    expect(d.state.values).toMatchObject({ voltage: 231.2, current: 0.4, load: 88, energy: 12.4, pf: 0.96, temp: 41.5 });
+    expect(d.state.values).toMatchObject({ voltage: 231.2, current: 0.4, load: 88, energy: 12.4, pf: 0.96, temp: 41.5, freq: 50, door: 'Closed' });
     expect(d.state.info).toMatchObject({ simOperator: 'Airtel', signal: -73 });
     const out = new ClientDevices().read('streetlight/Test-Light/status', reading());
     expect(JSON.stringify(out)).not.toContain(PRIVATE);
@@ -110,10 +110,10 @@ describe('the client’s street light', () => {
 
 describe('the client’s small sensors', () => {
   const cases: [string, string, Record<string, unknown>, Record<string, unknown>][] = [
-    ['WQ-TEST', 'd_water', { pH: 7.2, tds: 310, turbidity: 0.4, temperature: 27, dissolvedOxygen: 8, conductivity: 465, status: 'safe' }, { ph: 7.2, tds: 310, turbidity: 0.4, temp: 27 }],
-    ['TANK-TEST', 'd_tank', { waterLevel: 75, waterVolume: 750, capacity: 1000, motorStatus: 'on', motorMode: 'auto', sensors: { level_0: true } }, { level: 75, volume: 750, pump: 'ON' }],
+    ['WQ-TEST', 'd_water', { pH: 7.2, tds: 310, turbidity: 0.4, temperature: 27, dissolvedOxygen: 8, conductivity: 465, status: 'safe' }, { ph: 7.2, tds: 310, turbidity: 0.4, temp: 27, status: 'safe' }],
+    ['TANK-TEST', 'd_tank', { waterLevel: 75, waterVolume: 750, capacity: 1000, motorStatus: 'on', motorMode: 'auto', sensors: { level_0: true } }, { level: 75, volume: 750, capacity: 1000, pump: 'ON' }],
     ['PARK-TEST', 'd_park', { totalSlots: 8, occupiedSlots: 2, freeSlots: 6, occupancyRate: 25, slots: [], avgParkingDuration: '2.5 hours', peakHours: 'x' }, { total: 8, occupied: 2, available: 6, occupancy: 25 }],
-    ['BIN-TEST', 'd_bin', { fillLevel: 42, capacity: 120, temperature: 30, odorLevel: 'low', humidity: 55, gasLevel: 100 }, { fill: 42 }],
+    ['BIN-TEST', 'd_bin', { fillLevel: 42, capacity: 120, temperature: 30, odorLevel: 'low', humidity: 55, gasLevel: 100 }, { fill: 42, capacity: 120, temp: 30, odorLevel: 'low', gasLevel: 100 }],
   ];
   it.each(cases)('%s: shows what it measures and nothing its software makes up', async (id, dev, body, want) => {
     await bus.publishAsync(`device/${id}/telemetry`, JSON.stringify({ deviceId: id, name: 'x', location: 'y', ...body, isOnline: true, lastUpdate: 5 }));

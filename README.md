@@ -35,7 +35,7 @@ pnpm dev
 |---|---|---|
 | MQTT broker | mqtt://localhost:1883 | embedded (Aedes); development only, no TLS |
 | DynamoDB emulator | http://localhost:8000 | embedded (dynalite); data kept in `.data/` |
-| Seed | — | 5 sites, 34 **simulated** devices (all 29 types) |
+| Seed | — | 5 sites, 70 **simulated** devices (all 65 types) |
 | API | http://localhost:3100 | docs at http://localhost:3100/api/docs |
 | Simulator | control on http://127.0.0.1:3999 | refuses to run when `APP_ENV=production` |
 | Web | http://localhost:5173 | |
@@ -85,7 +85,7 @@ offline view. Icons are made from the logo mark by `node apps/web/scripts-make-i
 
 ## Device code
 
-`tools/device-code/check.sh <folder>` compiles the starter code of all 29 device types, for WiFi and for LTE,
+`tools/device-code/check.sh <folder>` compiles the starter code of all 65 device types, for WiFi and for LTE,
 with Arduino's own compiler for a real ESP32. It needs about 5 GB in `<folder>` and has never touched a real board.
 
 ## Tests

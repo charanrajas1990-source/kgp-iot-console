@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { DEVICE_TYPES, formatAgo, formatDateTime, getType, type ApprovalDto, type DeviceAdmin, type DeviceFile } from '@kgp/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
+import { TypeName } from '../../components/Picture.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { downloadTable, type TableFormat } from '../../lib/sheets.ts';
 import { useNow } from '../../lib/live.ts';
@@ -137,7 +138,7 @@ export function ManageDevices() {
                       {d.simulated && <> <span className="tag tag-sim">{t('simulated')}</span></>}
                       <small>{d.slug}</small>
                     </td>
-                    <td data-label={t('colType')}>{getType(d.typeKey)?.label ?? d.typeKey}</td>
+                    <td data-label={t('colType')}><TypeName type={d.typeKey} label={getType(d.typeKey)?.label ?? d.typeKey} /></td>
                     <td data-label={t('colSite')}>{d.siteName}</td>
                     <td data-label={t('colNetwork')}>{d.network === 'WiFi' ? t('annWifi') : t('annLte')}</td>
                     <td data-label={t('colMode')}>{getType(d.typeKey)?.controllable ? modeWord(d.mode) : <span className="muted">—</span>}</td>

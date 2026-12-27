@@ -6,6 +6,10 @@ import { Icon } from '../components/Icon.tsx';
 import { Instrument } from '../components/instruments/Instruments.tsx';
 import { Landmark } from '../components/Landmarks.tsx';
 import { landmarkLife } from '../components/Skyline.tsx';
+import { CodeDialog } from '../components/CodeDialog.tsx';
+import { DeviceFlow } from '../components/Flow.tsx';
+import { TypePicture } from '../components/Picture.tsx';
+import { ReadingTiles } from '../components/ReadingTiles.tsx';
 import { StateTag } from '../components/StateTag.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { ControlPanel } from '../components/ControlPanel.tsx';
@@ -72,7 +76,7 @@ export function DeviceDetail() {
         <div className="dev-id">
           <Landmark kind={device.typeKey} scale={1.05} life={landmarkLife(s)} />
           <div>
-          <div className="eyebrow">{type.label}</div>
+          <div className="eyebrow type-line"><TypePicture type={device.typeKey} size={30} /> {type.label}</div>
           <h1>{device.name}</h1>
           <div className="dev-meta">
             <span>{device.siteName}</span>
@@ -101,6 +105,7 @@ export function DeviceDetail() {
       {device.alert && <div className="warn-box" role="status" style={{ marginBottom: 16 }}>{device.alert.text} <Link to={`/alerts/${device.alert.id}`}>{t('adOpen')}</Link></div>}
       {type.lifeSafety && <div className="notice-safety" style={{ marginBottom: 16 }}>{t('lifeSafety')}</div>}
 
+      <DeviceFlow d={device} s={s} />
       <div className="dev-grid">
         <section className="panel instrument-panel" aria-label={primary.label}>
           <InstrumentWithTrend deviceId={device.id} metricKey={primary.key} s={s} />
@@ -109,26 +114,7 @@ export function DeviceDetail() {
 
         <section className="panel" aria-labelledby="readings-title">
           <div className="panel-head"><h2 id="readings-title">{t('readingsTitle')}</h2><p>{t('readingsSub')}</p></div>
-          <table className="readings-table">
-            <caption className="sr-only">{t('readingsTitle')}</caption>
-            <tbody>
-              {type.metrics.map((m) => {
-                const v = formatValue(type, m.key, s.values[m.key]);
-                const range = rangeText(type, m.key);
-                const breach = s.breach?.metric === m.key;
-                return (
-                  <tr key={m.key}>
-                    <th scope="row">{m.label}{range && <div style={{ fontSize: 13.5 }}>{t('normalRange', { range })}</div>}</th>
-                    <td className="num">
-                      <span key={s.arrivedAt ?? 0} className={s.arrivedAt && Date.now() - s.arrivedAt < 1500 ? 'value-flash' : ''}>{v.text}</span>
-                      {v.unit && <span className="unit">{v.unit}</span>}
-                      {breach && <span className="flag"><StateTag s={s} /></span>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <ReadingTiles s={s} />
           {!type.controllable && <div className="panel-body muted" style={{ borderTop: '1px solid var(--line)', fontSize: 14.5 }}>{t('monitoringOnly')}</div>}
         </section>
       </div>
@@ -271,10 +257,13 @@ const mayGetStarter = (me: ReturnType<typeof useMe>, vendor?: string | null) => 
 
 function StarterButton({ id, slug, label, quiet }: { id: string; slug: string; label: string; quiet?: boolean }) {
   const [err, setErr] = useState('');
+  const [open, setOpen] = useState(false);
   const get = () => { setErr(''); download(`/devices/${id}/starter-code`, `${slug}.ino`).catch((e: unknown) => setErr(e instanceof ApiError ? e.message : t('downloadFailed'))); };
   return (
     <>
       <button className={`btn ${quiet ? 'btn-quiet' : 'btn-primary'}`} onClick={get}><Icon name="download" /> {label}</button>
+      {!quiet && <button className="btn" onClick={() => setOpen(true)}><Icon name="report" /> {t('codeView')}</button>}
+      {open && <CodeDialog id={id} slug={slug} onClose={() => setOpen(false)} />}
       {err && <span className="error-box" role="alert">{err}</span>}
     </>
   );

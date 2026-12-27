@@ -44,9 +44,20 @@ const D: Record<string, Drawing> = {
 export const LANDMARK_ORDER = Object.keys(D);
 const OTHER: Drawing = { w: 40, top: 66, body: 'M8 76h24v44H8z', detail: 'M14 86h12M14 94h12' };
 
+/** Kinds added later stand in the town with the drawing of their nearest relative. */
+const LIKE: Record<string, string> = {
+  crop_env: 'agri_controller', livestock_env: 'agri_controller', cold_storage: 'building_gateway', datacenter_env: 'building_gateway', radiation_monitor: 'gas_leak', flood_sensor: 'water_quality',
+  water_leak: 'water_flow_meter', industrial_safety: 'industrial_machine', asset_tracker: 'gps_tracker', anpr_camera: 'cctv_gateway', redlight_camera: 'cctv_gateway', speed_camera: 'cctv_gateway',
+  pa_system: 'fire_alarm_gateway', scada_gateway: 'machine_monitor_unit', smart_toilet: 'smart_home', public_wifi: 'weather_station', digital_display: 'parking', dist_transformer: 'generator_monitor',
+  transformer_temp: 'generator_monitor', power_quality: 'smart_meter', wind_turbine: 'rain_wind', chlorine_sensor: 'water_quality', pipeline_monitor: 'water_flow_meter', reservoir_monitor: 'tank', canal_level: 'irrigation_valve',
+  groundwater_sensor: 'soil_moisture', passenger_counter: 'smart_meter', road_weather: 'weather_station', waste_avl: 'fleet_gateway', waste_station: 'industrial_machine', smart_compost: 'soil_moisture',
+  video_doorphone: 'smart_home', visitor_management: 'building_gateway', health_atm: 'ev_charger', attendance_device: 'smart_meter', satellite_iot: 'weather_station',
+};
+
 const PHASES = ['red', 'yellow', 'green'] as const;
 
-export function Landmark({ kind, scale = 1, life = {} }: { kind: string; scale?: number; life?: LandmarkLife }) {
+export function Landmark({ kind: own, scale = 1, life = {} }: { kind: string; scale?: number; life?: LandmarkLife }) {
+  const kind = LIKE[own] ?? own;
   const d = D[kind] ?? OTHER;
   const extra: ReactNode[] = [];
   const level = life.level === undefined ? undefined : Math.min(1, Math.max(0, life.level));
@@ -68,8 +79,6 @@ export function Landmark({ kind, scale = 1, life = {} }: { kind: string; scale?:
     </svg>
   );
 }
-/** Where the state mark floats: just above the piece, in its own coordinates. */
-export const landmarkTop = (kind: string) => (D[kind] ?? OTHER).top;
 
 /** The far bank: low hills, coconut palms and an arched river bridge. Decoration only. */
 export function FarBank() {

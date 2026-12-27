@@ -96,8 +96,8 @@ test('users: add a Viewer who must set a password, and who sees no admin screens
   await p2.getByLabel('Type the new password again').fill(pw);
   await p2.getByRole('button', { name: /Save/ }).click();
   await expect(p2.getByRole('heading', { name: 'Fleet overview' })).toBeVisible();
-  await expect(p2.getByRole('button', { name: /^Palakollu:/ })).toBeVisible();
-  await expect(p2.getByRole('button', { name: /^Bhimavaram:/ })).toHaveCount(0);
+  await expect(p2.getByLabel('Site').getByRole('option', { name: 'Palakollu' })).toHaveCount(1);
+  await expect(p2.getByLabel('Site').getByRole('option', { name: 'Bhimavaram' })).toHaveCount(0);
   await expect(p2.getByRole('link', { name: 'Users' })).toHaveCount(0);
   await expect(p2.getByRole('link', { name: 'Devices' })).toHaveCount(0);
   await expect(p2.getByRole('link', { name: 'Add device' })).toHaveCount(0);
@@ -130,6 +130,7 @@ test('sites, audit log, live messages and QR label', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Resume' }).click();
 
   await page.goto('/');
+  await page.goto('/?q=BOREWELL');
   await page.getByRole('link', { name: 'BOREWELL-MOTOR-01' }).first().click();
   await page.getByRole('link', { name: 'QR code' }).click();
   await expect(page.getByRole('img', { name: /QR code for http/ })).toBeVisible();

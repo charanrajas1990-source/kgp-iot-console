@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { DEVICE_TYPES, secondsText, type TypeIntervalDto, type TypeRuleDto } from '@kgp/shared';
-import { TypeIcon } from '../components/TypeIcon.tsx';
+import { DEVICE_TYPES, readingPicture, secondsText, type TypeIntervalDto, type TypeRuleDto } from '@kgp/shared';
+import { TypePicture } from '../components/Picture.tsx';
 import { t } from '../lib/strings.ts';
 import { useLoad } from '../lib/useLoad.ts';
 import { windowText } from './Intervals.tsx';
@@ -32,9 +32,9 @@ export function DeviceTypes() {
           const unit = m?.unit ? ` ${m.unit}` : '';
           return (
             <li key={x.key} className="panel">
-              <div className="panel-head"><h2><TypeIcon name={x.icon} /> {x.label}</h2></div>
+              <div className="panel-head"><h2><TypePicture type={x.key} /> {x.label}</h2></div>
               <dl className="facts panel-body">
-                <dt>{t('dtParams')}</dt><dd>{x.metrics.map((y) => `${y.label}${y.unit ? ` (${y.unit})` : ''}`).join(', ')}</dd>
+                <dt>{t('dtParams')}</dt><dd>{x.metrics.map((y) => `${readingPicture(x.key, y.key)} ${y.label}${y.unit ? ` (${y.unit})` : ''}`).join(', ')}</dd>
                 <dt>{t('dtControls')}</dt><dd>{x.controllable ? [x.controlLabels?.on ?? t('dtOn'), x.controlLabels?.off ?? t('dtOff'), x.controlLabels?.auto ?? t('dtAuto')].join(', ') : t('dtReadOnly')}</dd>
                 <dt>{t('dtLimit')}</dt><dd>{rule?.enabled && rule.limit ? `${m?.label ?? rule.limit.metric}: ${[rule.limit.low !== undefined ? t('dtBelow', { v: `${rule.limit.low}${unit}` }) : '', rule.limit.high !== undefined ? t('dtAbove', { v: `${rule.limit.high}${unit}` }) : ''].filter(Boolean).join(', ')}` : t('dtNoLimit')} <Link to="/alerts/rules">{t('dtChange')}</Link></dd>
                 <dt>{t('dtInterval')}</dt><dd>{iv ? `${t('ivLive')}: ${secondsText(iv.plan.liveSec)}, ${t('ivIdle')}: ${secondsText(iv.plan.idleSec)}, ${windowText(iv.plan)}` : '—'} <Link to="/settings/intervals">{t('dtChange')}</Link></dd>

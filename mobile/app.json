@@ -15,14 +15,14 @@
     "android": {
       "package": "in.kgpinovation.console",
       "allowBackup": false,
-      "adaptiveIcon": { "foregroundImage": "./assets/adaptive.png", "backgroundColor": "#0B5C5A" }
+      "adaptiveIcon": { "foregroundImage": "./assets/adaptive.png", "backgroundColor": "#FFFFFF" }
     },
     "web": { "bundler": "metro", "output": "single" },
     "plugins": [
       "expo-status-bar", "expo-font",
       ["expo-secure-store", { "faceIDPermission": "Unlocks the console on this phone." }],
       ["expo-local-authentication", { "faceIDPermission": "Unlocks the console on this phone." }],
-      ["expo-splash-screen", { "backgroundColor": "#0B5C5A", "image": "./assets/icon.png", "imageWidth": 120 }]
+      ["expo-splash-screen", { "backgroundColor": "#FFFFFF", "image": "./assets/icon.png", "imageWidth": 120 }]
     ]
   }
 }

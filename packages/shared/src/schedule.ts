@@ -186,7 +186,7 @@ export const FAMILY_LABELS: Record<Family, string> = {
   agriculture: 'Agriculture', urban: 'Urban & Mobility', industrial: 'Industrial', gateways: 'Gateways & Buildings',
 };
 
-/** The 8 families of scope 1.4. */
+/** The 8 families of scope 1.4, with the types of the newer prototype placed among them. */
 export const TYPE_FAMILY: Record<string, Family> = {
   street_light: 'power', smart_meter: 'power', solar: 'power', ev_charger: 'power', generator_monitor: 'power',
   tank: 'water', water_quality: 'water', water_flow_meter: 'water',
@@ -196,6 +196,15 @@ export const TYPE_FAMILY: Record<string, Family> = {
   traffic: 'urban', parking: 'urban', dustbin: 'urban', gps_tracker: 'urban',
   motor: 'industrial', industrial_machine: 'industrial', machine_monitor_unit: 'industrial',
   building_gateway: 'gateways', cctv_gateway: 'gateways', fleet_gateway: 'gateways', smart_home: 'gateways',
+  dist_transformer: 'power', transformer_temp: 'power', power_quality: 'power', wind_turbine: 'power',
+  water_leak: 'water', chlorine_sensor: 'water', pipeline_monitor: 'water', reservoir_monitor: 'water', canal_level: 'water', groundwater_sensor: 'water',
+  road_weather: 'environment',
+  radiation_monitor: 'safety', flood_sensor: 'safety', industrial_safety: 'safety',
+  crop_env: 'agriculture', livestock_env: 'agriculture',
+  anpr_camera: 'urban', redlight_camera: 'urban', speed_camera: 'urban', pa_system: 'urban', smart_toilet: 'urban', public_wifi: 'urban', digital_display: 'urban',
+  passenger_counter: 'urban', waste_avl: 'urban', waste_station: 'urban', smart_compost: 'urban', health_atm: 'urban',
+  asset_tracker: 'industrial', scada_gateway: 'industrial', cold_storage: 'industrial',
+  datacenter_env: 'gateways', video_doorphone: 'gateways', visitor_management: 'gateways', attendance_device: 'gateways', satellite_iot: 'gateways',
 };
 
 /**

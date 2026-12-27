@@ -3,7 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { can, DEVICE_TYPES, getType, type FleetResponse } from '@kgp/shared';
 import { RebootMany } from '../components/RebootMany.tsx';
 import { useMe } from '../lib/auth.tsx';
-import { NetworkDiagram, type NetworkSite } from '../components/NetworkDiagram.tsx';
+import { FleetFlow } from '../components/Flow.tsx';
+import { TypeChips } from '../components/TypeChips.tsx';
+import type { NetworkSite } from '../lib/fleet.ts';
 import { Icon, StateSymbol } from '../components/Icon.tsx';
 import { Skyline } from '../components/Skyline.tsx';
 import { BuildTown } from '../components/BuildTown.tsx';
@@ -95,7 +97,7 @@ export function Overview() {
 
   return (
     <>
-      <div className="page-head overview-head">
+      <div className={`page-head overview-head${isNew ? ' is-new' : ''}`}>
         <div>
           <h1>{t('overviewTitle')}</h1>
           {isNew ? <p className="lede">{t(me.features.deviceManagement && can(me, 'manageDevices') ? 'buildLede' : 'buildLedeViewer')}</p> : network_ ? (
@@ -113,14 +115,14 @@ export function Overview() {
           )}
         </div>
         {!isNew && <div className="annunciator" role="group" aria-label="Fleet status">
-          <div className="ann"><b className="num">{counts.total}</b><span>{t('annTotal')}</span></div>
+          <div className="ann"><b className="num">{counts.total}</b><span><i aria-hidden>📡</i>{t('annTotal')}</span></div>
           <div className="ann"><b className="num">{counts.online} / {counts.total}</b><span><StateSymbol tone="online" size={10} />{t('annOnlineOf')}</span></div>
-          <div className="ann"><b className="num">{presentTypes.length}</b><span>{t('annTypes')}</span></div>
-          <div className="ann"><b className="num">{counts.wifi}</b><span>{t('annWifi')}</span></div>
-          <div className="ann"><b className="num">{counts.lte}</b><span>{t('annLte')}</span></div>
+          <div className="ann"><b className="num">{presentTypes.length}</b><span><i aria-hidden>🧩</i>{t('annTypes')}</span></div>
+          <div className="ann"><b className="num">{counts.wifi}</b><span><i aria-hidden>📶</i>{t('annWifi')}</span></div>
+          <div className="ann"><b className="num">{counts.lte}</b><span><i aria-hidden>📡</i>{t('annLte')}</span></div>
           <div className={`ann${needs ? ' is-attention' : ''}`}><b className="num">{needs}</b><span><StateSymbol tone="attention" size={10} />{t('annNeeds')}</span></div>
         </div>}
-        <Skyline all={network_ ? all : null} type={type} onType={(k) => setParam('type', k)} />
+        {isNew && <Skyline />}
       </div>
 
       {error && !network_ ? (
@@ -128,7 +130,7 @@ export function Overview() {
       ) : isNew ? <BuildTown sites={fleet?.sites.length ?? network_?.length ?? 0} /> : (
         <>
           {network_ ? (
-            <NetworkDiagram sites={network_} entries={live.entries} now={now} selectedSite={site} onSelectSite={(id) => setParam('site', id)} />
+            <><FleetFlow all={all} /><TypeChips all={all} type={type} onType={(k) => setParam('type', k)} /></>
           ) : (
             <div className="panel panel-body" aria-busy="true"><div className="skeleton" style={{ height: 180 }} /></div>
           )}

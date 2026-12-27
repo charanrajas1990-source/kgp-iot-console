@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
-  can, formatDateTime, istMonthKey, monthLabel, nextMonthKey, prevMonthKey,
+  can, formatDateTime, getType, istMonthKey, monthLabel, nextMonthKey, prevMonthKey,
   type BillingPreview, type FleetResponse, type InvoiceDto, type InvoiceSummary, type TariffDto,
 } from '@kgp/shared';
 import { InvoiceStatusTag, kwh, LineStatus, MonthSelect, readingText, rupees, SiteSelect, tariffSummary } from '../components/BillingParts.tsx';
+import { TypeName } from '../components/Picture.tsx';
+import { StatRow } from '../components/StatRow.tsx';
 import { Dialog, FormErrors } from '../components/Dialog.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { useMe } from '../lib/auth.tsx';
@@ -60,6 +62,10 @@ export function Billing() {
           {!p.monthComplete && <div className="info-box" style={{ marginBottom: 12 }}>{t('billingRunning', { month: monthLabel(month) })}</div>}
           {p.needsReview > 0 && <div className="review-box" style={{ marginBottom: 12 }}><b aria-hidden="true">! </b>{p.needsReview === 1 ? t('billingNeedsReviewOne') : t('billingNeedsReview', { n: p.needsReview })}</div>}
           <FormErrors errors={makeErr} />
+          <StatRow label={t('billingTitle')} items={[
+            { picture: '📅', label: t('blPeriod'), value: monthLabel(month) }, { picture: '📟', label: t('blMetered'), value: p.lines.length },
+            { picture: '⚡', label: t('blEnergy'), value: kwh(p.totals.usageWh) }, { picture: '🧾', label: t('blDue'), value: rupees(p.totals.totalPaise) },
+          ]} />
           <section className="panel" aria-labelledby="bl-lines">
             <div className="panel-head">
               <h2 id="bl-lines">{t('billingLines')} · {p.siteName}, {monthLabel(month)}</h2>
@@ -84,7 +90,7 @@ export function Billing() {
                   <tbody>
                     {p.lines.map((l) => (
                       <tr key={l.deviceId} className={l.included ? '' : 'is-muted'}>
-                        <td className="primary-cell"><Link to={`/devices/${l.deviceId}`}>{l.deviceName}</Link><small>{l.role === 'sessions' ? t('invoiceSessionsHint') : t('invoiceRegisterHint')}</small></td>
+                        <td className="primary-cell"><Link to={`/devices/${l.deviceId}`}>{l.deviceName}</Link><small><TypeName type={l.typeKey} label={getType(l.typeKey)?.label ?? ''} /></small><small>{l.role === 'sessions' ? t('invoiceSessionsHint') : t('invoiceRegisterHint')}</small></td>
                         <td data-label={t('colOpening')} className="num">{readingText(l.openingKwh)}{l.openingAt && <small>{formatDateTime(l.openingAt)}</small>}</td>
                         <td data-label={t('colClosing')} className="num">{readingText(l.closingKwh)}{l.closingAt && <small>{formatDateTime(l.closingAt)}</small>}</td>
                         <td data-label={t('colUsage')} className="n">{kwh(l.usageWh)}</td>

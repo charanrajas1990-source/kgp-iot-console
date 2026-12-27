@@ -35,7 +35,7 @@ function AlertChart({ a }: { a: AlertDto }) {
       <div className="panel-head"><h2 id="ad-chart">{t('adChart', { metric: m.label })}</h2><p>{t('adChartSub')}</p></div>
       <div className="panel-body">
         {failed ? <p className="muted" style={{ margin: 0 }}>{t('loadFailed')}</p> : !data ? <Loading /> : data.points.length === 0 ? <p className="muted" style={{ margin: 0 }}>{t('historyEmpty')}</p>
-          : <HistoryChart points={data.points} from={data.from} to={data.to} unit={m.unit ?? ''} decimals={m.decimals ?? 1} {...(limit ? { limit } : {})} label={m.label} theme={document.documentElement.dataset.theme ?? 'light'} />}
+          : <div className="chart-box"><HistoryChart points={data.points} from={data.from} to={data.to} unit={m.unit ?? ''} decimals={m.decimals ?? 1} {...(limit ? { limit } : {})} label={m.label} theme={document.documentElement.dataset.theme ?? 'light'} /></div>}
       </div>
     </section>
   );

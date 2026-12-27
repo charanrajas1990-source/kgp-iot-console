@@ -678,6 +678,17 @@ export interface MixCounts { online: number; offline: number; never: number; WiF
 /** How the visible fleet is connected right now, overall and per site. */
 export interface FleetMix { all: MixCounts; bySite: (MixCounts & { siteId: string; siteName: string })[] }
 
+/** One device over the last days: its main reading, how much of the time it was online, and its alerts (scope 3.3). */
+export interface DeviceSummary {
+  id: string; name: string; typeKey: string; siteName: string;
+  metric: string; label: string; unit: string; decimals: number;
+  avg: number | null; min: number | null; max: number | null;
+  /** Percent; null when it never sent anything in this time. */
+  uptime: number | null;
+  alerts: number;
+}
+export interface DeviceComparison { days: number; devices: DeviceSummary[]; averageUptime: number | null }
+
 /** Daily values (IST days), one series per line on a chart. null = no data that day. */
 export interface DailySeries {
   days: string[];

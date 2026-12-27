@@ -159,3 +159,10 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
     sign-in stand on a deep teal deck; the overview has a drawn town with one landmark per device type,
     fed by live data and working as the type filter. No gradients, glass or glow, as the brief asks. The page
     behind the white panels is now a very light tint. Chart colours were chosen by a colour-blindness check.
+61. **Blue and white, the client's logo and pictures** (asked for on 27 December 2026, with the client's newer prototype).
+    The logo's two blues replace the teal. The small pictures (emoji) of the prototype stand beside each type and
+    reading, although the first brief avoided emoji; names are always written too. The line diagram of sites and the
+    drawn town on the overview are gone; "How your fleet connects" and the type buttons took their place.
+62. **65 device types.** The prototype's 36 new types, and readings added to the street light, tank, parking, water quality and
+    dustbin types. The tank can now switch its motor, as in the prototype. The five device programs of the client make up some
+    numbers (water: dissolved oxygen, conductivity; dustbin: humidity; parking: stay, peak hours). Those are still not shown.

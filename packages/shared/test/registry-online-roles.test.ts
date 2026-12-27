@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   can, connectivity, DEVICE_TYPES, formatNumber, istDayKey, istHourKey, istHourStart, istMonthKey, limitBreach,
-  roleAllows, type Action, type Role,
+  readingPicture, roleAllows, TYPE_FAMILY, TYPE_PICTURE, type Action, type Role,
 } from '../src/index.ts';
 
 describe('device type registry', () => {
   const types = Object.values(DEVICE_TYPES);
-  it('has the 29 types from the reference, 15 controllable', () => {
-    expect(types).toHaveLength(29);
-    expect(types.filter((t) => t.controllable)).toHaveLength(15);
+  it('has the 29 types of the scope and the 36 added by the newer prototype, 31 controllable', () => {
+    expect(types).toHaveLength(65);
+    expect(types.filter((t) => t.controllable)).toHaveLength(31);
+  });
+  it.each(types.map((t) => [t.key, t]))('%s has a family and pictures', (k, t) => {
+    expect(TYPE_FAMILY[k]).toBeDefined();
+    expect(TYPE_PICTURE[k]).toBeDefined();
+    for (const m of t.metrics) expect(readingPicture(k, m.key), m.key).toBeTruthy();
   });
   it.each(types.map((t) => [t.key, t]))('%s is consistent', (_k, t) => {
     const keys = t.metrics.map((m) => m.key);

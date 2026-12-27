@@ -3,6 +3,7 @@ import { formatDateTime, type CommandDto, type CommandStatus, type ControlAction
 import { api, ApiError } from '../lib/api.ts';
 import { useLive, useNow } from '../lib/live.ts';
 import { useOffline } from '../lib/offline.ts';
+import { Icon } from './Icon.tsx';
 import { t, type StringKey } from '../lib/strings.ts';
 import { Dialog, FormErrors } from './Dialog.tsx';
 
@@ -82,8 +83,9 @@ export function ControlPanel({ deviceId, deviceName, typeLabel, conn }: { device
                 return (
                   <div key={a.action} className="control-btn">
                     <button type="button" className={`btn ${a.action === 'reboot' ? '' : 'btn-control'}`} disabled={disabled} onClick={() => setPicked(a)} aria-describedby={a.why ? `why-${a.action}` : undefined}>
-                      {a.label}
+                      <Icon name={a.action === 'on' ? 'play' : a.action === 'off' ? 'pause' : 'refresh'} /> {a.label}
                     </button>
+                    {!a.why && a.action !== 'reboot' && <small>{t(a.action === 'auto' ? 'ctlAuto' : a.action === 'on' ? 'ctlOn' : 'ctlOff')}</small>}
                     {a.why && <small id={`why-${a.action}`}>{a.why}</small>}
                   </div>
                 );

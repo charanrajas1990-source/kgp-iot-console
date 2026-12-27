@@ -37,7 +37,7 @@ test('settings: name, logo and connectivity save, and show everywhere', async ({
 test('every device type has a profile page entry', async ({ page }, info) => {
   await page.goto('/settings');
   await page.getByRole('link', { name: 'Device types' }).click();
-  await expect(page.locator('.type-list > li')).toHaveCount(29);
+  await expect(page.locator('.type-list > li')).toHaveCount(65);
   await page.getByLabel('Find a type').fill('tank');
   await expect(page.locator('.type-list')).toContainText('below 20 %');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

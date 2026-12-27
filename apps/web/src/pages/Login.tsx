@@ -16,8 +16,8 @@ export function BrandSide() {
   return (
     <div className="login-side">
       <div className="login-brand">
-        <LogoMark size={40} />
-        <span className="brand-title">{t('appName')}<small>{t('appSub')}</small></span>
+        <LogoMark size={64} onDark />
+        <span className="brand-title">{t('appName')}<small>{t('loginTagline')}</small></span>
       </div>
       <div className="login-say">
         <h1>{t('loginHeadline')}</h1>

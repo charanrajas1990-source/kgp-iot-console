@@ -9,7 +9,7 @@ import {
   addTariff, billingPreview, createDraft, decideLine, deleteDraft, getInvoice, issueInvoice, listInvoices, listTariffs, recalculate, voidInvoice,
 } from '../../domain/billing.ts';
 import { compareDevices, energyTrend, fleetMix, invoiceCsv, monthlyReport, monthlyReportCsv, readingsCsv } from '../../domain/reports.ts';
-import { buildReport } from '../../domain/report-center.ts';
+import { buildReport, deviceComparison } from '../../domain/report-center.ts';
 import { requireRole, type AppDeps } from '../app.ts';
 
 const id = z.string().min(1).max(64);
@@ -126,6 +126,10 @@ export const businessRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (a
     app.get('/analytics/fleet-mix', async (req) => {
       const { principal } = requireRole(req, 'view');
       return fleetMix(d, principal);
+    });
+    app.get('/analytics/devices', { schema: { querystring: z.object({ days }) } }, async (req) => {
+      const { principal } = requireRole(req, 'view');
+      return deviceComparison(d, principal, req.query.days);
     });
     app.get('/analytics/compare', { schema: { querystring: z.object({ devices: z.string().max(400), metric: z.string().max(64), days }) } }, async (req) => {
       const { principal } = requireRole(req, 'view');

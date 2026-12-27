@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   compareVersions, DEVICE_TYPES, FIRMWARE_MAX_BYTES, formatDateTime, OPEN_STAGES, UPDATE_WAIT,
   type ApprovalDto, type Confirmation, type FirmwareDto, type UpdateCandidate, type UpdateDeviceDto, type UpdateJobDto, type UpdateStage,
 } from '@kgp/shared';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
+import { TypeName } from '../components/Picture.tsx';
+import { useAllDevices } from '../lib/fleet.ts';
 import { FormErrors } from '../components/Dialog.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { useApprovalSent } from '../lib/approvals.ts';
@@ -69,6 +71,41 @@ const jobState = (j: UpdateJobDto) => {
 };
 
 /** The OTA page: updates that ran, the firmware library, and the upload form. */
+function DeviceVersions({ firmware }: { firmware: FirmwareDto[] }) {
+  const all = useAllDevices();
+  const latest = new Map(firmware.filter((f) => f.latest).map((f) => [f.typeKey, f]));
+  const rows = (all ?? []).filter((s) => s.device.info?.firmware || latest.has(s.device.typeKey))
+    .sort((a, b) => Number(Boolean(b.device.info?.updateTo)) - Number(Boolean(a.device.info?.updateTo)) || a.device.name.localeCompare(b.device.name));
+  const [page, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(rows.length / 25));
+  const at = Math.min(page, pages);
+  return (
+    <section className="panel" aria-labelledby="od-t">
+      <div className="panel-head"><h2 id="od-t">{t('odTitle')}</h2><p>{t('odText')}</p></div>
+      {!all ? <Loading /> : rows.length === 0 ? <p className="panel-body muted">{t('odNone')}</p> : (
+        <table className="ltable">
+          <caption className="sr-only">{t('odTitle')}</caption>
+          <thead><tr><th scope="col">{t('colDevice')}</th><th scope="col">{t('colType')}</th><th scope="col">{t('odNow')}</th><th scope="col">{t('infoLatest')}</th><th scope="col">{t('infoUpdate')}</th><th scope="col"><span className="sr-only">{t('colActions')}</span></th></tr></thead>
+          <tbody>{rows.slice((at - 1) * 25, at * 25).map(({ device: d }) => {
+            const f = latest.get(d.typeKey);
+            return (
+              <tr key={d.id}>
+                <td className="primary-cell"><Link to={`/devices/${d.id}`}>{d.name}</Link></td>
+                <td data-label={t('colType')}><TypeName type={d.typeKey} label={DEVICE_TYPES[d.typeKey]?.label ?? d.typeKey} /></td>
+                <td data-label={t('odNow')} className="mono">{d.info?.firmware ?? t('infoNotSent')}</td>
+                <td data-label={t('infoLatest')} className="mono">{f?.version ?? '—'}</td>
+                <td data-label={t('infoUpdate')}>{d.info?.updateStage ? stageText(d.info.updateStage) : d.alert?.kind === 'update' ? d.alert.text : d.info?.updateTo ? t('infoUpdateWaiting') : f && d.info?.firmware ? t('infoUpdateNone') : '—'}</td>
+                <td>{f && d.info?.updateTo && !d.info.updateStage && <Link className="btn" to={`/updates/new/${f.id}?device=${d.id}`} aria-label={t('odUpdateFor', { name: d.name, v: f.version })}>{t('odUpdate')}</Link>}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      )}
+      {pages > 1 && <div className="pager"><button className="btn" disabled={at <= 1} onClick={() => setPage(at - 1)}>{t('prev')}</button><span className="num">{t('pageOf', { page: at, pages })}</span><button className="btn" disabled={at >= pages} onClick={() => setPage(at + 1)}>{t('next')}</button></div>}
+    </section>
+  );
+}
+
 export function Updates() {
   const fw = useLoad<{ firmware: FirmwareDto[] }>('/firmware');
   const jobs = useLoad<{ updates: UpdateJobDto[] }>('/updates');
@@ -87,7 +124,8 @@ export function Updates() {
       <PageHead title={t('navUpdates')} lede={t('upLede')} />
       <Flash text={flash} />
       {error && <div className="error-box" role="alert" style={{ marginBottom: 16 }}>{error}</div>}
-      <section className="panel" aria-labelledby="fw-lib">
+      <DeviceVersions firmware={list} />
+      <section className="panel" aria-labelledby="fw-lib" style={{ marginTop: 16 }}>
         <div className="panel-head"><h2 id="fw-lib">{t('fwLibrary')}</h2></div>
         {list.length === 0 ? <div className="empty"><h3>{t('fwNone')}</h3><p>{t('fwNoneText')}</p></div> : (
           <table className="ltable">
@@ -96,7 +134,7 @@ export function Updates() {
             <tbody>{list.map((f) => (
               <tr key={f.id}>
                 <td className="primary-cell"><b className="mono">{f.version}</b>{f.latest && <> <span className="tag">{t('fwLatest')}</span></>}</td>
-                <td data-label={t('colType')}>{f.typeLabel}</td>
+                <td data-label={t('colType')}><TypeName type={f.typeKey} label={f.typeLabel} /></td>
                 <td data-label={t('fwNotes')} style={{ whiteSpace: 'pre-line' }}>{f.notes}</td>
                 <td data-label={t('fwUploadedBy')}>{f.uploadedByName}, {formatDateTime(f.uploadedAt)}<small className="muted" style={{ display: 'block' }}>{Math.ceil(f.size / 1024)} KB · {f.chip}</small></td>
                 <td><div className="toolbar">
@@ -145,12 +183,17 @@ export function PushUpdate() {
   const [wait, setWait] = useState(String(UPDATE_WAIT.start));
   const [asking, setAsking] = useState(false);
   const sent = useApprovalSent();
+  const [params] = useSearchParams();
+  // Opened from one device's row: that device is already chosen.
+  const from = params.get('device');
+  useEffect(() => { if (from && data?.devices.some((d) => d.id === from && !d.busy)) setChosen((c) => (c.size ? c : new Set([from]))); }, [from, data]);
   if (error) return <LoadError error={error} onRetry={reload} />;
   const f = fw.data?.firmware.find((x) => x.id === id);
   if (!data || !f) return <Loading />;
   const sites = [...new Map(data.devices.map((d) => [d.siteId, d.siteName]))].sort((a, b) => a[1].localeCompare(b[1]));
   const shown = data.devices.filter((d) => !site || d.siteId === site);
   const free = shown.filter((d) => !d.busy);
+  const older = free.filter((d) => d.version && compareVersions(d.version, f.version) < 0);
   const flip = (s: Set<string>, x: string) => { const n = new Set(s); if (n.has(x)) n.delete(x); else n.add(x); return n; };
   const offline = data.devices.filter((d) => chosen.has(d.id) && !d.online).length;
   const picked = data.devices.filter((d) => chosen.has(d.id));
@@ -171,6 +214,7 @@ export function PushUpdate() {
             <div className="field"><label htmlFor="up-site">{t('colSite')}</label>
               <select id="up-site" className="select" value={site} onChange={(e) => setSite(e.target.value)}><option value="">{t('upAllSites')}</option>{sites.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div>
             <button className="btn" style={{ alignSelf: 'end' }} onClick={() => setChosen(new Set([...chosen, ...free.map((d) => d.id)]))}>{t('upChooseAll', { n: free.length })}</button>
+            {older.length > 0 && <button className="btn" style={{ alignSelf: 'end' }} onClick={() => setChosen(new Set(older.map((d) => d.id)))}>{t('odAll', { n: older.length })}</button>}
             <button className="btn" style={{ alignSelf: 'end' }} disabled={!chosen.size} onClick={() => setChosen(new Set())}>{t('upChooseNone')}</button>
           </div>
           <ul className="pick-list">{shown.map((d) => (

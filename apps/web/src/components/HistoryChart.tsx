@@ -44,7 +44,14 @@ export function HistoryChart({ points, from, to, unit, decimals, limit, label, t
     const span = Date.parse(to) - Date.parse(from);
     const fmt = tickFormat(span);
     const hasRange = points.some((p) => p.min !== undefined);
-    const xy = (k: 'v' | 'min' | 'max') => points.map((p) => ({ x: Date.parse(p.t), y: (k === 'v' ? p.v : p[k]) ?? null }));
+    // Where nothing arrived for long, the line stops: joining the ends would draw readings that never were.
+    const at = points.map((p) => Date.parse(p.t));
+    const steps = at.slice(1).map((x, i) => x - at[i]!).sort((a, b) => a - b);
+    const long = Math.max(15 * 60_000, 6 * (steps[Math.floor(steps.length / 2)] ?? Infinity));
+    const xy = (k: 'v' | 'min' | 'max') => points.flatMap((p, i) => {
+      const here = { x: at[i]!, y: (k === 'v' ? p.v : p[k]) ?? null };
+      return i > 0 && at[i]! - at[i - 1]! > long ? [{ x: at[i - 1]! + 1, y: null }, here] : [here];
+    });
     const limitLine = (v: number) => ({
       data: [{ x: Date.parse(from), y: v }, { x: Date.parse(to), y: v }], borderColor: text, borderDash: [5, 4], borderWidth: 1.2, pointRadius: 0, fill: false, label: 'limit',
     });

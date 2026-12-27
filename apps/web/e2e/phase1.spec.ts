@@ -24,23 +24,19 @@ test.describe('signed out', () => {
   });
 });
 
-test('overview: network diagram from the database, devices problems first', async ({ page }, info) => {
+test('overview: how the fleet connects, and devices with problems first', async ({ page }, info) => {
   await page.goto('/');
   await expect(page.getByText('SIMULATED DATA')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Network' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Bhimavaram:/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'How your fleet connects' })).toBeVisible();
+  await expect(page.locator('.flow li').first()).toContainText(/\d+ devices/);
   await expect(page.locator('.dcard').first()).toBeVisible();
   const firstGroup = await page.locator('.dgroup-title').first().innerText();
   expect(firstGroup).toMatch(/attention|Offline|Waiting for first data/i) // never the healthy ones;
-  // Accessible list equivalent
-  await page.getByRole('button', { name: /Show as list/i }).click();
-  await expect(page.locator('table.site-list')).toBeVisible();
-  await page.getByRole('button', { name: /Show as diagram/i }).click();
-  // Station filters the table
-  await page.getByRole('button', { name: /^Palakollu:/ }).click();
+  // A location filters the list
+  await page.getByLabel('Site').selectOption({ label: 'Palakollu' });
   await expect(page).toHaveURL(/site=/);
   await expect(page.locator('.dcard .dcard-sub').first()).toHaveText(/^Palakollu/);
-  await page.getByRole('button', { name: 'Show all sites' }).click();
+  await page.getByLabel('Site').selectOption('');
   await page.waitForTimeout(1500);
   await shot(page, info, 'overview');
 });
@@ -65,7 +61,7 @@ test('live update: an alert value from the device reaches the screen', async ({ 
 });
 
 test('device detail: instrument, readings and history', async ({ page }, info) => {
-  await page.goto('/');
+  await page.goto('/?q=BOREWELL');
   await page.getByRole('link', { name: 'BOREWELL-MOTOR-01' }).first().click();
   await expect(page.getByRole('heading', { name: 'Readings' })).toBeVisible();
   await expect(page.getByText('Monitoring only')).toHaveCount(0); // motor is controllable
@@ -81,7 +77,7 @@ test('light by default, even on a device set to dark mode', async ({ page }) => 
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(247, 250, 249)');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(245, 248, 254)');
 });
 
 test('dark theme', async ({ page }, info) => {

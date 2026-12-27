@@ -37,7 +37,7 @@ export function step(d: SimDevice, rand = Math.random, now = Date.now()): void {
   const v = d.values;
   for (const m of d.type.metrics) {
     const cur = v[m.key];
-    if (m.kind !== 'number' || typeof cur !== 'number') continue;
+    if (m.kind !== 'number' || typeof cur !== 'number' || m.key === 'capacity') continue; // a tank does not grow
     // Meters follow a fixed curve over time (shared with the history backfill), so they never go back.
     const metered = simulatedEnergy(d.slug, m.key, now);
     if (metered !== undefined) { v[m.key] = metered; continue; }

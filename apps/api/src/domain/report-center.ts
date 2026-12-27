@@ -5,7 +5,7 @@
  */
 import {
   addDays, can, connectivity, expectedIntervalAt, getType, istDate, istDayStart, istWeekday, OFFLINE_MULTIPLIER, REPORT_TITLES, REPORTS_NOW,
-  type ReportCell, type ReportDto, type ReportGroup, type ReportKey, type ReportSection,
+  type DeviceComparison, type DeviceSummary, type ReportCell, type ReportDto, type ReportGroup, type ReportKey, type ReportSection,
 } from '@kgp/shared';
 import type { DeviceWithState, Site } from '../store/devices.ts';
 import type { MetricSummary, SummaryItem } from '../store/telemetry.ts';
@@ -188,6 +188,36 @@ async function uptime({ deps, rows, start, end, now, days }: Ctx): Promise<Made>
     ],
     notes: ['A device is offline when nothing arrived for three times its reporting interval. The period starts at that moment. An empty "To" means it was still offline.', 'Time before a device was added is not counted.'],
   };
+}
+
+/** The comparison table of all devices (scope DSH-07, DSH-09), from the same records as the reports. */
+export async function deviceComparison(deps: DomainDeps, actor: AuthedUser, days: number): Promise<DeviceComparison> {
+  const now = deps.clock();
+  const list = period({ from: addDays(istDate(now), 1 - days) }, now).days;
+  const start = istDayStart(list[0]!).getTime();
+  const rows = (await chosen(deps, actor, {})).filter((r) => !r.d.device.archivedAt);
+  const sites = [...new Map(rows.map((r) => [r.site.id, r.site])).values()];
+  const count = new Map<string, number>();
+  for (const a of (await Promise.all(sites.map((s) => deps.stores.alerts.forSite(s.id, new Date(start).toISOString(), 20_000)))).flat()) count.set(a.deviceId, (count.get(a.deviceId) ?? 0) + 1);
+  const devices = await mapLimit(rows, 8, async ({ d, site }): Promise<DeviceSummary> => {
+    const dev = d.device;
+    const type = getType(dev.typeKey);
+    const m = type?.metrics.find((x) => x.key === type.primary);
+    const items = await deps.stores.summaries.range('D', dev.id, addDays(list[0]!, -1), list.at(-1)!);
+    const s = m ? mergeSummaries(items.filter((i) => i.bucket >= list[0]!)).metrics[m.key] : undefined;
+    const silent = OFFLINE_MULTIPLIER * expectedIntervalAt(dev, now);
+    const from = Math.max(start, Date.parse(dev.createdAt));
+    const presence = joinPresence(items.map((i) => presenceOf(i)).filter((x): x is Presence => !!x), silent);
+    const down = offlinePeriods(presence, from, now.getTime(), silent).reduce((n, o) => n + o.to - o.from, 0);
+    const dec = Math.max(m?.decimals ?? 0, 1);
+    return {
+      id: dev.id, name: dev.name, typeKey: dev.typeKey, siteName: site.name, metric: m?.key ?? '', label: m?.label ?? '', unit: m?.unit ?? '', decimals: dec,
+      avg: s ? round(s.sum / s.count, dec) : null, min: s ? round(s.min, dec) : null, max: s ? round(s.max, dec) : null,
+      uptime: d.state.lastSeenAt && now.getTime() > from ? round(100 * (1 - down / (now.getTime() - from)), 1) : null, alerts: count.get(dev.id) ?? 0,
+    };
+  });
+  const up = devices.flatMap((x) => (x.uptime === null ? [] : [x.uptime]));
+  return { days, devices, averageUptime: up.length ? round(up.reduce((a, b) => a + b, 0) / up.length, 1) : null };
 }
 
 // ---------------------------------------------------------------- readings

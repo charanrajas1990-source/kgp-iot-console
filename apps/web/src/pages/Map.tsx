@@ -4,7 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { getType } from '@kgp/shared';
 import { DeviceCard } from '../components/DeviceCard.tsx';
-import type { NetworkSite } from '../components/NetworkDiagram.tsx';
+import type { NetworkSite } from '../lib/fleet.ts';
 import { rank, shown, stateWord, type Shown } from '../lib/device.ts';
 import { useLive, useNow } from '../lib/live.ts';
 import { t } from '../lib/strings.ts';

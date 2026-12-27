@@ -60,6 +60,7 @@ test('firmware: upload, ask to send, approve from the bell, follow it to "Update
   await page.getByRole('button', { name: /^Notices: \d+ new/ }).click();
   await expect(page.getByRole('region', { name: 'Notices' }).getByRole('heading', { name: 'Your requests' })).toBeVisible();
   await page.goto('/');
+  await page.goto('/?q=BOREWELL');
   await page.getByRole('link', { name: 'BOREWELL-MOTOR-01' }).first().click();
   await expect(page.getByRole('region', { name: 'Device information' })).toContainText(version);
   const said = page.getByRole('region', { name: 'Messages from the device' });

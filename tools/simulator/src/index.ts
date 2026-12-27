@@ -1,6 +1,6 @@
 /**
  * DEVELOPMENT ONLY device simulator. Publishes to the local broker for every device in the sample
- * fleet (all 29 types), in the default message format.
+ * fleet (all types), in the default message format.
  *
  *   pnpm sim                      every device every 15 s (with jitter)
  *   pnpm sim -- --interval 3      faster, for demos

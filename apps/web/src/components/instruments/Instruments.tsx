@@ -7,7 +7,7 @@ import { rangeText, type Tone } from '../../lib/device.ts';
 import { t } from '../../lib/strings.ts';
 
 const toneColor: Record<Tone, string> = {
-  online: 'var(--normal)', attention: 'var(--attention)', fault: 'var(--fault)', offline: 'var(--offline)', never: 'var(--offline)',
+  online: 'var(--brand)', attention: 'var(--attention)', fault: 'var(--fault)', offline: 'var(--offline)', never: 'var(--offline)',
 };
 
 interface Props {
@@ -96,7 +96,7 @@ export function Dial({ type, metric, value, tone }: Props) {
     <div className="instrument">
       <svg width="200" height="170" viewBox="0 0 200 175" role="img" aria-label={`${metric.label} ${v ?? t('noValue')} ${metric.unit}`}>
         <path d={arc(start, start + sweep, 80)} fill="none" stroke="var(--surface-2)" strokeWidth="14" />
-        {lim && <path d={arc(ang(safeLo), ang(safeHi), 80)} fill="none" stroke="var(--normal)" strokeOpacity="0.35" strokeWidth="14" />}
+        {lim && <path d={arc(ang(safeLo), ang(safeHi), 80)} fill="none" stroke="var(--brand)" strokeOpacity="0.35" strokeWidth="14" />}
         {ticks.map((x, i) => {
           const [ax, ay] = pt(ang(x), 66);
           const [bx, by] = pt(ang(x), i % 5 === 0 ? 56 : 61);
@@ -209,7 +209,7 @@ export function ValueTrend({ type, metric, value, tone, history }: Props) {
     const bandBottom = lim?.low !== undefined ? y(lim.low) : 53;
     spark = (
       <svg width="240" height="56" viewBox="0 0 240 56" aria-hidden>
-        {lim && <rect x="0" y={Math.min(bandTop, bandBottom)} width="240" height={Math.abs(bandBottom - bandTop)} fill="var(--normal)" opacity="0.1" />}
+        {lim && <rect x="0" y={Math.min(bandTop, bandBottom)} width="240" height={Math.abs(bandBottom - bandTop)} fill="var(--brand)" opacity="0.1" />}
         <path d={d} fill="none" stroke={toneColor[tone]} strokeWidth="2" strokeLinejoin="round" />
       </svg>
     );

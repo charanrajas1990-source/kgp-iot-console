@@ -1,11 +1,11 @@
 import { Link } from 'react-router';
-import { formatAgo } from '@kgp/shared';
+import { formatAgo, readingPicture } from '@kgp/shared';
 import { formatValue, modeWord, type Shown } from '../lib/device.ts';
 import { t } from '../lib/strings.ts';
 import { Icon } from './Icon.tsx';
 import { StateTag } from './StateTag.tsx';
 import { RangeScale } from './instruments/RangeScale.tsx';
-import { TypeIcon } from './TypeIcon.tsx';
+import { TypePicture } from './Picture.tsx';
 
 /** One device: type icon, name, location, state, main and key readings, network, mode, last seen. */
 export function DeviceCard({ s, now }: { s: Shown; now: Date }) {
@@ -18,7 +18,7 @@ export function DeviceCard({ s, now }: { s: Shown; now: Date }) {
   return (
     <li className="dcard">
       <div className="dcard-head">
-        <span className="dcard-icon"><TypeIcon name={type?.icon} /></span>
+        <TypePicture type={s.device.typeKey} size={54} />
         <div className="dcard-title">
           <Link to={`/devices/${s.device.id}`} className="dcard-name">{s.device.name}</Link>
           <span className="dcard-sub">{s.device.siteName} · {type?.label ?? s.device.typeKey}</span>
@@ -44,7 +44,7 @@ export function DeviceCard({ s, now }: { s: Shown; now: Date }) {
             const v = formatValue(type, m.key, s.values[m.key]);
             return (
               <div key={m.key}>
-                <dt>{m.label}</dt>
+                <dt><span aria-hidden>{readingPicture(s.device.typeKey, m.key)}</span> {m.label}</dt>
                 <dd className="num">{v.text}{v.unit && <span className="unit">{v.unit}</span>}</dd>
               </div>
             );
