@@ -24,6 +24,8 @@ export function meFor(deps: AppDeps, user: User, session: Session, settings: Set
 
 /** "Chrome on Android" from a browser's user-agent, for the sessions list. */
 function describeAgent(ua: string): string {
+  const app = /^KGP-Console-App\/[\d.]+ \((iPhone|Android)\)/.exec(ua);
+  if (app) return `Mobile app on ${app[1]}`;
   const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
   const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone or iPad' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
   return os ? `${browser} on ${os}` : browser;

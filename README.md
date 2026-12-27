@@ -79,6 +79,15 @@ pnpm --filter @kgp/web build && pnpm --filter @kgp/web preview   # http://localh
 In Chrome, DevTools → Application shows the manifest and service worker; Network → Offline shows the
 offline view. Icons are made from the logo mark by `node apps/web/scripts-make-icons.mjs`.
 
+### The phone app (Android and iPhone)
+
+`mobile/` is one React Native (Expo) app for both. See `mobile/README.md`.
+
+## Device code
+
+`tools/device-code/check.sh <folder>` compiles the starter code of all 29 device types, for WiFi and for LTE,
+with Arduino's own compiler for a real ESP32. It needs about 5 GB in `<folder>` and has never touched a real board.
+
 ## Tests
 
 ```bash
@@ -157,6 +166,18 @@ Vercel's sign-in. Settings on Vercel: `DEMO_PASSWORD` (sensitive) and `ENABLE_EX
 the pages and passes every `/api` request to the one Render server above. Visitors keep using the
 Vercel address and all share one copy of the data. Remove that setting (and redeploy) to go back to
 the API running as Vercel Functions, where each copy keeps its own data.
+
+### On Vercel in Mumbai with Supabase (code ready, not switched on)
+
+With `DATABASE_URL` set and `DEMO_BACKEND_URL` removed, the API runs as Vercel Functions in Mumbai (`bom1`)
+and every copy shares one PostgreSQL. Use a **new** Supabase project in Mumbai (`ap-south-1`), for the demo only.
+
+1. Supabase: the project's **Connect** button, **Transaction pooler** (port 6543); copy the address and put the database password in it.
+2. Vercel, Settings, Environment Variables: add `DATABASE_URL` (sensitive) with that address, remove `DEMO_BACKEND_URL`.
+3. Redeploy. The first visit makes the `kgp-console-demo-*` tables and fills them; later visits reuse them.
+
+To go back, set `DEMO_BACKEND_URL` again and redeploy. The free Supabase plan holds 500 MB, pauses a project
+after about a week without use, and allows two active projects. `MESSAGE_LOG_DAYS` (1 to 7) limits the message log.
 
 ### On Vercel with shared AWS tables (needs a paid AWS account)
 

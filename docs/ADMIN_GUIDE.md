@@ -53,7 +53,7 @@ one Admin. **Have at least two Admins**, so that there is always a second person
 
 Only devices that reply to commands and are marked for updates can be chosen. Nothing is sent to a device that is
 offline; it is marked as failed and can be tried again. Test every new version
-on one device on a table first: the starter code has not yet been tried on a real board.
+on one device on a table first: the starter code compiles for ESP32 (board package 4.0.0) but has not yet been tried on a real board.
 
 ## Daily checks
 
@@ -90,3 +90,10 @@ and why. Nobody can edit or delete entries, Admins included. Download it as CSV 
 
 **Fire, smoke and gas alerts in this console are an extra view. They do not replace a certified
 alarm system.**
+
+## Phone app
+
+The app signs in with the same account and shows what your role may see: overview, devices with search and filters,
+map, alerts, approvals and the audit log. ON, OFF, Auto and Reboot ask for a reason and your password, as on the website.
+After the first sign-in it offers to unlock with your fingerprint, face or phone PIN (menu More to change it).
+Users, reports, settings and firmware updates stay on the website.

@@ -3,6 +3,7 @@
  * history, starter code per device, device information, map positions and the mode filter.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEVICE_TYPES, starterCode } from '@kgp/shared';
 import { ingestTelemetry } from '../src/domain/ingest.ts';
 import { Client, seedBasic, signedIn, startHarness, type Harness } from './harness.ts';
 
@@ -105,10 +106,27 @@ describe('starter code', () => {
     expect(code).not.toContain('WIFI_PASSWORD');
     expect(code).toContain('values["fill"]');
     expect(code).toContain('const char* APN      = "";');
+    // LTE: the board itself encrypts, on every port, and takes the time from the mobile network. Compiled by tools/device-code/check.sh.
+    expect(code).toContain('SecureLink net(netPlain);');
+    expect(code).toContain('if (!isSecure()) connectSSL(host, port);');
+    expect(code).not.toContain('TinyGsmClientSecure');
+    expect(code).not.toContain('configTime(');
+    expect(code).not.toContain('mbedtls/');
 
     const wifi = (await admin.req('GET', '/api/devices/dev_tank/starter-code')).text;
     expect(wifi).toContain('WIFI_PASSWORD = "";');
     expect(wifi).not.toContain('TinyGsm');
+    expect(wifi).toContain('WiFiClientSecure net;');
+    expect(wifi).toContain('configTime(19800');
+  });
+
+  it('defines every name once, for every device type', () => {
+    for (const typeKey of Object.keys(DEVICE_TYPES)) for (const network of ['WiFi', 'LTE'] as const) {
+      const code = starterCode({ name: 'X', slug: 'x', typeKey, network, intervalSec: 30 }, { mqttHost: 'h', mqttPort: 8883, commandTopic: 'c/{slug}', statusTopic: 's/{slug}', telemetryTopic: 't/{slug}' });
+      const names = [...code.matchAll(/^(?:const )?(?:String|float|bool|int|unsigned long|char\*) +(\w+) *=/gm)].map((m) => m[1]);
+      expect(names.length).toBeGreaterThan(5);
+      expect(names.filter((n, i) => names.indexOf(n) !== i), `${typeKey} ${network}`).toEqual([]);
+    }
   });
 
   it('is for Admins and the device\'s vendor only', async () => {

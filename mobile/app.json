@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "KGP Console",
+    "slug": "kgp-console",
+    "version": "1.0.0",
+    "orientation": "default",
+    "scheme": "kgpconsole",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "in.kgpinovation.console",
+      "infoPlist": { "NSFaceIDUsageDescription": "Unlocks the console on this phone.", "ITSAppUsesNonExemptEncryption": false }
+    },
+    "android": {
+      "package": "in.kgpinovation.console",
+      "allowBackup": false,
+      "adaptiveIcon": { "foregroundImage": "./assets/adaptive.png", "backgroundColor": "#0B5C5A" }
+    },
+    "web": { "bundler": "metro", "output": "single" },
+    "plugins": [
+      "expo-status-bar", "expo-font",
+      ["expo-secure-store", { "faceIDPermission": "Unlocks the console on this phone." }],
+      ["expo-local-authentication", { "faceIDPermission": "Unlocks the console on this phone." }],
+      ["expo-splash-screen", { "backgroundColor": "#0B5C5A", "image": "./assets/icon.png", "imageWidth": 120 }]
+    ]
+  }
+}
