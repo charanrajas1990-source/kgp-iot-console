@@ -24,12 +24,12 @@ Measured: about 750 bytes for each reading. Readings are kept 90 days (`RAW_RETE
 
 | Devices | One reading every | After 90 days | Supabase plan |
 |---|---|---|---|
-| 34 | 30 seconds | 6.6 GB | Pro, $25 a month (8 GB included) |
+| 34 | 30 seconds | 8.3 GB with the message log and 3 years of summaries | Pro, $25 a month (8 GB included) |
 | 34 | 5 seconds | 40 GB | Pro, about $29 |
 | 1,000 | 30 seconds | 193 GB | Pro, about $48, plus a larger database computer |
 
-The free plan holds 500 MB: about **a week** for 34 devices every 30 seconds. It also pauses after a week without use.
-So the Pro plan is needed before the devices go live. Sending less often, or keeping raw readings for fewer days, lowers
+The free plan holds 500 MB: **3 to 4 days** for 34 devices every 30 seconds. It also pauses after a week without use.
+So the Pro plan is needed before the devices go live, or the database on our own server (`docs/SERVER.md`), at no extra price. Sending less often, or keeping raw readings for fewer days, lowers
 this in proportion. Prices from supabase.com, 27 December 2026.
 
 ---

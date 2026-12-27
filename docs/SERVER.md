@@ -90,6 +90,20 @@ Session Manager, then:
 
 All alarms at once usually mean that the server itself is down: look at the instance in EC2.
 
+## Where the database is
+
+`DATABASE=server` in `/etc/kgp/site.env`: PostgreSQL on this server (`kgp-db`), reachable only from the server itself.
+Without that line: Supabase. The client's scope names Supabase; the move saves its monthly price.
+
+- `sudo bash /opt/kgp/current/move-database.sh trial` copies Supabase here and compares every record; nothing is switched.
+- `… move` does the same with the console stopped, then switches. When anything fails, the console goes back to Supabase.
+
+After the move the old data stays in Supabase but is not updated. Going back later therefore needs a copy the other way.
+While the database is here, do not only remove `API_BACKEND_URL` at Vercel: the website would then show the old data.
+
+Room: about 1.4 KB for each reading in the first week and 0.75 KB until it is deleted. 34 devices every 30 seconds need
+about 8 GB of the 20 GB disk. The alarm `diskused` comes at 85 %.
+
 ## Old readings
 
 The console deletes detailed readings after the keeping period (Settings; 90 days unless changed) so that the database
@@ -107,9 +121,14 @@ after unpacking. These files are never deleted automatically. 34 devices every 3
    (PostgreSQL 17 tools).
 3. Run `secrets` with the new address, change `DATABASE_URL` on Vercel, then `release`. Everyone signs in again.
 
-**The server:** nothing on it is irreplaceable. Quickest is a new one: remove the protection and the stack, `deploy`,
-change the two domain settings, `release`. The bucket stays; import or empty it first, since its name is taken. The
-daily copies (EC2, Snapshots) are for looking up old files.
+**The database on the server:** stop the console (`systemctl stop kgp-api`), make the database empty
+(`docker exec kgp-db psql -U kgp -d postgres -c 'DROP DATABASE kgp WITH (FORCE)' -c 'CREATE DATABASE kgp'`), then
+`docker exec -i kgp-db pg_restore -U kgp -d kgp --no-owner --schema=public --exit-on-error < file.dump`, and start
+`kgp-api`. Look first whether the present data is really lost: this replaces it.
+
+**The server:** when the database is on it, make a new server from the newest daily copy (EC2, Snapshots), or a new empty
+one and restore the newest file from the bucket. Up to a day of readings can be missing; users, devices, settings,
+commands and the audit log are copied every hour (`database/small/`).
 
 Practise the database restore once before going live, and then twice a year.
 

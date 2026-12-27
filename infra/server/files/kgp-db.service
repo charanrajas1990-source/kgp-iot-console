@@ -1,0 +1,20 @@
+[Unit]
+Description=KGP console: database (PostgreSQL), reachable from this server only
+After=network-online.target docker.service
+Before=kgp-api.service kgp-broker.service
+Wants=network-online.target
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+TimeoutStopSec=100
+ExecStartPre=-/usr/bin/docker stop -t 80 kgp-db
+ExecStartPre=-/usr/bin/docker rm -f kgp-db
+ExecStart=/usr/bin/docker run --rm --name kgp-db --network host --log-driver journald --security-opt no-new-privileges --cap-drop ALL --user 70:70 --read-only --tmpfs /tmp --tmpfs /var/run/postgresql:uid=70,gid=70,mode=0775 --shm-size 128m --memory 600m -e POSTGRES_USER=kgp -e POSTGRES_DB=kgp -e POSTGRES_PASSWORD_FILE=/run/db-password -e PGDATA=/data/pg -v /etc/kgp/db-password:/run/db-password:ro -v /var/lib/kgp/db:/data public.ecr.aws/docker/library/postgres:17-alpine -c listen_addresses=127.0.0.1 -c max_connections=60 -c shared_buffers=192MB -c effective_cache_size=600MB -c work_mem=8MB -c maintenance_work_mem=64MB -c max_wal_size=1GB -c wal_compression=on -c random_page_cost=1.1 -c autovacuum_vacuum_scale_factor=0.05 -c log_min_duration_statement=2000
+ExecStop=/usr/bin/docker stop -t 80 kgp-db
+
+[Install]
+WantedBy=multi-user.target

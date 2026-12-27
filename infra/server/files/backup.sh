@@ -11,11 +11,13 @@ umask 077
 work=$(mktemp -d /var/lib/kgp/backup-XXXXXX); trap 'rm -rf "$work"' EXIT; chown 1000:1000 "$work"
 # The pooler's session port (5432): a copy needs one steady connection. The address goes in by file, not on the command line.
 docker run --rm --network host --user 1000:1000 --env-file /etc/kgp/server.env -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/app/supabase-ca.pem \
-  -v /opt/kgp/current:/app:ro -v "$work:/out" public.ecr.aws/docker/library/postgres:17-alpine sh /app/dump.sh /out/db.dump
-name="database/$(date -u +%Y/%m/kgp-console-%Y%m%dT%H%M%SZ).dump"
+  -v /opt/kgp/current:/app:ro -v "$work:/out" public.ecr.aws/docker/library/postgres:17-alpine sh /app/dump.sh /out/db.dump "${1:-}"
+name="database/${1:+$1/}$(date -u +%Y/%m/kgp-console-%Y%m%dT%H%M%SZ).dump"
 aws s3 cp --region "$REGION" --only-show-errors "$work/db.dump" "s3://$BUCKET/$name"
 size=$(stat -c %s "$work/db.dump")
 [ "$(aws s3api head-object --region "$REGION" --bucket "$BUCKET" --key "$name" --query ContentLength --output text)" = "$size" ]
+# The hourly copy (backup.sh small) ends here.
+if [ "${1:-}" = small ]; then echo "hourly copy ready: $name ($size bytes)"; exit 0; fi
 for back in 6 5 4 3 2 1; do
   day=$(TZ=Asia/Kolkata date -d "$back day ago" +%F)
   key="readings/${day:0:4}/${day:5:2}/$day.csv.gz"

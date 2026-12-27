@@ -1,0 +1,6 @@
+[Unit]
+Description=KGP console: every hour
+[Timer]
+OnCalendar=*:20:00
+[Install]
+WantedBy=timers.target

@@ -20,6 +20,8 @@ export interface ServerSettings {
   alarmEmail: string;
   monthlyBudgetUsd: number;
   instanceType: string;
+  /** The database runs on this server instead of Supabase (docs/SERVER.md). */
+  databaseOnServer?: boolean;
   /** Amazon Linux 2023 for arm64, looked up once by `server.mjs init`. */
   ami: string;
 }
@@ -39,6 +41,7 @@ export function serverSettings(ctx: (k: string) => unknown): ServerSettings {
   return {
     webOrigin: need('webOrigin', /^https:\/\/[a-z0-9.-]+$/, 'address of the website, https://app.example.in'),
     ...(ctx('extraWebOrigins') ? { extraWebOrigins: need('extraWebOrigins', /^https:\/\/[a-z0-9.-]+(,https:\/\/[a-z0-9.-]+)*$/, 'other addresses of the website') } : {}),
+    ...(String(ctx('databaseOnServer') ?? '') === 'true' ? { databaseOnServer: true } : {}),
     apiHost: need('apiHost', host, 'name for the API, api.example.in'),
     mqttHost: need('mqttHost', host, 'name for devices, mqtt.example.in'),
     alarmEmail: need('alarmEmail', /^$|^[^@\s"'\\]+@[^@\s"'\\]+\.[^@\s"'\\]+$/, 'who gets alarms'),
@@ -92,7 +95,7 @@ export class ServerStack extends Stack {
     const userData = ec2.UserData.forLinux();
     userData.addCommands(
       'install -d -m 0700 /etc/kgp',
-      `cat > /etc/kgp/site.env <<'X'\nREGION=${this.region}\nBUCKET=${bucket.bucketName}\nPARAMS=${PARAMS}\nNAMESPACE=${NAME}\nWEB_ORIGIN=${s.webOrigin}\n${s.extraWebOrigins ? `EXTRA_WEB_ORIGINS=${s.extraWebOrigins}\n` : ''}API_HOST=${s.apiHost}\nMQTT_HOST=${s.mqttHost}\nX`,
+      `cat > /etc/kgp/site.env <<'X'\nREGION=${this.region}\nBUCKET=${bucket.bucketName}\nPARAMS=${PARAMS}\nNAMESPACE=${NAME}\nWEB_ORIGIN=${s.webOrigin}\n${s.extraWebOrigins ? `EXTRA_WEB_ORIGINS=${s.extraWebOrigins}\n` : ''}API_HOST=${s.apiHost}\nMQTT_HOST=${s.mqttHost}\n${s.databaseOnServer ? 'DATABASE=server\n' : ''}X`,
       readFileSync(new URL('../server/first-boot.sh', import.meta.url), 'utf8').replace(/^#!.*\n/, ''),
     );
     const server = new ec2.Instance(this, 'Server', {
@@ -106,6 +109,9 @@ export class ServerStack extends Stack {
       blockDevices: [{ deviceName: '/dev/xvda', volume: ec2.BlockDeviceVolume.ebs(20, { encrypted: true, volumeType: ec2.EbsDeviceVolumeType.GP3, deleteOnTermination: true }) }],
       propagateTagsToVolumeOnCreation: true,
     });
+    // The database can live on this disk: neither a person nor a change of this definition may delete the server by accident.
+    (server.node.defaultChild as ec2.CfnInstance).disableApiTermination = true;
+    server.applyRemovalPolicy(RemovalPolicy.RETAIN);
     server.node.addDependency(role);
     Tags.of(server).add('Backup', NAME);
     const ip = new ec2.CfnEIP(this, 'Address', { domain: 'vpc', tags: [{ key: 'Name', value: NAME }] });

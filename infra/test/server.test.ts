@@ -48,6 +48,10 @@ describe('the server in AWS', () => {
     });
   });
 
+  it('protects the server, and with it the database, from deletion', () => {
+    t.hasResource('AWS::EC2::Instance', { DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain', Properties: Match.objectLike({ DisableApiTermination: true }) });
+  });
+
   it('keeps the backup bucket private, and when the stack is removed', () => {
     t.hasResource('AWS::S3::Bucket', { DeletionPolicy: 'Retain', Properties: Match.objectLike({ PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true } }) });
   });
@@ -92,11 +96,12 @@ describe('the server\'s own files', () => {
     for (const f of [...readdirSync(files).filter((x) => x.endsWith('.sh')).map((x) => files + x), `${files}../first-boot.sh`]) execFileSync('bash', ['-n', f]);
   });
   it('gives every program only what it needs', () => {
-    for (const f of ['kgp-api', 'kgp-broker', 'kgp-caddy']) {
+    for (const f of ['kgp-api', 'kgp-broker', 'kgp-caddy', 'kgp-db']) {
       const u = readFileSync(`${files}${f}.service`, 'utf8');
       expect(u).toContain('--cap-drop ALL'); expect(u).toContain('no-new-privileges'); expect(u).toContain('Restart=always');
       expect(u).not.toMatch(/--privileged|docker\.sock/);
-      if (f !== 'kgp-caddy') expect(u).toMatch(/--user 1000:1000 --read-only/);
+      if (f !== 'kgp-caddy') expect(u).toMatch(/--user (1000:1000|70:70) --read-only/);
+      if (f === 'kgp-db') expect(u).toContain('listen_addresses=127.0.0.1');
     }
   });
 });
