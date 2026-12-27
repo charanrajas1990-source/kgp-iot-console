@@ -362,7 +362,7 @@ main > :first-child:not(.page-head, .back, :has(> .page-head)) { margin-top: 24p
 .login-town .lm { flex: 0 1 auto; min-width: 0; }
 .login-town .far-bank { left: 0; right: 0; top: auto; bottom: 0; width: 100%; height: 190px; }
 /* The ground the town stands on, with the house rule written on it. */
-.login-side .side-foot { margin: 0 -56px; max-width: none; padding: 16px 56px calc(18px + var(--safe-bottom)); background: #041B1C; font-size: 15px; }
+.login-side .side-foot { margin: 0 -56px; max-width: none; padding: 16px 56px calc(18px + var(--safe-bottom)); background: #162C55; font-size: 15px; }
 .login-main { display: grid; place-items: center; padding: 32px 20px calc(32px + var(--safe-bottom)); }
 .login-form { width: 100%; max-width: 380px; display: grid; gap: 18px; }
 .login-form h2 { font-size: 38px; letter-spacing: -0.01em; }
@@ -539,7 +539,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; }
 .health-line { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14.5px; color: var(--muted); padding: 10px 16px; border-bottom: 1px solid var(--line); }
 
 /* QR label */
-.qr-sheet { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center; padding: 20px; border: 2px solid var(--text); border-radius: var(--r); background: #FFFFFF; color: #14211F; max-width: 560px; }
+.qr-sheet { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center; padding: 20px; border: 2px solid var(--text); border-radius: var(--r); background: #FFFFFF; color: #0F1C34; max-width: 560px; }
 .qr-sheet [role="img"] svg { width: 200px; height: 200px; display: block; }
 .qr-sheet h2 { font-family: var(--font-display); font-size: 26px; font-weight: 600; overflow-wrap: anywhere; }
 .qr-sheet .mono { font-family: var(--font-mono); font-size: 14px; overflow-wrap: anywhere; }
@@ -788,8 +788,8 @@ dialog textarea.input, dialog .input { max-width: 100%; box-sizing: border-box; 
 .pin-online span { background: #1D7A46; }
 .pin-attention span { background: #8A5600; border-radius: 6px; }
 .pin-fault span, .pin-offline span { background: #B3261E; border-radius: 6px; }
-.pin-never span { background: #55605D; }
-.pin-on span { outline: 3px solid #0B5B57; outline-offset: 2px; }
+.pin-never span { background: #4A5670; }
+.pin-on span { outline: 3px solid #235FD0; outline-offset: 2px; }
 .pin:focus-visible { outline: 3px solid var(--brand); outline-offset: -2px; }
 .map-key .pin span { width: 20px; height: 20px; font-size: 13px; }
 @media (max-width: 1000px) {
