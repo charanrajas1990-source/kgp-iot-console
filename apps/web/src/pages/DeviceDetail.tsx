@@ -4,6 +4,8 @@ import { can, formatAgo, formatDateTime, formatTime, secondsText, telemetryTopic
 import { HistoryChart } from '../components/HistoryChart.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Instrument } from '../components/instruments/Instruments.tsx';
+import { Landmark } from '../components/Landmarks.tsx';
+import { landmarkLife } from '../components/Skyline.tsx';
 import { StateTag } from '../components/StateTag.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { ControlPanel } from '../components/ControlPanel.tsx';
@@ -63,9 +65,11 @@ export function DeviceDetail() {
 
   return (
     <>
-      <Link to="/" className="back"><Icon name="back" /> {t('backToFleet')}</Link>
-      <div className="dev-head">
-        <div>
+      <div className="page-head dev-head">
+        <Link to="/" className="back"><Icon name="back" /> {t('backToFleet')}</Link>
+        <div className="dev-id">
+          <Landmark kind={device.typeKey} scale={1.05} life={landmarkLife(s)} />
+          <div>
           <div className="eyebrow">{type.label}</div>
           <h1>{device.name}</h1>
           <div className="dev-meta">
@@ -76,6 +80,7 @@ export function DeviceDetail() {
             {device.simulated && <span className="tag tag-sim">{t('simulated')}</span>}
           </div>
           <div className="topic-line" style={{ marginTop: 6 }}>{t('topic')} {telemetryTopic(device.slug).split('/').map((part, i) => <span key={i}>{i > 0 && <>/<wbr /></>}{part}</span>)}</div>
+          </div>
         </div>
         <div className="dev-status" aria-live="polite">
           <DeviceActions id={device.id} slug={device.slug} vendor={device.vendor} />

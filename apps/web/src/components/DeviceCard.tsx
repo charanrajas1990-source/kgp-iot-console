@@ -4,6 +4,7 @@ import { formatValue, modeWord, type Shown } from '../lib/device.ts';
 import { t } from '../lib/strings.ts';
 import { Icon } from './Icon.tsx';
 import { StateTag } from './StateTag.tsx';
+import { RangeScale } from './instruments/RangeScale.tsx';
 import { TypeIcon } from './TypeIcon.tsx';
 
 /** One device: type icon, name, location, state, main and key readings, network, mode, last seen. */
@@ -36,6 +37,7 @@ export function DeviceCard({ s, now }: { s: Shown; now: Date }) {
           <span className="dcard-seen"><Icon name="clock" size={15} /> {formatAgo(s.lastSeenAt, now)}</span>
         </div>
       </div>
+      <RangeScale s={s} metricKey={key} />
       {more.length > 0 && (
         <dl className="dcard-grid">
           {more.map((m) => {

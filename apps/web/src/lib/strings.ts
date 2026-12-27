@@ -22,6 +22,8 @@ const en = {
   offlineNoCopy: 'This screen was not opened while online on this device, so there is no saved copy. Connect and try again.',
   lastKnownState: 'Last known: {state}',
   offlineNeedsConnection: 'Needs a connection. This comes back when you are online.',
+  serverStarting: 'The server is starting. This can take up to a minute; keep this page open.',
+  serverNoAnswer: 'The server did not answer. Your password was not checked. Wait a moment, then press Sign in again.',
   offlineLogin: 'You are offline. Signing in needs a connection.',
   updateReady: 'A new version of the console is ready.',
   updateReload: 'Reload now',
@@ -42,6 +44,7 @@ const en = {
 
   // login
   loginTitle: 'Sign in',
+  loginHeadline: 'The whole town, on one screen.',
   loginIntro: 'Monitoring for street lights, meters, tanks, motors and more across your sites.',
   email: 'Email',
   password: 'Password',
@@ -63,6 +66,10 @@ const en = {
 
   // overview
   overviewTitle: 'Fleet overview',
+  skyHint: 'One landmark for each kind of device. The mark above it is its worst state right now. Choose one to see those devices.',
+  skyKind: '{online} of {n} reporting.', skyNeeds: '{n} need attention.',
+  skyEmpty: 'This is the town, waiting for its devices. Each kind of device you add takes its place here and shows its live state.',
+  navGroupMain: 'Watch over the town', navGroupRun: 'Automatic control', navGroupManage: 'People and equipment', navGroupRecords: 'Records', navGroupConsole: 'Console',
   overviewLede: '{online} of {total} devices reporting across {sites} sites.',
   overviewAttention: '{n} need attention.',
   overviewAllGood: 'Nothing needs attention right now.',

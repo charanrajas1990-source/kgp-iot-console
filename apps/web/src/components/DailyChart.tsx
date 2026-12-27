@@ -31,7 +31,9 @@ export function DailyChart({ data, decimals, kind = 'line', title, theme }: { da
       data: {
         labels: data.days.map(dayLabel),
         datasets: data.series.map((s, i) => ({
-          label: s.label, data: s.values, borderColor: colors[i % 5], backgroundColor: colors[i % 5], borderWidth: kind === 'bar' ? 0 : 2,
+          label: s.label, data: s.values, backgroundColor: colors[i % 5],
+          // Stacked parts are set apart by a line of the panel's own colour.
+          ...(kind === 'bar' ? { borderColor: css('--surface'), borderWidth: { top: 2 }, borderRadius: 3, maxBarThickness: 22 } : { borderColor: colors[i % 5], borderWidth: 2 }),
           borderDash: DASHES[i % 5], pointStyle: POINTS[i % 5], pointRadius: data.days.length <= 31 ? 3 : 0, spanGaps: false, tension: 0,
           ...(kind === 'bar' ? { stack: s.key === 'solar' ? 'gen' : 'use' } : {}),
         })),

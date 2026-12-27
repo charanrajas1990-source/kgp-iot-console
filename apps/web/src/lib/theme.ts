@@ -15,8 +15,8 @@ export function effectiveTheme(choice: ThemeChoice): 'light' | 'dark' {
 export function applyTheme(choice: ThemeChoice) {
   const eff = effectiveTheme(choice);
   document.documentElement.dataset.theme = eff;
-  // The page sets one colour per system theme for the first paint; after that the chosen theme wins.
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.removeAttribute('media'); m.setAttribute('content', eff === 'dark' ? '#0E1716' : '#FFFFFF'); });
+  // The header is the same deep teal in both themes, and so is the browser's own bar.
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.removeAttribute('media'); m.setAttribute('content', '#07292A'); });
 }
 
 export function saveTheme(choice: ThemeChoice) {

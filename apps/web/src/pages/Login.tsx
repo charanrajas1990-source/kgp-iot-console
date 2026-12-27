@@ -1,40 +1,32 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { AuthOptions } from '@kgp/shared';
+import { FarBank, Landmark } from '../components/Landmarks.tsx';
 import { LogoMark } from '../components/Logo.tsx';
-import { api, ApiError, prepareSealing } from '../lib/api.ts';
+import { api, ApiError, prepareSealing, noAnswer } from '../lib/api.ts';
 import { setOrg, useOrg } from '../lib/org.ts';
 import { useAuth } from '../lib/auth.tsx';
 import { t } from '../lib/strings.ts';
 
-/** A quiet line motif for the brand panel: two lines with stations, like the Overview diagram. */
-function LineMotif() {
-  return (
-    <svg className="login-lines" width="420" height="220" viewBox="0 0 420 220" aria-hidden>
-      <path d="M0 60H420" stroke="currentColor" strokeWidth="2" />
-      <path d="M0 150H420" stroke="currentColor" strokeWidth="2" strokeDasharray="7 6" />
-      <path d="M40 20V200" stroke="currentColor" strokeWidth="2" />
-      {[100, 170, 250, 330].map((x) => <circle key={x} cx={x} cy={60} r="6" fill="currentColor" />)}
-      {[130, 210, 290, 370].map((x) => <circle key={x} className="hollow" cx={x} cy={150} r="6" stroke="currentColor" strokeWidth="2" />)}
-      <rect x="34" y="54" width="12" height="12" fill="currentColor" />
-      <rect x="34" y="144" width="12" height="12" fill="currentColor" />
-    </svg>
-  );
-}
+/** The pieces of the town on the sign-in page, left to right. A drawing: it shows no real state. */
+const TOWN = ['solar', 'tank', 'street_light', 'smart_home', 'rain_wind', 'traffic', 'fleet_gateway', 'building_gateway', 'street_light', 'ev_charger', 'industrial_machine', 'agri_controller', 'motor'];
 
 export function BrandSide() {
   useOrg();
   return (
     <div className="login-side">
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <LogoMark size={40} />
-          <span className="brand-title">{t('appName')}</span>
-        </div>
-        <h1>{t('appSub')}</h1>
+      <div className="login-brand">
+        <LogoMark size={40} />
+        <span className="brand-title">{t('appName')}<small>{t('appSub')}</small></span>
+      </div>
+      <div className="login-say">
+        <h1>{t('loginHeadline')}</h1>
         <p>{t('loginIntro')}</p>
       </div>
-      <LineMotif />
+      <div className="login-town" aria-hidden>
+        <FarBank />
+        <div>{TOWN.map((k, i) => <Landmark key={i} kind={k} scale={1.3} life={{ lit: true, turning: true, level: 0.62, phase: 'green' }} />)}</div>
+      </div>
       <p className="side-foot">{t('loginFooter')}</p>
     </div>
   );
@@ -51,6 +43,13 @@ export function Login() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!busy) return;
+    const id = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(id);
+  }, [busy]);
   const errRef = useRef<HTMLDivElement>(null);
   const [byEmail, setByEmail] = useState<boolean | null>(null);
   useEffect(() => { prepareSealing(); api<AuthOptions>('GET', '/auth/options').then((o) => { setOrg(o.org); setByEmail(o.passwordResetByEmail); }).catch(() => setByEmail(false)); }, []);
@@ -70,8 +69,8 @@ export function Login() {
       if ('challenge' in me) { setChallenge(me.challenge); setPassword(''); return; }
       done(me);
     } catch (err) {
-      setError(err instanceof ApiError && err.code === 'NETWORK' ? t('offlineLogin') : err instanceof ApiError ? err.message : 'Could not sign in. Try again.');
-      setPassword('');
+      setError(noAnswer(err) ? t(navigator.onLine ? 'serverNoAnswer' : 'offlineLogin') : err instanceof ApiError ? err.message : 'Could not sign in. Try again.');
+      if (!noAnswer(err)) setPassword('');
       setTimeout(() => errRef.current?.focus(), 0);
     } finally {
       setBusy(false);
@@ -90,7 +89,7 @@ export function Login() {
     try {
       done(await secondStep(challenge, code.replace(/\s/g, '')));
     } catch (err) {
-      setError(err instanceof ApiError && err.code === 'NETWORK' ? t('offlineLogin') : err instanceof ApiError ? err.message : 'Could not sign in. Try again.');
+      setError(noAnswer(err) ? t(navigator.onLine ? 'serverNoAnswer' : 'offlineLogin') : err instanceof ApiError ? err.message : 'Could not sign in. Try again.');
       setCode('');
       setTimeout(() => errRef.current?.focus(), 0);
     } finally { setBusy(false); }
@@ -136,6 +135,7 @@ export function Login() {
             </div>
           </div>
           <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? t('signingIn') : t('signIn')}</button>
+          <div role="status">{slow && <p className="info-box">{t('serverStarting')}</p>}</div>
           {byEmail === true && <p style={{ fontSize: 15.5, margin: 0 }}><Link to="/forgot-password">{t('forgotLink')}</Link></p>}
           {byEmail === false && <p className="muted" style={{ fontSize: 15.5 }}>{t('forgotHelp')}</p>}
         </form>

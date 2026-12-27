@@ -30,6 +30,22 @@ function getSealKey(): Promise<SealKey & { skewMs: number }> {
     .catch((e: unknown) => { sealKey = undefined; throw e; });
   return sealKey;
 }
+/**
+ * Waits for a server that is starting or restarting: up to a minute, only while this device is online.
+ * Used for signing in only. A command to a device must never be held back and sent later.
+ */
+async function awaitSealKey(): Promise<void> {
+  const until = Date.now() + 60_000;
+  for (;;) {
+    try { await getSealKey(); return; } catch (e) {
+      if (!navigator.onLine || Date.now() > until) throw e;
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+  }
+}
+/** The server did not answer, or something in front of it answered for it. The password was not judged. */
+export const noAnswer = (e: unknown) => e instanceof ApiError && (e.code === 'NETWORK' || e.status === 502 || e.status === 503 || e.status === 504);
+
 /** Fetches the key ahead of time, so signing in does not wait for it. */
 export const prepareSealing = () => { void getSealKey().catch(() => undefined); };
 
@@ -48,6 +64,7 @@ async function protectedRequest(method: string, path: string, body: unknown): Pr
 export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, retried = false): Promise<T> {
   let res: Response;
   try {
+    if (path.startsWith('/auth/login')) await awaitSealKey();
     const guarded = method === 'GET' ? { headers: {}, body } : await protectedRequest(method, path, body);
     res = await fetch(`/api${path}`, {
       method,

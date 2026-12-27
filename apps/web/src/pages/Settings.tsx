@@ -38,6 +38,7 @@ export function Settings() {
       <PageHead title={t('settingsTitle')} lede={t('settingsLede')} />
       <Flash text={flash} />
       {error && <div className="error-box" role="alert" style={{ marginBottom: 16 }}>{error}</div>}
+      <div className="settings-page">
       <OrgForm s={s} onSaved={saved} />
       <section className="panel" style={{ marginTop: 16 }} aria-labelledby="st-email">
         <div className="panel-head"><h2 id="st-email">{t('settingsEmailTitle')}</h2></div>
@@ -97,6 +98,7 @@ export function Settings() {
           <Link className="btn" to="/manage/sites">{t('navSites')}</Link>
         </div>
       </section>
+      </div>
     </>
   );
 }

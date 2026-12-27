@@ -77,11 +77,11 @@ test('device detail: instrument, readings and history', async ({ page }, info) =
   await shot(page, info, 'device-motor');
 });
 
-test('white by default, even on a device set to dark mode', async ({ page }) => {
+test('light by default, even on a device set to dark mode', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(255, 255, 255)');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(247, 250, 249)');
 });
 
 test('dark theme', async ({ page }, info) => {
@@ -104,5 +104,25 @@ test('the Sign in button is always available and explains an empty field', async
   await button.click();
   await expect(page.getByRole('alert')).toHaveText('Enter your email and password, then press Sign in.');
   await expect(page).toHaveURL(/\/login$/);
+  await ctx.close();
+});
+
+test('signing in waits for a server that is starting, and says "offline" only when the device is', async ({ browser }) => {
+  const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  let refused = 0;
+  await page.route('**/api/auth/key', (r) => (refused++ < 3 ? r.fulfill({ status: 503, body: '' }) : r.continue()));
+  // The sign-in itself is answered here, so no attempt is counted against the shared test account.
+  await page.route('**/api/auth/login', (r) => r.fulfill({ status: 503, body: '' }));
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('someone@kgp.test');
+  await page.getByLabel('Password', { exact: true }).fill('not-a-real-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('The server is starting')).toBeVisible({ timeout: 8000 });
+  await expect(page.getByRole('alert')).toContainText('The server did not answer', { timeout: 20_000 });
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('not-a-real-password');
+  await ctx.setOffline(true);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toContainText('You are offline');
   await ctx.close();
 });

@@ -8,13 +8,26 @@ import { live, useLive, useNow } from '../lib/live.ts';
 import { useOffline } from '../lib/offline.ts';
 import { dismissIosHint, iosHintDismissed, isInstalled, isIos } from '../lib/install.ts';
 import { applyUpdate, onUpdateReady, updateReady } from '../lib/sw-register.ts';
-import { t } from '../lib/strings.ts';
+import { t, type StringKey } from '../lib/strings.ts';
 import { applyTheme, effectiveTheme, saveTheme, storedTheme, type ThemeChoice } from '../lib/theme.ts';
 import { Bell } from './Bell.tsx';
 import { Icon } from './Icon.tsx';
 import { LogoMark } from './Logo.tsx';
 
 interface NavItem { to: string; label: string; end?: boolean; count?: number; countWord?: string }
+
+const NAV_ICON: Record<string, string> = {
+  '/': 'overview', '/map': 'map', '/alerts': 'bell', '/analytics': 'chart', '/reports': 'report', '/billing': 'bill', '/manage/devices': 'device',
+  '/schedules': 'calendar', '/automation': 'bolt', '/settings/intervals': 'clock', '/approvals': 'tick', '/updates': 'download', '/manage/discovered': 'radar', '/manage/sites': 'pin',
+  '/manage/users': 'people', '/manage/audit': 'book', '/manage/messages': 'message', '/settings': 'gear', '/roles': 'shield', '/profile': 'person', '/install': 'phone',
+};
+/** The menu in groups, so a page is found by what it is for. */
+const GROUPS: { title: StringKey; to: string[] }[] = [
+  { title: 'navGroupRun', to: ['/schedules', '/automation', '/settings/intervals'] },
+  { title: 'navGroupManage', to: ['/approvals', '/updates', '/manage/discovered', '/manage/sites', '/manage/users'] },
+  { title: 'navGroupRecords', to: ['/manage/audit', '/manage/messages'] },
+  { title: 'navGroupConsole', to: ['/settings', '/roles', '/profile', '/install'] },
+];
 
 /** The screens this person may open. Hidden features and screens their role cannot use are not listed. */
 function navItems(me: Me, discoveredNew: number, activeAlerts: number): { main: NavItem[]; admin: NavItem[] } {
@@ -42,11 +55,12 @@ function navItems(me: Me, discoveredNew: number, activeAlerts: number): { main: 
   return { main, admin };
 }
 
-function NavLinks({ items, onPick }: { items: NavItem[]; onPick?: () => void }) {
+function NavLinks({ items, onPick, icons }: { items: NavItem[]; onPick?: () => void; icons?: boolean }) {
   return (
     <>
       {items.map((i) => (
         <NavLink key={i.to} to={i.to} end={i.end ?? false} onClick={onPick}>
+          {icons && <Icon name={NAV_ICON[i.to] ?? 'list'} size={20} />}
           {i.label}
           {i.count ? <span className="count" aria-label={`, ${i.count} ${i.countWord ?? 'new'}`}>{i.count}</span> : null}
         </NavLink>
@@ -112,7 +126,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a className="skip-link" href="#main">{t('skip')}</a>
       <header className="topbar">
         <Link to="/" className="brand" aria-label={`${t('appName')} ${t('appSub')}, ${t('navOverview')}`}>
-          <LogoMark />
+          <LogoMark size={36} />
           <span className="brand-name">{t('appName')}<small>{t('appSub')}</small></span>
         </Link>
         <nav className="nav" aria-label={t('navMain')}>
@@ -138,10 +152,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
       <div className="menu-panel" id="menu-panel" data-open={menuOpen}>
         <nav aria-label={t('navMain')}>
-          <NavLinks items={nav.main} onPick={() => setMenuOpen(false)} />
-          {nav.admin.length > 0 && <h2>{t('navAdmin')}</h2>}
-          <NavLinks items={nav.admin} onPick={() => setMenuOpen(false)} />
-          {!isInstalled() && <><h2>{t('navApp')}</h2><NavLinks items={[{ to: '/install', label: t('navInstall') }]} onPick={() => setMenuOpen(false)} /></>}
+          <div className="menu-group"><h2>{t('navGroupMain')}</h2><NavLinks icons items={nav.main} onPick={() => setMenuOpen(false)} /></div>
+          {GROUPS.map((g) => {
+            const items = [...nav.admin, ...(isInstalled() ? [] : [{ to: '/install', label: t('navInstall') }])].filter((i) => g.to.includes(i.to));
+            return items.length > 0 && <div className="menu-group" key={g.title}><h2>{t(g.title)}</h2><NavLinks icons items={items} onPick={() => setMenuOpen(false)} /></div>;
+          })}
         </nav>
         <button className="btn theme-menu" onClick={toggleTheme}><Icon name={isDark ? 'sun' : 'moon'} /> {isDark ? t('themeLight') : t('themeDark')}</button>
       </div>

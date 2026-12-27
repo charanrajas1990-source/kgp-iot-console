@@ -5,7 +5,7 @@ import { RebootMany } from '../components/RebootMany.tsx';
 import { useMe } from '../lib/auth.tsx';
 import { NetworkDiagram, type NetworkSite } from '../components/NetworkDiagram.tsx';
 import { Icon, StateSymbol } from '../components/Icon.tsx';
-import { TypeIcon } from '../components/TypeIcon.tsx';
+import { Skyline } from '../components/Skyline.tsx';
 import { DeviceCard } from '../components/DeviceCard.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { rank, shown, type Shown } from '../lib/device.ts';
@@ -88,11 +88,10 @@ export function Overview() {
   const anyFilter = Boolean(site || type || status || network || attention || mode || dq);
 
   const presentTypes = useMemo(() => [...new Set(all.map((s) => s.device.typeKey))].sort((a, b) => (DEVICE_TYPES[a]?.label ?? a).localeCompare(DEVICE_TYPES[b]?.label ?? b)), [all]);
-  const typeCounts = useMemo(() => all.reduce((n, x) => n.set(x.device.typeKey, (n.get(x.device.typeKey) ?? 0) + 1), new Map<string, number>()), [all]);
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head overview-head">
         <div>
           <h1>{t('overviewTitle')}</h1>
           {network_ ? (
@@ -103,7 +102,7 @@ export function Overview() {
           ) : <div className="skeleton" style={{ width: 320, marginTop: 10 }} />}
           {/* Admins add devices from here too; the server checks the role again on save. */}
           {((me.features.deviceManagement && can(me, 'manageDevices')) || (me.features.reboot && can(me, 'bulkCommands') && network_)) && (
-            <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+            <div className="head-actions">
               {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-primary" to="/manage/devices/new"><Icon name="plus" /> {t('addDevice')}</Link>}
               {me.features.reboot && can(me, 'bulkCommands') && network_ && <RebootMany sites={network_.map((x) => ({ id: x.id, name: x.name }))} />}
             </div>
@@ -117,6 +116,7 @@ export function Overview() {
           <div className="ann"><b className="num">{counts.lte}</b><span>{t('annLte')}</span></div>
           <div className={`ann${needs ? ' is-attention' : ''}`}><b className="num">{needs}</b><span><StateSymbol tone="attention" size={10} />{t('annNeeds')}</span></div>
         </div>
+        <Skyline all={network_ ? all : null} type={type} onType={(k) => setParam('type', k)} />
       </div>
 
       {error && !network_ ? (
@@ -129,18 +129,10 @@ export function Overview() {
             <div className="panel panel-body" aria-busy="true"><div className="skeleton" style={{ height: 180 }} /></div>
           )}
 
-          <section className="panel" style={{ marginTop: 16 }} aria-labelledby="devices-title">
+          <section className="panel devices-panel" aria-labelledby="devices-title">
             <div className="panel-head">
               <h2 id="devices-title">{t('devicesTitle')}</h2>
               {fleet && <p className="num">{t('devicesCount', { shown: fleet.devices.length, total: fleet.total })}</p>}
-            </div>
-            <div className="type-strip" role="group" aria-label={t('typeStrip')}>
-              <button type="button" aria-pressed={type === ''} onClick={() => setParam('type', '')}>{t('typeStripAll')} <b className="num">{counts.total}</b></button>
-              {presentTypes.map((k) => (
-                <button key={k} type="button" aria-pressed={type === k} onClick={() => setParam('type', type === k ? '' : k)}>
-                  <TypeIcon name={getType(k)?.icon} size={18} /> {getType(k)?.label ?? k} <b className="num">{typeCounts.get(k)}</b>
-                </button>
-              ))}
             </div>
             <div className="filters" role="search">
               <div className="field field-q">

@@ -155,3 +155,7 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
 59. **The real console runs on Vercel and Supabase in Mumbai** (asked for: no demo, the real one), not on AWS.
     Nothing is simulated. Without a message broker and an always-running receiver no device can report yet, and
     every command is refused with that reason. See README, "The real console on Vercel and Supabase".
+60. **A new look for the whole console** (the client found the first one plain). The header, page titles and
+    sign-in stand on a deep teal deck; the overview has a drawn town with one landmark per device type,
+    fed by live data and working as the type filter. No gradients, glass or glow, as the brief asks. The page
+    behind the white panels is now a very light tint. Chart colours were chosen by a colour-blindness check.

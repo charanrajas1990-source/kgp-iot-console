@@ -15,6 +15,7 @@ import type { AutomationOptions } from './Schedules.tsx';
 const ABOUT: Record<ReportKey, StringKey> = {
   energy: 'repEnergy', uptime: 'repUptime', readings: 'repReadings', alerts: 'repAlerts', commands: 'repCommands', firmware: 'repFirmware', inventory: 'repInventory',
 };
+const SYMBOL: Record<ReportKey, string> = { energy: 'bolt', uptime: 'clock', readings: 'chart', alerts: 'bell', commands: 'play', firmware: 'download', inventory: 'list' };
 const PAGE = 50;
 const istToday = (back = 0) => new Date(Date.now() + 330 * 60_000 - back * 86_400_000).toISOString().slice(0, 10);
 
@@ -24,8 +25,8 @@ export function ReportsHome() {
     <>
       <PageHead title={t('repTitle')} lede={t('repLede')} />
       <ul className="report-list">
-        {REPORT_KEYS.map((k) => <li key={k}><Link to={`/reports/${k}`}><b>{REPORT_TITLES[k]}</b><span>{t(ABOUT[k])}</span></Link></li>)}
-        <li><Link to="/reports/monthly"><b>{t('reportsTitle')}</b><span>{t('repMonthly')}</span></Link></li>
+        {REPORT_KEYS.map((k) => <li key={k}><Link to={`/reports/${k}`}><i><Icon name={SYMBOL[k]} size={24} /></i><b>{REPORT_TITLES[k]}</b><span>{t(ABOUT[k])}</span></Link></li>)}
+        <li><Link to="/reports/monthly"><i><Icon name="calendar" size={24} /></i><b>{t('reportsTitle')}</b><span>{t('repMonthly')}</span></Link></li>
       </ul>
     </>
   );

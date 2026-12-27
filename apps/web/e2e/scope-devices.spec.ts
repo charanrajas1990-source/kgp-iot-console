@@ -85,7 +85,7 @@ test('device list filters by mode and connectivity, and shows the mode', async (
 });
 
 test('device page: mode, device information, one-hour chart and the starter code', async ({ page }, info) => {
-  await page.goto('/');
+  await page.goto('/?q=GUNUPUDI');
   await page.getByRole('link', { name: /Details: GUNUPUDI-STREET-LIGHT/ }).first().click();
   await expect(page.getByRole('heading', { name: 'GUNUPUDI-STREET-LIGHT' })).toBeVisible();
   await expect(page.locator('.mode-chip')).toContainText(/Auto|Manual/);
