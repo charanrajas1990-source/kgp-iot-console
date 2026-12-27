@@ -23,7 +23,7 @@ Nothing that already exists in the account is touched.
 |---|---|
 | Server | 1 × `t4g.small` (2 processors, 2 GB, Amazon Linux 2023), 20 GB encrypted disk, a fixed IP address |
 | Network | Its own small network. Open from outside: 443 (HTTPS), 80 (certificate renewal), 8883 (devices). No SSH |
-| Files | 1 private S3 bucket: releases, and nightly database copies (35 days) |
+| Files | 1 private S3 bucket: releases, nightly database copies (35 days), and all readings day by day (kept) |
 | Copies | The whole server daily, 7 kept |
 | Watching | Every minute: API, broker, receiver, database, disk; and the nightly copy. 6 alarms by email |
 | Cost | A monthly budget that warns at 80 % and when the forecast goes over |
@@ -89,6 +89,14 @@ Session Manager, then:
 - `sudo systemctl restart kgp-api` (or `kgp-broker`, `kgp-caddy`)
 
 All alarms at once usually mean that the server itself is down: look at the instance in EC2.
+
+## Old readings
+
+The console deletes detailed readings after the keeping period (Settings; 90 days unless changed) so that the database
+does not grow for ever. Before that, each finished day is saved in the bucket as `readings/YYYY/MM/YYYY-MM-DD.csv.gz`:
+every reading that arrived that day (India time), with the device's ID, both times and all values. It opens in Excel
+after unpacking. These files are never deleted automatically. 34 devices every 30 seconds make about 2 MB a day, less than
+1 GB a year.
 
 ## Restoring
 

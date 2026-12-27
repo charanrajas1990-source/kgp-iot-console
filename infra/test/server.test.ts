@@ -58,7 +58,7 @@ describe('the server in AWS', () => {
     for (const s of list) if (s.Resource === '*') expect(s.Sid).toBe('ReportHealth');
     expect(JSON.stringify(list.find((s) => s.Sid === 'OwnSettings')!.Resource)).toContain('parameter/kgp-console-server/*');
     expect(list.find((s) => s.Sid === 'NoOtherSettings')!.Effect).toBe('Deny');
-    expect(list.filter((s) => [s.Action].flat().includes('s3:PutObject')).map((s) => JSON.stringify(s.Resource))).toEqual([expect.stringContaining('/database/*')]);
+    expect(list.filter((s) => [s.Action].flat().includes('s3:PutObject')).map((s) => JSON.stringify(s.Resource))).toEqual([expect.stringMatching(/\/database\/\*.*\/readings\/\*/)]);
     expect(list.flatMap((s) => s.Action).join(' ')).not.toMatch(/\*|s3:Delete|iam:/);
   });
 

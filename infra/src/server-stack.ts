@@ -69,6 +69,7 @@ export class ServerStack extends Stack {
       lifecycleRules: [
         { id: 'database-35-days', prefix: 'database/', expiration: Duration.days(35), noncurrentVersionExpiration: Duration.days(7) },
         { id: 'old-releases-90-days', prefix: 'release/', noncurrentVersionExpiration: Duration.days(90) },
+        // readings/ has no end date: these files are what stays when the console deletes old detailed readings.
         { id: 'unfinished', abortIncompleteMultipartUploadAfter: Duration.days(2) },
       ],
     });
@@ -83,7 +84,7 @@ export class ServerStack extends Stack {
     // The managed policy above allows reading every parameter in the account; this server may read only its own.
     role.addToPolicy(new iam.PolicyStatement({ sid: 'NoOtherSettings', effect: iam.Effect.DENY, actions: ['ssm:GetParameter', 'ssm:GetParameters', 'ssm:GetParametersByPath'], notResources: [this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: `${NAME}/*` })] }));
     role.addToPolicy(new iam.PolicyStatement({ sid: 'ReadRelease', actions: ['s3:GetObject'], resources: [bucket.arnForObjects('release/*')] }));
-    role.addToPolicy(new iam.PolicyStatement({ sid: 'WriteCopies', actions: ['s3:PutObject', 's3:GetObject'], resources: [bucket.arnForObjects('database/*')] }));
+    role.addToPolicy(new iam.PolicyStatement({ sid: 'WriteCopies', actions: ['s3:PutObject', 's3:GetObject'], resources: [bucket.arnForObjects('database/*'), bucket.arnForObjects('readings/*')] }));
     role.addToPolicy(new iam.PolicyStatement({ sid: 'FindFiles', actions: ['s3:ListBucket'], resources: [bucket.bucketArn] }));
     role.addToPolicy(new iam.PolicyStatement({ sid: 'ReportHealth', actions: ['cloudwatch:PutMetricData'], resources: ['*'], conditions: { StringEquals: { 'cloudwatch:namespace': NAME } } }));
 
