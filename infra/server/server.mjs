@@ -3,6 +3,7 @@
 // Changes in AWS: deploy (after showing the list and asking), secrets, link, release. The others only read.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -41,6 +42,7 @@ export function addressProblem(v) {
   if (!v) return 'nothing was pasted.';
   if (!/^postgres(ql)?:\/\//.test(v)) return 'it must start with postgresql:// (copy the whole address, not only the password).';
   if (/YOUR-PASSWORD/i.test(v)) return 'it still says YOUR-PASSWORD. Put the real database password there.';
+  if (/…|\.\.\.|xxxx|yourpassword/i.test(v) || /[^\x21-\x7e\s]/.test(v)) return 'this is the example, or a shortened address. Copy the real one with the copy button in Supabase.';
   if (/\s/.test(v)) return 'there is a space or a line break in it.';
   const m = /^postgres(?:ql)?:\/\/([^:@/]+):(.+)@([^@/:]+):(\d+)\/(.+)$/.exec(v);
   if (!m) return 'a part is missing. It must look like postgresql://name:password@address:6543/postgres.';
@@ -48,6 +50,26 @@ export function addressProblem(v) {
   if (/\.supabase\.com$/.test(m[3]) && m[4] !== '6543') return 'this is not the Transaction pooler address (its number is 6543).';
   if (/^db\..*\.supabase\.co$/.test(m[3])) return 'this is the direct address. Choose Transaction pooler.';
   return '';
+}
+
+/** Signs in to the database once, so that only an address that works is saved. Answers what is wrong, without details. */
+export async function cannotConnect(db) {
+  console.log('Checking it with the database…');
+  const { default: pg } = await import(createRequire(join(infra, '..', 'apps', 'api', 'package.json')).resolve('pg'));
+  const ca = readFileSync(join(infra, '..', 'apps', 'api', 'src', 'store', 'supabase-ca.ts'), 'utf8').match(/-----BEGIN[\s\S]+?-----END CERTIFICATE-----/g)?.join('\n');
+  const url = new URL(db);
+  const c = new pg.Client({ host: url.hostname, port: Number(url.port), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), database: url.pathname.slice(1), ssl: { ca, rejectUnauthorized: true }, connectionTimeoutMillis: 15_000 });
+  c.on('error', () => undefined);
+  try {
+    await c.connect();
+    const r = await c.query(`SELECT to_regclass('public."kgp-console-prod-main"') IS NOT NULL AS ok`);
+    return r.rows[0].ok ? '' : 'this database works, but it is not the console\'s: its tables are not there. Check that you opened the right project in Supabase.';
+  } catch (e) {
+    if (e.code === '28P01' || /password/i.test(e.message)) return 'the password is wrong.';
+    if (/tenant|user not found/i.test(e.message)) return 'Supabase does not know this project name. Copy the address again.';
+    if (e.code === 'ENOTFOUND') return 'there is no such address. Copy it again.';
+    return `the database did not answer (${e.code ?? 'no reason given'}).`;
+  } finally { await c.end().catch(() => undefined); }
 }
 
 /** Whose account this is. Stops for the root sign-in, and when the account is not the one chosen at the start. */
@@ -103,12 +125,14 @@ const steps = {
     const s = settings(); account(s);
     let db;
     for (;;) {
-      db = (await askHidden('Paste the database address (Supabase, Transaction pooler) and press Enter. It stays invisible: ')).replace(/^["'\s]+|["'\s]+$/g, '').replace(/:\[([^\]]*)\]@/, ':$1@');
-      const wrong = addressProblem(db);
+      const typed = await askHidden(s.database ? 'Database password (it stays invisible), then Enter: ' : 'Paste the database address (Supabase, Transaction pooler) and press Enter. It stays invisible: ');
+      // With the rest of the address already known, only the password is needed. A whole address works too.
+      db = (s.database && typed && !/^["'\s]*postgres(ql)?:\/\//.test(typed) ? `postgresql://${s.database.user}:${encodeURIComponent(typed)}@${s.database.host}:6543/postgres` : typed).replace(/^["'\s]+|["'\s]+$/g, '').replace(/:\[([^\]]*)\]@/, ':$1@');
+      const wrong = addressProblem(db) || await cannotConnect(db);
       if (!wrong) break;
       console.log(`Not saved: ${wrong} Try again, or press Ctrl+C to stop.\n`);
     }
-    console.log('The address looks complete.');
+    console.log('The database answered: the address and password are right.');
     save('DATABASE_URL', db);
     console.log('\nDone. You can close this tab.');
   },
