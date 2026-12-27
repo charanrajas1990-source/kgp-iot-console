@@ -43,6 +43,14 @@ A request ends after 48 hours if nobody decides. Nobody can approve their own re
 one Admin. **Have at least two Admins**, so that there is always a second person. After a new user is approved, use
 "Reset password" on the Users page to get their one-time password.
 
+## Connecting a new board
+
+1. Device page: download the **starter code**, and choose **Connection password**. Confirm with your own password.
+2. The device's password is shown once. Put it into `DEVICE_PASSWORD` in the code, then load the board.
+3. Lost it, or a board was stolen: make a new one. The old one stops at once.
+
+Give each device its own password. Do not send it by email or keep it in a shared list.
+
 ## Firmware updates
 
 1. In Arduino IDE raise `FW_VERSION` in the device's starter code, then Sketch, Export Compiled Binary.

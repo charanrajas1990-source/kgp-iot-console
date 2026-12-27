@@ -124,7 +124,7 @@ The console runs on DynamoDB or on PostgreSQL with the same code: set `DATABASE_
 
 ## AWS (Phase 7)
 
-`infra/` is the AWS CDK app. Nothing is deployed without approval: see `docs/DEPLOY.md`.
+`infra/` is the AWS CDK app. Nothing is deployed without approval: see `docs/SERVER.md`.
 
 ```bash
 cd infra && node build.mjs     # bundle the four Lambdas (fails if development code gets in)
@@ -190,6 +190,7 @@ Locally, the same thing: `pnpm --filter @kgp/web build && DEMO_PASSWORD=… pnpm
 - `docs/PROMPT_CHANGES.md`: where this build departs from the brief, and why
 - `OPEN_QUESTIONS.md`: facts only the client can give; defaults used until then
 - `docs/HANDOVER.md`: notes for the client, including the fire, smoke and gas statement
-- `docs/DEPLOY.md`: deploying to AWS, rollback, backup restore test, Lambda permissions
+- `docs/SERVER.md`: the console's own server in AWS (broker, receiver, API): setting up, updating, restoring
+- `docs/DEPLOY.md`: the earlier design with AWS IoT Core; deploying to AWS, rollback, backup restore test, Lambda permissions
 - `docs/ADMIN_GUIDE.md`: day-to-day guide for KGP's Admins
 - `docs/COSTS.md`: monthly AWS cost estimate and what changes it

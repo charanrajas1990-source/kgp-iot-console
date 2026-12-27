@@ -158,6 +158,7 @@ All CSV files start with a byte-order mark (Excel shows ₹ correctly) and cells
 | GET / POST | `/updates` (POST needs password and reason; answers 202 `{approval}`) | Admin |
 | GET | `/updates/:id` | Admin |
 | GET | `/fw/:job/:device/:secret` (the download; made for one device and one try, ends with it) | the device |
+| GET / POST | `/manage/devices/:id/connection` (when and by whom the device's broker password was made; POST needs password and reason, makes a new one, answers it once, and disconnects the device) | Admin |
 | GET | `/devices/:id/starter-code`, `/devices/:id/messages` | who may see the device; starter code: Admin, its Vendor |
 
 ## Approvals and notices

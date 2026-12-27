@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SERVER_USER } from './mqtt/topic.ts';
 
 const bool = z
   .string()
@@ -11,8 +12,11 @@ const EnvSchema = z.object({
    * database, no message broker, no email, no AWS.
    */
   APP_ENV: z.enum(['local', 'test', 'production', 'demo']).default('local'),
-  /** Where production runs: behind CloudFront on AWS, or as Vercel Functions on PostgreSQL. */
-  HOSTING: z.enum(['aws', 'vercel']).default('aws'),
+  /**
+   * Where production runs. server: one always-running server with its own broker, on PostgreSQL (client scope 14).
+   * vercel: Vercel Functions on PostgreSQL, without devices. aws: serverless with AWS IoT Core, not in use.
+   */
+  HOSTING: z.enum(['aws', 'vercel', 'server']).default('aws'),
   PORT: z.coerce.number().int().default(3100),
   WEB_ORIGIN: z.string().url().default('http://localhost:5173'),
   /** More addresses the console may be opened from, comma-separated. Local default: the production preview on 4173. */
@@ -61,6 +65,10 @@ const EnvSchema = z.object({
    * start-up by src/aws/runtime.ts, never stored in a file.
    */
   ORIGIN_VERIFY: z.string().min(32).optional(),
+  /** HOSTING=server: this server's own https address. Devices download updates from it. */
+  API_ORIGIN: z.string().regex(/^https:\/\/[a-z0-9.-]+$/, 'API_ORIGIN must be an https address without a path').optional(),
+  /** HOSTING=server: what this server signs in to its own broker with. */
+  BROKER_SERVER_PASSWORD: z.string().min(32).optional(),
   INVOICE_NUMBER_FORMAT: z.string().regex(/\{seq\}/, 'INVOICE_NUMBER_FORMAT must contain {seq}').default('KGP/{fy}/{seq}'),
 });
 
@@ -71,6 +79,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const production = e.APP_ENV === 'production';
   const demo = e.APP_ENV === 'demo';
   const vercel = production && e.HOSTING === 'vercel';
+  const server = production && e.HOSTING === 'server';
   if (demo) {
     // The demo is simulated data by definition, and must never reach a real database or device.
     // Its database is either the in-process emulator or the demo's own AWS tables, never production's.
@@ -94,8 +103,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     if (/^kgp-console-(demo|local)-/.test(e.DDB_TABLE_PREFIX)) throw new Error('HOSTING=vercel may not use the demo or local tables.');
     if (e.PUBLIC_WS_URL || e.ORIGIN_VERIFY) throw new Error('HOSTING=vercel does not use the CloudFront and API Gateway settings.');
   }
+  if (server) {
+    const missing = [!e.DATABASE_URL && 'DATABASE_URL', !env.WEB_ORIGIN?.startsWith('https://') && 'WEB_ORIGIN (https)', !e.API_ORIGIN && 'API_ORIGIN', !e.PUBLIC_WS_URL && 'PUBLIC_WS_URL', !e.ORIGIN_VERIFY && 'ORIGIN_VERIFY', !e.BROKER_SERVER_PASSWORD && 'BROKER_SERVER_PASSWORD'].filter(Boolean);
+    if (missing.length) throw new Error(`HOSTING=server needs ${missing.join(', ')}.`);
+    if (/^kgp-console-(demo|local)-/.test(e.DDB_TABLE_PREFIX)) throw new Error('HOSTING=server may not use the demo or local tables.');
+    if (!/^mqtt:\/\/127\.0\.0\.1:\d+$/.test(e.MQTT_URL)) throw new Error('HOSTING=server talks only to its own broker: MQTT_URL must be mqtt://127.0.0.1:<port>.');
+  }
   if (production && !vercel && !e.ORIGIN_VERIFY && e.REQUIRE_ORIGIN_VERIFY !== 'false') {
-    throw new Error('ORIGIN_VERIFY is required in production (the API only accepts requests through CloudFront).');
+    throw new Error('ORIGIN_VERIFY is required in production (the API only accepts requests that come through the website).');
   }
   if (production && e.DDB_ENDPOINT) {
     throw new Error('DDB_ENDPOINT must not be set in production.');
@@ -105,6 +120,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     env: e.APP_ENV,
     production,
     demo,
+    /** The one always-running server with its own broker. */
+    server,
     /** Outside a laptop, passwords must come encrypted and every change needs a one-time number (scope SEC-02, SEC-03). */
     strictRequests: production || demo,
     approvals: e.APPROVALS === 'on',
@@ -117,6 +134,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     tablePrefix: e.DDB_TABLE_PREFIX,
     postgres: e.DATABASE_URL ? { url: e.DATABASE_URL, caFile: e.DATABASE_CA_FILE, max: e.DATABASE_POOL } : undefined,
     mqttUrl: e.MQTT_URL,
+    ...(server ? { mqttLogin: { username: SERVER_USER, password: e.BROKER_SERVER_PASSWORD! } } : {}),
+    /** Where devices download updates: the server itself, else through the website. */
+    downloadOrigin: e.API_ORIGIN ?? e.WEB_ORIGIN,
     region: e.AWS_REGION,
     telemetryTopicFilter: e.TELEMETRY_TOPIC_FILTER,
     defaultIntervalSec: e.DEFAULT_INTERVAL_SEC,
@@ -125,8 +145,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     sessionIdleMs: e.SESSION_IDLE_HOURS * 3600_000,
     sessionMaxMs: e.SESSION_MAX_DAYS * 24 * 3600_000,
     simulatorEnabled: demo || (!production && e.SIMULATOR_ENABLED),
-    /** In production the IoT Rule invokes ingest; the MQTT bridge only runs locally. */
-    startLocalBridge: !production && !demo && e.START_LOCAL_BRIDGE !== 'false',
+    /** The receiver: on this laptop and on the one server. With AWS IoT Core a rule invokes ingest instead. */
+    startLocalBridge: server || (!production && !demo && e.START_LOCAL_BRIDGE !== 'false'),
     invoiceNumberFormat: e.INVOICE_NUMBER_FORMAT,
     publicWsUrl: e.PUBLIC_WS_URL,
     originVerify: e.ORIGIN_VERIFY,
@@ -149,3 +169,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       : { name: 'kgp_session', secure: false },
   };
 }
+
+/** Whether devices sign in to a broker of ours, with a password made in the console. */
+export const ownBroker = (c: Pick<Config, 'server' | 'production' | 'demo'>) => c.server || (!c.production && !c.demo);

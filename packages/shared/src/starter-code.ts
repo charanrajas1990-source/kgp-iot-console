@@ -28,6 +28,8 @@ export interface StarterOptions {
   commandTopic: string;
   statusTopic: string;
   telemetryTopic: string;
+  /** The public root certificates the server's own certificate is checked against, in PEM. */
+  rootCertificates?: string;
 }
 
 /** Readings get their own prefix, so one named like something else in the file (Smart Home has "mode") cannot clash with it. */
@@ -188,13 +190,13 @@ void followSchedule() {}
  *
  * How to use:
  *  1. Open this file in Arduino IDE (board: ESP32).
- *  2. Fill in the ${wifi ? 'WiFi name and password' : 'SIM APN'} and the broker certificate below.
+ *  2. Fill in the ${wifi ? 'WiFi name and password' : 'SIM APN'} and the connection password below.
  *  3. Complete the lines marked TODO where the real sensor values are read.
  *  4. Upload it to the board once by USB.
  *
  * Updates over the air: raise FW_VERSION, compile, export the .bin file, and upload it on the console's
  * Updates page. One file serves every device of this type: after the first good connection the board keeps
- * its own ID, name, network details and certificates in its memory, and an update does not change them.
+ * its own ID, name, network details and password in its memory, and an update does not change them.
  * To give a board a new identity, choose Tools > Erase All Flash Before Sketch Upload once, and use USB.
  *
  * Libraries: PubSubClient, ArduinoJson (7.x)${wifi ? '' : ', TinyGSM, ESP_SSLClient'}, and Preferences and Update from the ESP32 board package.
@@ -218,25 +220,24 @@ const char* TOPIC_TELEMETRY = "${o.telemetryTopic.replace('{slug}', '{id}')}";
 const char* TOPIC_COMMAND   = "${o.commandTopic.replace('{slug}', '{id}')}";
 const char* TOPIC_STATUS    = "${o.statusTopic.replace('{slug}', '{id}')}";
 
-// TODO: broker CA certificate and this device's certificate and key, as given for this device.
-const char* CA_CERT = "";
-const char* DEVICE_CERT = "";
-const char* DEVICE_KEY = "";
-// TODO: root CA certificate of the console's web address, for downloading updates.
-const char* CONSOLE_CA_CERT = "";
+// TODO: this device's connection password, made on its page in the console (Connection password). Keep it secret.
+const char* DEVICE_PASSWORD = "";
+// The public root certificates the server is checked against, for messages and for updates.
+const char* CA_CERT = ${o.rootCertificates ? `R"PEM(
+${o.rootCertificates.trim()}
+)PEM"` : '""'};
 
 // ---------- Identity ----------
 // What this board really uses: from its memory if it was connected before, else from this file.
 Preferences prefs;
-String idDevice, idName, idCert, idKey${wifi ? ', idWifiName, idWifiPassword' : ', idApn'};
+String idDevice, idName, idPassword${wifi ? ', idWifiName, idWifiPassword' : ', idApn'};
 bool identitySaved = false;
 
 void loadIdentity(${wifi ? 'const char* wifiName, const char* wifiPassword' : 'const char* apn'}) {
   identitySaved = prefs.getBool("saved", false);
   idDevice = identitySaved ? prefs.getString("id") : String(DEVICE_ID);
   idName   = identitySaved ? prefs.getString("name") : String(DEVICE_NAME);
-  idCert   = identitySaved ? prefs.getString("cert") : String(DEVICE_CERT);
-  idKey    = identitySaved ? prefs.getString("key") : String(DEVICE_KEY);
+  idPassword = identitySaved ? prefs.getString("pw") : String(DEVICE_PASSWORD);
 ${wifi ? '  idWifiName     = identitySaved ? prefs.getString("wn") : String(wifiName);\n  idWifiPassword = identitySaved ? prefs.getString("wp") : String(wifiPassword);' : '  idApn = identitySaved ? prefs.getString("apn") : String(apn);'}
 }
 
@@ -244,7 +245,7 @@ ${wifi ? '  idWifiName     = identitySaved ? prefs.getString("wn") : String(wifi
 void saveIdentity() {
   if (identitySaved) return;
   prefs.putString("id", idDevice); prefs.putString("name", idName);
-  prefs.putString("cert", idCert); prefs.putString("key", idKey);
+  prefs.putString("pw", idPassword);
 ${wifi ? '  prefs.putString("wn", idWifiName); prefs.putString("wp", idWifiPassword);' : '  prefs.putString("apn", idApn);'}
   prefs.putBool("saved", true);
   identitySaved = true;
@@ -321,7 +322,7 @@ const char* otaRun() {
   if (!otaUrl.startsWith("https://")) return "address_not_secure";
   int slash = otaUrl.indexOf('/', 8);
   String host = otaUrl.substring(8, slash), path = otaUrl.substring(slash);
-  download.setCACert(CONSOLE_CA_CERT);
+  download.setCACert(CA_CERT);
   if (!download.connect(host.c_str(), 443)) return "download_no_connection";
   download.print("GET " + path + " HTTP/1.0\\r\\nHost: " + host + "\\r\\nConnection: close\\r\\n\\r\\n");
   String line = download.readStringUntil('\\n');
@@ -398,15 +399,13 @@ void onMessage(char* topic, byte* payload, unsigned int length) {
 
 void mqttConnect() {
   net.setCACert(CA_CERT);
-  net.setCertificate(idCert.c_str());
-  net.setPrivateKey(idKey.c_str());
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMessage);
   mqtt.setBufferSize(1024);
   while (!mqtt.connected()) {
     followSchedule();
     networkConnect();
-    if (mqtt.connect(idDevice.c_str())) {
+    if (mqtt.connect(idDevice.c_str(), idDevice.c_str(), idPassword.c_str())) {
       mqtt.subscribe(topicOf(TOPIC_COMMAND).c_str(), 1);
       saveIdentity();
       esp_ota_mark_app_valid_cancel_rollback();  // this version works: keep it

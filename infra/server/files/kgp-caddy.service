@@ -1,0 +1,18 @@
+[Unit]
+Description=KGP console: HTTPS
+After=network-online.target docker.service 
+Wants=network-online.target
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+TimeoutStopSec=20
+ExecStartPre=-/usr/bin/docker rm -f kgp-caddy
+ExecStart=/usr/bin/docker run --rm --name kgp-caddy --network host --log-driver journald --security-opt no-new-privileges --cap-drop ALL --cap-add NET_BIND_SERVICE --cap-add DAC_OVERRIDE --env-file /etc/kgp/site.env -v /opt/kgp/current/Caddyfile:/etc/caddy/Caddyfile:ro -v /var/lib/kgp/caddy:/data public.ecr.aws/docker/library/caddy:2
+ExecStop=/usr/bin/docker stop -t 12 kgp-caddy
+
+[Install]
+WantedBy=multi-user.target

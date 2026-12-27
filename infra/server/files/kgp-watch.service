@@ -1,0 +1,6 @@
+[Unit]
+Description=KGP console: checks every part and reports to CloudWatch
+[Service]
+Type=oneshot
+TimeoutStartSec=55
+ExecStart=/bin/bash /opt/kgp/current/watch.sh

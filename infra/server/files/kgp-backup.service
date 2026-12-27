@@ -1,0 +1,6 @@
+[Unit]
+Description=KGP console: daily copy of the database
+[Service]
+Type=oneshot
+TimeoutStartSec=3600
+ExecStart=/bin/bash /opt/kgp/current/backup.sh

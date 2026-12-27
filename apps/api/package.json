@@ -13,6 +13,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "live-setup": "tsx src/scripts/live-setup.ts",
     "db-setup": "tsx --env-file-if-exists=../../.env src/scripts/db-setup.ts",
+    "server-check": "tsx src/scripts/server-check.ts",
     "load-test": "tsx src/scripts/load-test.ts",
     "restore-test": "tsx --env-file-if-exists=../../.env src/scripts/restore-test.ts",
     "demo-serve": "tsx --env-file-if-exists=../../.env.demo src/demo/serve.ts"
@@ -34,6 +35,7 @@
     "@kgp/shared": "workspace:*",
     "@kgp/simulator": "workspace:*",
     "@vercel/functions": "^4.0.8",
+    "aedes": "^2.2.1",
     "dynalite": "4.0.0",
     "fastify": "^5.6.0",
     "fastify-type-provider-zod": "^7.0.0",

@@ -1,5 +1,8 @@
 # Deploying to AWS
 
+> **Earlier design, not in use.** The client's scope asks for one server with its own broker: see `docs/SERVER.md`.
+> This page describes the alternative with AWS IoT Core and Lambda, which is kept and tested but not deployed.
+
 Nothing in this project deploys by itself. Every step that changes AWS is a command a person runs,
 after the `cdk diff` has been shown to and approved by the project owner.
 

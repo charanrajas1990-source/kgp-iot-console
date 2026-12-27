@@ -1,5 +1,6 @@
 import mqtt, { type MqttClient } from 'mqtt';
 import { ingestTelemetry, type IngestDeps } from '../domain/ingest.ts';
+import type { BrokerLogin } from './publisher.ts';
 import { topicMatches } from './topic.ts';
 
 /** Another topic to listen to, for example device replies on devices/+/status. */
@@ -9,12 +10,12 @@ export interface ExtraSubscription {
 }
 
 /**
- * Local stand-in for the AWS IoT Rules: subscribes to telemetry (and device replies) on the local
- * broker and hands each message to the same functions the Lambdas use. Never runs in production.
+ * The data receiver: subscribes to telemetry and device replies on the broker, and hands each message to
+ * the functions that save it, check limits and tell open screens. Runs on a laptop and on the one server.
  */
-export function startLocalBridge(url: string, filter: string, deps: IngestDeps, log: (msg: string) => void, extra: ExtraSubscription[] = []): Promise<MqttClient> {
+export function startLocalBridge(url: string, filter: string, deps: IngestDeps, log: (msg: string) => void, extra: ExtraSubscription[] = [], login: BrokerLogin = {}): Promise<MqttClient> {
   return new Promise((resolve, reject) => {
-    const client = mqtt.connect(url, { clientId: `kgp-console-bridge-${process.pid}-${Math.random().toString(36).slice(2, 6)}`, reconnectPeriod: 2000, clean: true });
+    const client = mqtt.connect(url, { clientId: `kgp-console-bridge-${process.pid}-${Math.random().toString(36).slice(2, 6)}`, reconnectPeriod: 2000, clean: true, ...login });
     let first = true;
     const filters = [filter, ...extra.map((e) => e.filter)];
     client.on('connect', () => {

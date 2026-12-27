@@ -2,13 +2,14 @@
  * Phase 2: device management, sites, users, discovered devices, audit log and live messages.
  * Every route checks the role first, then the site of each item it touches (in the domain layer).
  */
+import { ownBroker } from '../../config.ts';
 import { randomBytes } from 'node:crypto';
 import { FEATURES, ROLES, type MessageDto } from '@kgp/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { auditCsv, auditPage, queryAudit } from '../../domain/audit-log.ts';
 import {
-  createDevice, deleteDevice, deviceStarterCode, exportDevices, getManagedDevice, importDevices, importTemplate, listManagedDevices, setArchived, updateDevice,
+  createDevice, deleteDevice, deviceStarterCode, exportDevices, connectionInfo, getManagedDevice, newConnectionPassword, importDevices, importTemplate, listManagedDevices, setArchived, updateDevice,
 } from '../../domain/devices.ts';
 import { listDiscovered, setDiscoveredStatus } from '../../domain/discovered.ts';
 import { createSite, deleteSite, listSitesAdmin, updateSite } from '../../domain/sites.ts';
@@ -109,6 +110,16 @@ export const manageRoutes = (deps: AppDeps, approvals: ApprovalDeps): FastifyPlu
       const { principal } = requireRole(req, 'manageDevices');
       return { device: await updateDevice(deps, principal, req.params.id, req.body) };
     });
+    if (ownBroker(deps.config)) {
+      app.get('/manage/devices/:id/connection', { schema: { params: z.object({ id }) } }, async (req) => {
+        const { principal } = requireRole(req, 'manageDevices');
+        return { password: await connectionInfo(deps, principal, req.params.id) };
+      });
+      app.post('/manage/devices/:id/connection', { schema: { params: z.object({ id }), body: confirmBody } }, async (req) => {
+        const { principal } = requireRole(req, 'manageDevices');
+        return newConnectionPassword(deps, principal, req.params.id, req.body);
+      });
+    }
     app.post('/manage/devices/:id/archive', { schema: { params: z.object({ id }) } }, async (req) => {
       const { principal } = requireRole(req, 'manageDevices');
       return { device: await setArchived(deps, principal, req.params.id, true) };

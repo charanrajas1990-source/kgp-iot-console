@@ -1,5 +1,41 @@
 # Monthly cost estimate (AWS)
 
+## The one server (`docs/SERVER.md`), the design of the client's scope
+
+AWS list prices for Mumbai, looked up on 27 December 2026, in US dollars, before GST:
+
+| What | Price | Per month |
+|---|---|---|
+| Server `t4g.small` | $0.0112 an hour | 8.18 |
+| Fixed public IP address | $0.005 an hour | 3.65 |
+| Disk, 20 GB | $0.0912 a GB | 1.82 |
+| Daily server copies, about 10 GB | $0.05 a GB | 0.50 |
+| 6 measurements and 6 alarms | free up to 10 each per account, else $0.30 and $0.10 | 0 to 2.40 |
+| Backup files, emails | | under 1 |
+| Data sent out | first 100 GB free, then $0.1093 a GB | 0 |
+| **Total** | | **about 14 to 18** |
+
+It does not grow with the number of messages. A larger server (`t4g.medium`, 4 GB) adds about $8. Not in this table:
+Supabase and Vercel, which have their own bills.
+
+### The database (Supabase) grows with every reading
+
+Measured: about 750 bytes for each reading. Readings are kept 90 days (`RAW_RETENTION_DAYS`).
+
+| Devices | One reading every | After 90 days | Supabase plan |
+|---|---|---|---|
+| 34 | 30 seconds | 6.6 GB | Pro, $25 a month (8 GB included) |
+| 34 | 5 seconds | 40 GB | Pro, about $29 |
+| 1,000 | 30 seconds | 193 GB | Pro, about $48, plus a larger database computer |
+
+The free plan holds 500 MB: about **a week** for 34 devices every 30 seconds. It also pauses after a week without use.
+So the Pro plan is needed before the devices go live. Sending less often, or keeping raw readings for fewer days, lowers
+this in proportion. Prices from supabase.com, 27 December 2026.
+
+---
+
+# The earlier design with AWS IoT Core
+
 **An estimate, not a quote.** Prices are approximate list prices in USD as I know them; AWS changes
 them and Mumbai (`ap-south-1`) differs a little from US regions. Check with the
 [AWS Pricing Calculator](https://calculator.aws/) before relying on it, and watch the first bill.

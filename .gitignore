@@ -12,6 +12,8 @@ playwright-report
 apps/web/screenshots/*.png
 cdk.out
 cdk.context.json
+dist-server
+infra/server.local.json
 
 # The client's original file names staff and their passwords: kept out of Git.
 reference/

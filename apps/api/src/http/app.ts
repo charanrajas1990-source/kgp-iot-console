@@ -3,6 +3,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import websocket from '@fastify/websocket';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import type { LiveEvent } from '@kgp/shared';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -44,6 +45,8 @@ export interface AppDeps {
   liveLog?: { since(cursor: string | undefined, scope: { siteIds: string[] | '*'; deviceIds?: string[] }): Promise<{ cursor: string; events: LiveEvent[] }> };
   /** The secret the password-sealing key is made from: the same in every server copy. Default: random, for one process. */
   secretSeed?: Buffer;
+  /** On the one server: whether each part works, for monitoring. Only yes or no, no details. */
+  checks?: () => Promise<Record<string, boolean>>;
   /** Off to silence request logs (tests, demo). Default: on, except APP_ENV=test. */
   logger?: boolean;
 }
@@ -101,11 +104,14 @@ export async function buildApp(deps: AppDeps) {
     reply.header('Cache-Control', 'no-store');
   });
 
-  // In AWS every request must come through CloudFront, which adds a secret header. Calls straight to
-  // the API Gateway address are refused, so the viewer address CloudFront sets can be trusted.
+  // On AWS every request must come through the website's host (Vercel, or CloudFront), which adds a secret
+  // header. Direct calls are refused, so the address of the person that host passes on can be trusted.
+  // Open to all on the one server: its health, a device's own update file, and live updates (single-use ticket).
   const verify = deps.config.originVerify ? Buffer.from(deps.config.originVerify) : undefined;
   if (verify) {
     app.addHook('onRequest', async (req, reply) => {
+      const path = req.url.split('?')[0]!;
+      if (deps.config.server && req.method === 'GET' && (path === '/api/health' || path === '/api/ws' || path.startsWith('/api/fw/'))) return;
       const got = req.headers['x-kgp-origin-verify'];
       const b = typeof got === 'string' ? Buffer.from(got) : Buffer.alloc(0);
       if (b.length !== verify.length || !timingSafeEqual(b, verify)) {
@@ -190,7 +196,12 @@ export async function buildApp(deps: AppDeps) {
     req.auth = { ...found, principal: toPrincipal(found.user) };
   });
 
-  app.get('/api/health', async () => ({ ok: true }));
+  app.get('/api/health', async (_req, reply) => {
+    if (!deps.checks) return { ok: true };
+    const parts = await deps.checks();
+    const ok = Object.values(parts).every(Boolean);
+    return reply.status(ok ? 200 : 503).send({ ok, ...parts });
+  });
 
   await app.register(authRoutes(deps), { prefix: '/api' });
   await app.register(fleetRoutes(deps), { prefix: '/api' });
@@ -231,9 +242,15 @@ export function requireRole(req: FastifyRequest, action: Action) {
 /**
  * The person's IP address, for rate limits and the audit log. Behind CloudFront it is the
  * CloudFront-Viewer-Address header ("ip:port"), trusted only because requests without the
- * origin-verify header were already refused. Locally it is the socket address.
+ * origin-verify header were already refused. On the one server it is the address Vercel saw, passed on by
+ * our own web server in x-kgp-client. Locally it is the socket address.
  */
-export function clientIp(req: FastifyRequest, config: Pick<Config, 'originVerify'>): string {
+export function clientIp(req: FastifyRequest, config: Pick<Config, 'originVerify'> & { server?: boolean }): string {
+  if (config.server) {
+    const v = req.headers['x-kgp-client'];
+    const first = typeof v === 'string' ? v.split(',')[0]!.trim() : '';
+    return isIP(first) ? first : req.ip;
+  }
   if (config.originVerify) {
     const v = req.headers['cloudfront-viewer-address'];
     if (typeof v === 'string' && v.includes(':')) return v.slice(0, v.lastIndexOf(':')).replace(/^\[|\]$/g, '');

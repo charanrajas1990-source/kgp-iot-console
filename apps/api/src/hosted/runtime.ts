@@ -23,8 +23,7 @@ import { createNotifier } from '../notify/notifier.ts';
 import { createStores, type Stores } from '../store/index.ts';
 import { Leases } from '../store/leases.ts';
 import { removeExpired } from '../store/postgres.ts';
-
-export const LIVE_TABLE_PREFIX = 'kgp-console-prod-';
+import { LIVE_TABLE_PREFIX } from '../store/db.ts';
 
 export interface HostedApp {
   app: App; stores: Stores; config: Config;

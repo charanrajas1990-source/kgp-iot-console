@@ -1,0 +1,18 @@
+[Unit]
+Description=KGP console: message broker (MQTT)
+After=network-online.target docker.service 
+Wants=network-online.target
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+TimeoutStopSec=20
+ExecStartPre=-/usr/bin/docker rm -f kgp-broker
+ExecStart=/usr/bin/docker run --rm --name kgp-broker --network host --log-driver journald --security-opt no-new-privileges --cap-drop ALL --user 1000:1000 --read-only --tmpfs /tmp --env-file /etc/kgp/server.env -v /opt/kgp/current:/app:ro --memory 500m --ulimit nofile=16384:16384 -v /var/lib/kgp/broker-cert:/cert:ro public.ecr.aws/docker/library/node:24-slim node --max-old-space-size=380 /app/broker.mjs
+ExecStop=/usr/bin/docker stop -t 12 kgp-broker
+
+[Install]
+WantedBy=multi-user.target

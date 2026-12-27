@@ -3,6 +3,9 @@ import { BatchWriteCommand, DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb
 import type { Config } from '../config.ts';
 import { connectPostgres, PostgresDoc, type Sql } from './postgres.ts';
 
+/** Tables of the real console on PostgreSQL. */
+export const LIVE_TABLE_PREFIX = 'kgp-console-prod-';
+
 export interface TableNames {
   main: string;
   telemetry: string;

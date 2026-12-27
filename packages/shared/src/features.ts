@@ -30,6 +30,8 @@ export const FEATURES = {
   intervals: true,
   ota: true,
   approvals: true,
+  /** A broker password for each device. Only where our own broker runs: the one server, and a laptop. */
+  devicePasswords: true,
   firmwareSketch: false,
 } as const;
 

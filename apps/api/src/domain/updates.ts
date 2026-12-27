@@ -24,7 +24,7 @@ import { retentionOf } from './settings.ts';
 import { inspectImage } from './firmware-image.ts';
 
 export interface UpdateDeps extends Omit<CommandDeps, 'config'> {
-  config: Pick<Config, 'commands' | 'webOrigin' | 'rawRetentionDays'>;
+  config: Pick<Config, 'commands' | 'downloadOrigin' | 'rawRetentionDays'>;
   /** Raises or ends the "update failed" alert. */
   onUpdateOutcome?: (d: UpdateDevice, version: string, ok: boolean) => Promise<void>;
 }
@@ -261,7 +261,7 @@ async function begin(deps: UpdateDeps, d: UpdateDevice, job: UpdateJob): Promise
     if (!f) throw new Error('the file is missing');
     await deps.publisher.publish(deps.config.commands.jsonTopic.replace('{slug}', d.slug), JSON.stringify({
       commandId, action: 'ota', version: job.version, size: f.size, sha256: f.sha256, expiresAt: deadline,
-      url: `${deps.config.webOrigin}/api/fw/${job.id}/${d.deviceId}/${secret}`,
+      url: `${deps.config.downloadOrigin}/api/fw/${job.id}/${d.deviceId}/${secret}`,
     }));
   } catch (err) {
     await finish(deps, next, job, 'failed', `Could not be sent: ${(err as Error).message}.`);

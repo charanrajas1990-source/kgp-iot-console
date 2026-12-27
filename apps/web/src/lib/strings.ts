@@ -302,6 +302,8 @@ const en = {
   templateExcel: 'Template (Excel)',
   templateCsv: 'Template (CSV)',
   starterCode: 'Starter code (.ino)',
+  connPassword: 'Connection password', connMake: 'Make password', connMakeNew: 'Replace password', connBody: 'The device signs in with this password. It goes into its code once, before the board is installed.', connExisting: 'A password was made on {when} by {who}. A new one stops the old one at once, and the device goes offline until its code has the new password.',
+  connMadeTitle: 'Password for this device', connMadeBody: 'Copy it now into the device’s code. It cannot be shown again.', connUser: 'Device ID', connCopy: 'Copy password', connCopied: 'Copied', connDone: 'Done',
   range1h: 'Hour',
   infoTitle: 'Device information',
   infoSub: 'As the device last reported it.',

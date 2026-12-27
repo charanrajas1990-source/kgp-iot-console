@@ -10,6 +10,7 @@ import { StateTag } from '../components/StateTag.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { ControlPanel } from '../components/ControlPanel.tsx';
 import { DeviceAlerts } from '../components/DeviceAlerts.tsx';
+import { Dialog } from '../components/Dialog.tsx';
 import { api, ApiError, download } from '../lib/api.ts';
 import { useMe } from '../lib/auth.tsx';
 import { formatValue, modeWord, rangeText, shown } from '../lib/device.ts';
@@ -230,6 +231,34 @@ function DeviceInfo({ device, typeLabel }: { device: FleetDevice; typeLabel: str
 
 const signalWord = (dbm: number) => (dbm >= -70 ? t('signalGood') : dbm >= -85 ? t('signalFair') : t('signalWeak'));
 
+/** The password the device signs in to the broker with. Made here, shown once, never stored as text. */
+function ConnectionPassword({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState<{ madeAt: string; madeByName: string } | null>();
+  const [made, setMade] = useState<{ userName: string; password: string }>();
+  const [copied, setCopied] = useState(false);
+  const start = () => {
+    setInfo(undefined); setCopied(false); setOpen(true);
+    api<{ password: { madeAt: string; madeByName: string } | null }>('GET', `/manage/devices/${id}/connection`).then((r) => setInfo(r.password)).catch(() => undefined);
+  };
+  return (
+    <>
+      <button className="btn btn-quiet" onClick={start}><Icon name="shield" /> {t('connPassword')}</button>
+      <ConfirmDialog open={open} title={t('connPassword')} action={t(info ? 'connMakeNew' : 'connMake')} danger={Boolean(info)} onClose={() => setOpen(false)}
+        body={<>
+          <p style={{ margin: 0 }}>{t('connBody')}</p>
+          {info && <div className="info-box">{t('connExisting', { when: formatDateTime(info.madeAt), who: info.madeByName })}</div>}
+        </>}
+        onConfirm={async (c) => { setMade(await api<{ userName: string; password: string }>('POST', `/manage/devices/${id}/connection`, c)); setOpen(false); }} />
+      <Dialog open={Boolean(made)} title={t('connMadeTitle')} onClose={() => setMade(undefined)}
+        footer={<><button className="btn" onClick={() => { void navigator.clipboard.writeText(made!.password).then(() => setCopied(true), () => undefined); }}>{copied ? t('connCopied') : t('connCopy')}</button><button className="btn btn-primary" onClick={() => setMade(undefined)}>{t('connDone')}</button></>}>
+        <p style={{ margin: 0 }}>{t('connMadeBody')}</p>
+        <dl className="kv"><div><dt>{t('connUser')}</dt><dd className="mono">{made?.userName}</dd></div><div><dt>{t('connPassword')}</dt><dd className="mono">{made?.password}</dd></div></dl>
+      </Dialog>
+    </>
+  );
+}
+
 /** QR label for everyone; starter code for the Admin and the device's vendor; Edit for those who may manage devices. */
 function DeviceActions({ id, slug, vendor }: { id: string; slug: string; vendor?: string | undefined }) {
   const me = useMe();
@@ -239,6 +268,7 @@ function DeviceActions({ id, slug, vendor }: { id: string; slug: string; vendor?
     <div className="toolbar no-print" style={{ justifyContent: 'flex-end', marginBottom: 6 }}>
       {starter && <button className="btn btn-quiet" onClick={() => { setErr(''); download(`/devices/${id}/starter-code`, `${slug}.ino`).catch((e: unknown) => setErr(e instanceof ApiError ? e.message : t('downloadFailed'))); }}><Icon name="download" /> {t('starterCode')}</button>}
       {err && <span className="error-box" role="alert">{err}</span>}
+      {me.features.devicePasswords && can(me, 'manageDevices') && <ConnectionPassword id={id} />}
       {me.features.qrCodes && <Link className="btn btn-quiet" to={`/devices/${id}/qr`}><Icon name="qr" /> {t('qrButton')}</Link>}
       {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-quiet" to={`/manage/devices/${id}/edit`}>{t('editDevice')}</Link>}
     </div>

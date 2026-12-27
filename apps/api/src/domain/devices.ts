@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { rootCertificates } from 'node:tls';
 import {
   can, DEVICE_TYPE_KEYS, getType, SLUG_PATTERN, slugFromName, starterCode, starterFileName,
   intervalPlanProblems, type Confirmation, type DeviceAdmin, type DeviceFile, type DeviceFileRow, type DeviceInput, type ImportResult, type ImportRowResult,
@@ -6,6 +7,9 @@ import {
 import type { Device, DeviceState, DeviceWithState, Site } from '../store/devices.ts';
 import { SlugTakenError } from '../store/devices.ts';
 import type { Stores } from '../store/index.ts';
+import type { CommandPublisher } from '../mqtt/publisher.ts';
+import { SIGN_OUT_TOPIC } from '../mqtt/topic.ts';
+import { deviceSecrets } from '../store/device-secrets.ts';
 import type { AuthedUser } from './auth.ts';
 import { newestFirmware, withUpdateFlag } from './newest-firmware.ts';
 import { confirmed } from './confirm.ts';
@@ -205,6 +209,37 @@ export async function deleteDevice(deps: DomainDeps, actor: AuthedUser, id: stri
   await audit(deps, actor, 'Device deleted', d, `ID ${d.slug} is free again`, 'ok', reason);
 }
 
+/** Ends a device's connection to the broker. Without a broker there is no connection to end. */
+async function signOut(deps: { publisher?: CommandPublisher }, slug: string): Promise<void> {
+  if (!deps.publisher || deps.publisher.unavailable) return;
+  // The broker also asks the database again within half a minute, so a lost message only delays a new sign-in check.
+  await deps.publisher.publish(SIGN_OUT_TOPIC + slug, '').catch(() => undefined);
+}
+
+/** When this device's connection password was made, never the password. */
+export async function connectionInfo(deps: DomainDeps, actor: AuthedUser, id: string) {
+  await loadManaged(deps, actor, id);
+  return deviceSecrets(deps.stores.db).info(id);
+}
+
+/** A new password for the device's broker sign-in. It is returned this once; the old one stops working at once. */
+export async function newConnectionPassword(deps: DomainDeps & { publisher: CommandPublisher }, actor: AuthedUser, id: string, c: Confirmation): Promise<{ userName: string; password: string }> {
+  const d = await loadManaged(deps, actor, id);
+  if (d.archivedAt) throw new ConflictError('This device is archived. Restore it first.');
+  const secrets = deviceSecrets(deps.stores.db);
+  const first = !(await secrets.info(id));
+  const reason = await confirm(deps, actor, c, 'Connection password made', d);
+  const password = randomBytes(24).toString('base64url');
+  const by = await deps.stores.users.get(actor.id);
+  await secrets.put(id, { hash: createHash('sha256').update(password).digest('hex'), madeAt: deps.clock().toISOString(), madeByName: by?.name ?? '' });
+  await signOut(deps, d.slug);
+  await audit(deps, actor, 'Connection password made', d, first ? 'The first one' : 'The old one no longer works', 'ok', reason);
+  return { userName: d.slug, password };
+}
+
+/** Let's Encrypt, which certifies our server: its public root certificates, from the list that comes with Node.js. */
+const ROOTS = rootCertificates.filter((c) => /CN=ISRG Root X[12]$/m.test(new X509Certificate(c).subject)).join('\n');
+
 /** The starter code file for one device (DEV-04/05). */
 export async function deviceStarterCode(deps: DomainDeps & { starter: { mqttHost: string; mqttPort: number }; topics: { command: string; status: string } }, actor: AuthedUser, id: string): Promise<{ fileName: string; text: string }> {
   const d = await deps.stores.devices.getMeta(id);
@@ -212,7 +247,7 @@ export async function deviceStarterCode(deps: DomainDeps & { starter: { mqttHost
   if (actor.role !== 'Admin' && actor.role !== 'Vendor') throw new ForbiddenError('Only an Admin or the device\'s vendor can download its starter code.');
   const text = starterCode(
     { name: d.name, slug: d.slug, typeKey: d.typeKey, network: d.network, intervalSec: d.expectedIntervalSec },
-    { mqttHost: deps.starter.mqttHost, mqttPort: deps.starter.mqttPort, telemetryTopic: 'devices/{slug}/telemetry', commandTopic: deps.topics.command, statusTopic: deps.topics.status },
+    { mqttHost: deps.starter.mqttHost, mqttPort: deps.starter.mqttPort, telemetryTopic: 'devices/{slug}/telemetry', commandTopic: deps.topics.command, statusTopic: deps.topics.status, rootCertificates: ROOTS },
   );
   await audit(deps, actor, 'Starter code downloaded', d);
   return { fileName: starterFileName(d), text };
@@ -222,7 +257,7 @@ export async function deviceStarterCode(deps: DomainDeps & { starter: { mqttHost
  * Archiving keeps the device's history and reserves its topic. Messages from an archived device
  * are not applied; they appear under Discovered devices.
  */
-export async function setArchived(deps: DomainDeps, actor: AuthedUser, id: string, archived: boolean): Promise<DeviceAdmin> {
+export async function setArchived(deps: DomainDeps & { publisher?: CommandPublisher }, actor: AuthedUser, id: string, archived: boolean): Promise<DeviceAdmin> {
   const prev = await loadManaged(deps, actor, id);
   if (Boolean(prev.archivedAt) === archived) throw new ConflictError(archived ? 'This device is already archived.' : 'This device is not archived.');
   const { archivedAt: _a, ...rest } = prev;
@@ -230,6 +265,7 @@ export async function setArchived(deps: DomainDeps, actor: AuthedUser, id: strin
   await deps.stores.devices.update(prev, next);
   if (!archived) await deps.stores.discovered.remove(prev.slug);
   deviceCache.clear();
+  if (archived) await signOut(deps, next.slug);
   await audit(deps, actor, archived ? 'Device archived' : 'Device restored', next);
   const names = await siteNames(deps.stores);
   return toDeviceAdmin(next, names.get(next.siteId) ?? '', (await deps.stores.devices.get(id))?.state);

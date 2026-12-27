@@ -1,0 +1,24 @@
+# HTTPS for the console's API. Certificates come from Let's Encrypt and renew by themselves.
+{
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+	servers {
+		timeouts {
+			read_body 60s
+			read_header 15s
+			idle 5m
+		}
+	}
+}
+{$API_HOST} {
+	request_body {
+		max_size 24MB
+	}
+	header Strict-Transport-Security "max-age=63072000"
+	# The person's address as the website's host saw it. The API believes it only together with the website's secret.
+	request_header X-Kgp-Client {header.X-Forwarded-For}
+	reverse_proxy 127.0.0.1:3100
+}
+# Nothing is served here: this makes Caddy get and renew the certificate the broker uses.
+{$MQTT_HOST} {
+	respond 404
+}

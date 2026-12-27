@@ -1,3 +1,4 @@
+import { ownBroker } from '../../config.ts';
 import { FEATURES, type Me, type SessionDto } from '@kgp/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -16,7 +17,7 @@ export function meFor(deps: AppDeps, user: User, session: Session, settings: Set
     ...(user.deviceIds?.length ? { deviceIds: user.deviceIds } : {}), ...(user.vendor ? { vendor: user.vendor } : {}), ...(user.phone ? { phone: user.phone } : {}),
     mustChangePassword: user.mustChangePassword, twoStep: Boolean(user.totpSecret), mustSetUpTwoStep: Boolean(settings.requireTwoStep) && !user.totpSecret,
     csrfToken: session.csrfToken,
-    features: { ...FEATURES, email: FEATURES.email && deps.notifier.email.configured, devOutbox: !deps.config.production && deps.config.email.transport === 'outbox' },
+    features: { ...FEATURES, devicePasswords: FEATURES.devicePasswords && ownBroker(deps.config), email: FEATURES.email && deps.notifier.email.configured, devOutbox: !deps.config.production && deps.config.email.transport === 'outbox' },
     environment: deps.config.env, simulated: deps.config.simulatorEnabled,
     approvals: deps.config.approvals, org: orgOf(settings), ...(deps.notifier.push ? { pushKey: deps.notifier.push.publicKey } : {}),
   };
