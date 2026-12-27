@@ -11,6 +11,7 @@
     "dev": "node tools/dev.mjs",
     "seed": "pnpm --filter @kgp/api seed",
     "create-admin": "pnpm --filter @kgp/api create-admin",
+    "live-setup": "pnpm -s --filter @kgp/api live-setup",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:postgres": "TEST_DB=postgres vitest run apps/api",

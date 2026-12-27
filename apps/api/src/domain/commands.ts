@@ -72,7 +72,8 @@ function actionCheck(d: DeviceWithState, type: DeviceTypeDef, action: CommandAct
   return undefined;
 }
 
-function blockedReason(d: DeviceWithState, now: Date): string | undefined {
+function blockedReason(deps: Pick<CommandDeps, 'publisher'>, d: DeviceWithState, now: Date): string | undefined {
+  if (deps.publisher.unavailable) return deps.publisher.unavailable;
   const conn = connectivity(d.state.lastSeenAt, expectedIntervalAt(d.device, now), now);
   if (conn === 'never') return 'This device has never reported, so it cannot be controlled yet.';
   if (conn === 'offline') return 'Controls are off while the device is offline. Commands are never queued for later.';
@@ -93,7 +94,7 @@ export async function controlInfo(deps: CommandDeps, user: User, deviceId: strin
   if (!type) throw new NotFoundError('Unknown device type.');
   const recent = (await deps.stores.commands.forDevice(d.device.id, 20)).map(toCommandDto);
   const pending = recent.find((c) => c.status === 'sending' || c.status === 'waiting');
-  const blocked = blockedReason(d, now);
+  const blocked = blockedReason(deps, d, now);
   const list: CommandAction[] = [...(type.controllable ? (['auto', 'on', 'off'] as const) : []), ...(FEATURES.reboot && d.device.capabilities.reboot ? (['reboot'] as const) : [])];
   const actions: ControlActionInfo[] = list.map((a) => {
     const why = actionCheck(d, type, a, now);
@@ -152,7 +153,7 @@ async function dispatch(deps: CommandDeps, user: Pick<User, 'id' | 'name'>, d: D
     });
     throw err;
   };
-  const blocked = blockedReason(d, now);
+  const blocked = blockedReason(deps, d, now);
   if (blocked) return deny(blocked, new ConflictError(blocked));
   const why = actionCheck(d, type, action, now);
   if (why) return deny(why, new ConflictError(why));
@@ -292,7 +293,7 @@ export async function rebootCandidates(deps: CommandDeps, user: User, siteId?: s
   const { devices } = await visibleDevicesWithSites(deps.stores, p);
   return devices.map((x) => x.device).filter((d) => (!siteId || d.device.siteId === siteId) && can(p, 'bulkCommands', d.device)).filter((d) => {
     const type = getType(d.device.typeKey);
-    return !d.device.archivedAt && type && !blockedReason(d, now) && !actionCheck(d, type, 'reboot', now);
+    return !d.device.archivedAt && type && !blockedReason(deps, d, now) && !actionCheck(d, type, 'reboot', now);
   }).sort((a, b) => a.device.name.localeCompare(b.device.name));
 }
 

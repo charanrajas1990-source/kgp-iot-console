@@ -35,7 +35,7 @@ describe('expressions', () => {
 
 describe('settings', () => {
   it('the demo may only use its own tables, and two databases at once are refused', () => {
-    expect(() => loadConfig({ APP_ENV: 'demo', DDB_TABLE_PREFIX: 'kgp-console-', DATABASE_URL: 'postgresql://x/y' })).toThrow(/kgp-console-demo-/);
+    expect(() => loadConfig({ APP_ENV: 'demo', DDB_TABLE_PREFIX: 'kgp-console-' })).toThrow(/kgp-console-demo-/);
     expect(() => loadConfig({ APP_ENV: 'test', DDB_ENDPOINT: 'http://127.0.0.1:1', DATABASE_URL: 'postgresql://x/y' })).toThrow(/not both/);
   });
 });

@@ -150,6 +150,7 @@ export async function planUpdate(deps: Pick<UpdateDeps, 'stores' | 'clock'>, use
 
 /** Creates the job and starts it, after the password and reason or the approval. */
 export async function startUpdate(deps: UpdateDeps, user: User, input: UpdateInput, c: Confirmation, approvalId?: string): Promise<UpdateJobDto> {
+  if (deps.publisher.unavailable) throw new ConflictError(deps.publisher.unavailable);
   const { f, chosen, test } = await planUpdate(deps, user, input);
   const reason = await confirmed(deps, user.id, c, { action: 'Update pushed' }, 'Nothing was sent.');
   const now = deps.clock().toISOString();

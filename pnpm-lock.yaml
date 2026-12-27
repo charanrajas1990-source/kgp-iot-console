@@ -71,9 +71,6 @@ importers:
       '@vercel/functions':
         specifier: ^4.0.8
         version: 4.0.8(@aws-sdk/credential-provider-web-identity@3.973.2)(ws@8.23.4)
-      '@vercel/oidc-aws-credentials-provider':
-        specifier: ^4.0.8
-        version: 4.0.8
       dynalite:
         specifier: 4.0.0
         version: 4.0.0
@@ -1569,10 +1566,6 @@ packages:
         optional: true
       ws:
         optional: true
-
-  '@vercel/oidc-aws-credentials-provider@4.0.8':
-    resolution: {integrity: sha512-tzIs7ZkwqANDaatt0n17JwlQgypc5hSzI8q1L3MIcrmMVw6aHLrPqiJifYFTekhUDgahYWGfJpHHr70s0w3H9Q==}
-    engines: {node: '>= 22'}
 
   '@vercel/oidc@6.0.8':
     resolution: {integrity: sha512-bP/o0Uv2viZ8hy9sz+aRDszVC49Jr9Z1gGfpBuRLCJSmXVHuXa2GOE1R+zgHjw9NTEd0KwFm6GPK7KXEdWitCg==}
@@ -5165,11 +5158,6 @@ snapshots:
     optionalDependencies:
       '@aws-sdk/credential-provider-web-identity': 3.973.2
       ws: 8.23.4
-
-  '@vercel/oidc-aws-credentials-provider@4.0.8':
-    dependencies:
-      '@aws-sdk/credential-provider-web-identity': 3.973.2
-      '@vercel/oidc': 6.0.8
 
   '@vercel/oidc@6.0.8':
     dependencies:

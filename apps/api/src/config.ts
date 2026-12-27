@@ -7,10 +7,12 @@ const bool = z
 
 const EnvSchema = z.object({
   /**
-   * local/test: a laptop. production: AWS. demo: the hosted demo (Vercel) — simulated devices only,
-   * an in-memory database inside the function, no message broker, no email, no AWS.
+   * local/test: a laptop. production: the real console. demo: simulated devices only, an in-memory
+   * database, no message broker, no email, no AWS.
    */
   APP_ENV: z.enum(['local', 'test', 'production', 'demo']).default('local'),
+  /** Where production runs: behind CloudFront on AWS, or as Vercel Functions on PostgreSQL. */
+  HOSTING: z.enum(['aws', 'vercel']).default('aws'),
   PORT: z.coerce.number().int().default(3100),
   WEB_ORIGIN: z.string().url().default('http://localhost:5173'),
   /** More addresses the console may be opened from, comma-separated. Local default: the production preview on 4173. */
@@ -68,9 +70,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const e = EnvSchema.parse(env);
   const production = e.APP_ENV === 'production';
   const demo = e.APP_ENV === 'demo';
+  const vercel = production && e.HOSTING === 'vercel';
   if (demo) {
     // The demo is simulated data by definition, and must never reach a real database or device.
     // Its database is either the in-process emulator or the demo's own AWS tables, never production's.
+    if (e.DATABASE_URL) throw new Error('APP_ENV=demo never uses DATABASE_URL: that is the real console.');
     if (e.DDB_ENDPOINT && !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.DDB_ENDPOINT)) throw new Error('APP_ENV=demo uses the in-process database (http://127.0.0.1:<port>) or AWS, nothing else.');
     if (!e.DDB_TABLE_PREFIX.startsWith('kgp-console-demo-')) throw new Error('APP_ENV=demo may only use tables named kgp-console-demo-*.');
     if (e.EMAIL_TRANSPORT && e.EMAIL_TRANSPORT !== 'off') throw new Error('APP_ENV=demo sends no email.');
@@ -84,7 +88,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   if (production && emailTransport === 'outbox') {
     throw new Error('EMAIL_TRANSPORT=outbox is for development only. Use ses or off in production.');
   }
-  if (production && !e.ORIGIN_VERIFY && e.REQUIRE_ORIGIN_VERIFY !== 'false') {
+  if (vercel) {
+    if (!e.DATABASE_URL) throw new Error('HOSTING=vercel needs DATABASE_URL (PostgreSQL).');
+    if (!env.WEB_ORIGIN?.startsWith('https://')) throw new Error('HOSTING=vercel needs WEB_ORIGIN, the https address of the console.');
+    if (/^kgp-console-(demo|local)-/.test(e.DDB_TABLE_PREFIX)) throw new Error('HOSTING=vercel may not use the demo or local tables.');
+    if (e.PUBLIC_WS_URL || e.ORIGIN_VERIFY) throw new Error('HOSTING=vercel does not use the CloudFront and API Gateway settings.');
+  }
+  if (production && !vercel && !e.ORIGIN_VERIFY && e.REQUIRE_ORIGIN_VERIFY !== 'false') {
     throw new Error('ORIGIN_VERIFY is required in production (the API only accepts requests through CloudFront).');
   }
   if (production && e.DDB_ENDPOINT) {

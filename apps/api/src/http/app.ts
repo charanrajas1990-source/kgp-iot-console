@@ -40,8 +40,8 @@ export interface AppDeps {
   notifier: Notifier;
   /** Demo only: brings the simulated devices up to date before each request (see src/demo). */
   beforeRequest?: () => Promise<void>;
-  /** Demo only: live updates as shared rows that browsers poll (see src/demo/shared.ts). */
-  demoLive?: { since(cursor: string | undefined, scope: { siteIds: string[] | '*'; deviceIds?: string[] }): Promise<{ cursor: string; events: LiveEvent[] }> };
+  /** Where no WebSocket can stay open (Vercel, the demo): live updates as shared rows that browsers ask for (src/live/shared-log.ts). */
+  liveLog?: { since(cursor: string | undefined, scope: { siteIds: string[] | '*'; deviceIds?: string[] }): Promise<{ cursor: string; events: LiveEvent[] }> };
   /** The secret the password-sealing key is made from: the same in every server copy. Default: random, for one process. */
   secretSeed?: Buffer;
   /** Off to silence request logs (tests, demo). Default: on, except APP_ENV=test. */

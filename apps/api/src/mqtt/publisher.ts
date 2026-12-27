@@ -12,6 +12,15 @@ export interface CommandPublisher {
   publish(topic: string, payload: string): Promise<void>;
   /** Whether the broker connection is up. Missing where AWS manages it. */
   connected?(): boolean;
+  /** Set when this server has no way to reach devices at all: the reason, shown instead of trying. */
+  readonly unavailable?: string;
+}
+
+/** A server without a message broker. It never pretends: every command and update is refused with the reason. */
+export class NoBroker implements CommandPublisher {
+  readonly unavailable = 'The message broker is not connected yet, so nothing can be sent to devices.';
+  async publish(): Promise<void> { throw new Error('no message broker is connected'); }
+  connected(): boolean { return false; }
 }
 
 export class MqttCommandPublisher implements CommandPublisher {

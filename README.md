@@ -134,6 +134,34 @@ npx cdk synth --quiet -c iotDataEndpoint=xxxx-ats.iot.ap-south-1.amazonaws.com  
 `pnpm test` includes the stack tests (names, no IoT things/certificates/policies, least privilege,
 append-only audit log, headers, alarms, budget) and the AWS handler tests against the local database.
 
+## The real console on Vercel and Supabase (Mumbai)
+
+https://kgp-iot-console.vercel.app. Every push to `main` deploys: Vercel runs `node infra/vercel-build.mjs`. The API
+runs as Vercel Functions in Mumbai (`bom1`) on one PostgreSQL in Supabase Mumbai. Nothing is simulated; the build
+stops if demo or simulator code gets in.
+
+First time:
+
+1. `pnpm live-setup` in a terminal. It asks for the database address and password (hidden, kept in no file), makes
+   the tables and the first Admin, shows that person's one-time password once, and copies the address.
+2. Vercel, Settings, Environment Variables: add `DATABASE_URL` for **Production only**, marked Sensitive. Remove
+   `DEMO_BACKEND_URL` and `DEMO_PASSWORD`. Keep `ENABLE_EXPERIMENTAL_COREPACK=1`.
+3. Redeploy, sign in, choose a new password, then add the sites, a second Admin and the devices.
+
+While `DEMO_BACKEND_URL` is set, Vercel serves only the pages and passes `/api` to the demo on Render. If neither it
+nor `DATABASE_URL` is set, the build fails and the site stays as it was. Preview deployments never open the database.
+
+What this set-up does not do:
+
+- **Devices cannot report or be switched.** That needs a message broker and a receiver that is always running
+  (client scope 14, DEP-02). Vercel cannot hold that connection. Until then devices say "Waiting for first data"
+  and commands are refused with the reason.
+- **Timed jobs run only while someone uses the console** (expired requests, data clean-up).
+- **No email.** `EMAIL_TRANSPORT` is off.
+- **Free Supabase plan:** 500 MB, paused after about a week without use, no daily backups (the scope asks for them, DEP-06).
+
+If the database password changes, update `DATABASE_URL` and redeploy; phones must then turn notifications on again.
+
 ## Hosted demo
 
 A **demo with simulated devices only**, for showing the console without the client's AWS setup. It is
@@ -143,7 +171,7 @@ email, AWS console settings and any database table not named `kgp-console-demo-*
 Accounts: `admin@`, `approver@` (a second Admin, who agrees to important actions), `vendor@`, `operator@` (two sites only) and `viewer@demo.kgp.invalid`, all with the password
 in `DEMO_PASSWORD` (12+ characters; kept in `.env.demo` locally, never committed).
 
-### On one free server (recommended): Render
+### On one free server: Render
 
 `render.yaml` describes a free Render web service. One process holds the database emulator in memory,
 the API and the web pages, so everyone sees the same data. On the free plan the server sleeps after
@@ -154,37 +182,6 @@ about 15 minutes without visitors; the next visit takes about a minute and the d
 3. Render builds and starts it at `https://kgp-console-demo.onrender.com` (or the name it shows).
 
 Locally, the same thing: `pnpm --filter @kgp/web build && DEMO_PASSWORD=… pnpm --filter @kgp/api demo-serve`.
-
-### On Vercel (https://kgp-iot-console.vercel.app)
-
-Every push to `main` on GitHub deploys automatically: Vercel runs `node infra/vercel-build.mjs` (see
-`vercel.json`) and publishes the result. Pushes to other branches make preview deployments behind
-Vercel's sign-in. Settings on Vercel: `DEMO_PASSWORD` (sensitive) and `ENABLE_EXPERIMENTAL_COREPACK=1`
-(so Vercel uses the pnpm version in `package.json`). By hand: `node infra/vercel-build.mjs && vercel deploy --prebuilt --prod`.
-
-**Set up now:** Vercel has `DEMO_BACKEND_URL=https://kgp-console-demo.onrender.com`, so it serves only
-the pages and passes every `/api` request to the one Render server above. Visitors keep using the
-Vercel address and all share one copy of the data. Remove that setting (and redeploy) to go back to
-the API running as Vercel Functions, where each copy keeps its own data.
-
-### On Vercel in Mumbai with Supabase (code ready, not switched on)
-
-With `DATABASE_URL` set and `DEMO_BACKEND_URL` removed, the API runs as Vercel Functions in Mumbai (`bom1`)
-and every copy shares one PostgreSQL. Use a **new** Supabase project in Mumbai (`ap-south-1`), for the demo only.
-
-1. Supabase: the project's **Connect** button, **Transaction pooler** (port 6543); copy the address and put the database password in it.
-2. Vercel, Settings, Environment Variables: add `DATABASE_URL` (sensitive) with that address, remove `DEMO_BACKEND_URL`.
-3. Redeploy. The first visit makes the `kgp-console-demo-*` tables and fills them; later visits reuse them.
-
-To go back, set `DEMO_BACKEND_URL` again and redeploy. The free Supabase plan holds 500 MB, pauses a project
-after about a week without use, and allows two active projects. `MESSAGE_LOG_DAYS` (1 to 7) limits the message log.
-
-### On Vercel with shared AWS tables (needs a paid AWS account)
-
-Vercel runs several copies of the function, so the in-memory demo signs people out at random there.
-`apps/api/src/demo/vercel.ts` instead keeps everything in the demo's own DynamoDB tables, reached
-through Vercel OIDC for a role limited to those tables. Not set up: it needs an AWS account.
-`apps/api/test/demo.test.ts` runs two copies on one database to prove the shared version.
 
 ## Documents
 

@@ -152,3 +152,6 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
     Production still refuses simulated devices.
 58. **The client's reference HTML is not in Git.** It lists staff email addresses and passwords, and
     the repository is public. It stays in the local `reference/` folder.
+59. **The real console runs on Vercel and Supabase in Mumbai** (asked for: no demo, the real one), not on AWS.
+    Nothing is simulated. Without a message broker and an always-running receiver no device can report yet, and
+    every command is refused with that reason. See README, "The real console on Vercel and Supabase".

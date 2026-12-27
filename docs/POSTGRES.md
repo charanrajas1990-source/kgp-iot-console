@@ -12,12 +12,14 @@ pnpm --filter @kgp/local-infra postgres     # a real PostgreSQL on 127.0.0.1:543
 
 Then in `.env` set `DATABASE_URL` as shown in `.env.example`, and leave `DDB_ENDPOINT` out.
 
-## Set up on Supabase (nothing has been created there yet)
+## Set up on Supabase
 
-1. The client creates the project in the Mumbai region (`ap-south-1`) in their own account.
-2. Put the connection string in the server's secret store as `DATABASE_URL`, never in a file under Git.
-   Save the project's certificate on the server and set `DATABASE_CA_FILE` to it. Away from this computer
-   the connection is always encrypted and the certificate is always checked.
+`pnpm live-setup` does it (README, "The real console on Vercel and Supabase"). By hand:
+
+1. The project must be in the Mumbai region (`ap-south-1`).
+2. Put the connection string in the server's secret store as `DATABASE_URL`, never in a file under Git. Vercel needs
+   the transaction pooler (port 6543). Away from this computer the connection is always encrypted and the
+   certificate is always checked; Supabase's own certificates are built in.
 3. `pnpm --filter @kgp/api db-setup` prints the SQL to read first. Add `--apply` to run it. In production
    the server never changes tables by itself.
 
@@ -32,7 +34,7 @@ Both the direct connection and the transaction pooler work: no write needs a lon
 - **Who may do what** (Admin, Operator, Worker, Vendor, locations) is checked by the server on every request,
   not by the database.
 
-Expired readings and sessions are removed every 10 minutes by the server.
+Expired readings and sessions are removed every 10 minutes by the server (on Vercel: while the console is used).
 
 ## Load test
 

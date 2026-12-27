@@ -7,16 +7,16 @@ import { requireAuth, type AppDeps } from '../app.ts';
 export const liveRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) => {
   const hub = deps.hub;
 
-  // Demo only (Vercel): the browser asks every few seconds instead of keeping a WebSocket open. The
+  // Where the server cannot hold a WebSocket open (Vercel): the browser asks every few seconds instead. The
   // person's sites come from their session on every request, so the site filter is always current.
-  const demoLive = deps.demoLive;
-  if (deps.config.demo && demoLive) {
+  const { liveLog } = deps;
+  if (liveLog) {
     app.post('/live/poll', async (req) => {
       const { user } = requireAuth(req);
       const asked = (req.body as { cursor?: unknown } | undefined)?.cursor;
       const cursor = typeof asked === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z(#[\w-]+)?$/.test(asked) ? asked : undefined;
       const deviceIds = await liveDeviceIds(deps.stores, user);
-      const r = await demoLive.since(cursor, { siteIds: user.siteIds, ...(deviceIds ? { deviceIds } : {}) });
+      const r = await liveLog.since(cursor, { siteIds: user.siteIds, ...(deviceIds ? { deviceIds } : {}) });
       return { cursor: r.cursor, serverTime: deps.clock().toISOString(), events: r.events };
     });
   }
