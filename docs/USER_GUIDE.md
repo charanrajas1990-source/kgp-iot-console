@@ -47,6 +47,11 @@ command or update, or a rule that raised an alert. Choose a type or use the filt
 A device you set to ON or OFF stays that way until somebody changes it. **Auto** follows its schedule and rules. Nothing is
 sent to a device that is offline, and nothing is kept for later.
 
+**Auto with times:** when you choose Auto, an Admin or the device's vendor can set its ON and OFF times in the same window:
+fixed times, or sunrise and sunset; the days of the week; always, or only from a first to a last day. Inside the ON time the
+device switches ON shortly after you choose Auto. After the period it follows its group's schedule again, if there is one. The
+same times can be set, changed and removed under **Schedule and Live view** on the device's page.
+
 **Live view** makes a device report faster for a few minutes. **Reboot** restarts it.
 
 ## Alerts

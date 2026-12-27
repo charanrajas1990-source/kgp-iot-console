@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { formatDateTime, type CommandDto, type CommandStatus, type ControlActionInfo, type ControlInfo, type Connectivity, type DeviceMode } from '@kgp/shared';
+import { can, formatDateTime, type CommandDto, type CommandStatus, type ControlActionInfo, type ControlInfo, type Connectivity, type DeviceMode, type FleetDevice, type ScheduleListDto } from '@kgp/shared';
 import { api, ApiError } from '../lib/api.ts';
 import { useLive, useNow } from '../lib/live.ts';
 import { useOffline } from '../lib/offline.ts';
+import { useMe } from '../lib/auth.tsx';
+import { useLoad } from '../lib/useLoad.ts';
+import { checkTimes, ownSchedule, saveTimes, startTimes, TimesFields, type Times } from './AutoTimes.tsx';
 import { Icon } from './Icon.tsx';
 import { t, type StringKey } from '../lib/strings.ts';
 import { Dialog, FormErrors } from './Dialog.tsx';
@@ -20,7 +23,7 @@ export function CommandStatusText({ c, now }: { c: Pick<CommandDto, 'status' | '
   return <span className={cls}>{c.status === 'waiting' ? t('cmdWaitingFor', { s: left }) : t(WORD[c.status])}</span>;
 }
 
-export function ControlPanel({ deviceId, deviceName, typeLabel, conn, mode }: { deviceId: string; deviceName: string; typeLabel: string; conn: Connectivity; mode?: DeviceMode | undefined }) {
+export function ControlPanel({ deviceId, deviceName, typeLabel, conn, mode, device }: { device: FleetDevice; deviceId: string; deviceName: string; typeLabel: string; conn: Connectivity; mode?: DeviceMode | undefined }) {
   const live = useLive();
   const now = useNow(1000);
   const { offline } = useOffline();
@@ -85,7 +88,7 @@ export function ControlPanel({ deviceId, deviceName, typeLabel, conn, mode }: { 
                     <button type="button" className={`btn ${a.action === 'reboot' ? '' : 'btn-control'}`} {...(a.action === 'reboot' ? {} : { 'aria-pressed': mode === a.action })} disabled={disabled} onClick={() => setPicked(a)} aria-describedby={a.why ? `why-${a.action}` : undefined}>
                       <Icon name={a.action === 'on' ? 'play' : a.action === 'off' ? 'pause' : 'refresh'} /> {a.label}
                     </button>
-                    {!a.why && a.action !== 'reboot' && <small>{t(a.action === 'auto' ? 'ctlAuto' : a.action === 'on' ? 'ctlOn' : 'ctlOff')}</small>}
+                    {!a.why && a.action !== 'reboot' && <small>{a.action === 'auto' && device.scheduleText ? device.scheduleText : t(a.action === 'auto' ? 'ctlAuto' : a.action === 'on' ? 'ctlOn' : 'ctlOff')}</small>}
                     {a.why && <small id={`why-${a.action}`}>{a.why}</small>}
                   </div>
                 );
@@ -106,7 +109,7 @@ export function ControlPanel({ deviceId, deviceName, typeLabel, conn, mode }: { 
       <CommandHistory items={history} now={now} />
       {picked && (
         <SendDialog
-          action={picked} deviceId={deviceId} deviceName={deviceName} typeLabel={typeLabel}
+          action={picked} device={device} deviceId={deviceId} deviceName={deviceName} typeLabel={typeLabel}
           strong={info.strongWarning && picked.action !== 'reboot'}
           onClose={() => setPicked(null)}
           onSent={(c) => { live.commands.set(c.id, c); setCurrent(c); setPicked(null); void load(); }}
@@ -116,8 +119,8 @@ export function ControlPanel({ deviceId, deviceName, typeLabel, conn, mode }: { 
   );
 }
 
-function SendDialog({ action, deviceId, deviceName, typeLabel, strong, onClose, onSent }: {
-  action: ControlActionInfo; deviceId: string; deviceName: string; typeLabel: string; strong: boolean;
+function SendDialog({ action, device, deviceId, deviceName, typeLabel, strong, onClose, onSent }: {
+  action: ControlActionInfo; device: FleetDevice; deviceId: string; deviceName: string; typeLabel: string; strong: boolean;
   onClose: () => void; onSent: (c: CommandDto) => void;
 }) {
   const [reason, setReason] = useState('');
@@ -126,6 +129,17 @@ function SendDialog({ action, deviceId, deviceName, typeLabel, strong, onClose, 
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const errRef = useRef<HTMLDivElement>(null);
+  // Auto needs times to follow: they can be set right here, for this device (scope 1.8).
+  const me = useMe();
+  const isAuto = action.action === 'auto' && me.features.schedules;
+  const schedules = useLoad<ScheduleListDto>(isAuto ? '/schedules' : null);
+  const own = ownSchedule(schedules.data, deviceId);
+  const mayTimes = isAuto && Boolean(schedules.data?.mayEdit) && can(me, 'editSchedules');
+  const [setting, setSetting] = useState<boolean | null>(null);
+  const [times, setTimes] = useState<Times | null>(null);
+  // With no schedule yet, the times are asked for at once.
+  const withTimes = mayTimes && (setting ?? !device.scheduleText);
+  const value = times ?? startTimes(own);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -133,9 +147,11 @@ function SendDialog({ action, deviceId, deviceName, typeLabel, strong, onClose, 
     if (reason.trim().length < 3) problems.push('Write a short reason (at least 3 characters).');
     if (!password) problems.push('Enter your password.');
     if (strong && !accept) problems.push(t('sendWarningAccept'));
+    if (withTimes) problems.push(...checkTimes(value));
     if (problems.length) { setErrors(problems); errRef.current?.focus(); return; }
     setBusy(true); setErrors([]);
     try {
+      if (withTimes) { await saveTimes(device, own, value, { password, reason: reason.trim() }); setSetting(false); schedules.reload(); }
       const r = await api<{ command: CommandDto }>('POST', `/devices/${deviceId}/commands`, { action: action.action, reason, password, ...(strong ? { acceptWarning: true } : {}) });
       onSent(r.command);
     } catch (err) {
@@ -150,6 +166,16 @@ function SendDialog({ action, deviceId, deviceName, typeLabel, strong, onClose, 
       footer={<><button className="btn" type="button" onClick={onClose}>{t('cancel')}</button><button className="btn btn-primary" type="submit" form="send-form" disabled={busy}>{busy ? t('cmdSending') : t('sendButton', { label: action.label })}</button></>}>
       <form id="send-form" className="form" onSubmit={submit} noValidate>
         <div ref={errRef} tabIndex={-1}><FormErrors errors={errors} /></div>
+        {isAuto && (
+          <fieldset className="field auto-times">
+            <legend>{t('atWhich')}</legend>
+            {mayTimes ? <>
+              <label className="check"><input type="radio" name="at-which" checked={!withTimes} onChange={() => setSetting(false)} /> {device.scheduleText ? t('atKeep', { text: device.scheduleText }) : t('atNone')}</label>
+              <label className="check"><input type="radio" name="at-which" checked={withTimes} onChange={() => setSetting(true)} /> {t('atSet')}</label>
+              {withTimes && <TimesFields id="at" value={value} onChange={setTimes} d={device} applies />}
+            </> : <p>{device.scheduleText ? t('atKeep', { text: device.scheduleText }) : t('atNoneAsk')}</p>}
+          </fieldset>
+        )}
         {strong && (
           <div className="warn-box warn-strong">
             <p style={{ margin: 0 }}>{t('sendWarningStrong', { type: typeLabel })}</p>

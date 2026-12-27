@@ -29,6 +29,8 @@ const schedule = z.object({
   on: time, off: time,
   exceptions: z.array(z.object({ date: z.string().max(10), on: time.optional(), off: time.optional(), note: z.string().max(200).optional() })).max(100),
   enabled: z.boolean(),
+  from: z.string().max(10).optional(),
+  until: z.string().max(10).optional(),
   confirm,
 });
 const rule = z.object({

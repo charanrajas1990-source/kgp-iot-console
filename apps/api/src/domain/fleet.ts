@@ -1,6 +1,6 @@
 import { newestFirmware, withUpdateFlag } from './newest-firmware.ts';
 import {
-  can, connectivity, deviceAllowed, devicePlan, expectedIntervalAt, getType, limitBreach, seesEverything, siteAllowed,
+  istDate, can, connectivity, deviceAllowed, devicePlan, expectedIntervalAt, getType, limitBreach, seesEverything, siteAllowed,
   type Connectivity, type DeviceInfo, type FleetDevice, type FleetResponse, type Principal, type SiteDto,
 } from '@kgp/shared';
 import type { AlertRuleShape } from '@kgp/shared';
@@ -36,7 +36,7 @@ export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, r
   const type = getType(d.device.typeKey);
   const every = expectedIntervalAt(d.device, now);
   const conn = connectivity(d.state.lastSeenAt, every, now);
-  const schedule = schedules?.length ? scheduleFor(schedules, d.device) : undefined;
+  const schedule = schedules?.length ? scheduleFor(schedules, d.device, istDate(now)) : undefined;
   const outOfRange: FleetDevice['outOfRange'] = [];
   const limit = rule ? (rule.enabled ? rule.limit : undefined) : type?.limit;
   // Only judge readings while the device is reporting; an old value is not a current fault.

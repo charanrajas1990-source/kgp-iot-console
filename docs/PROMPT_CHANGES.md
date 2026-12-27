@@ -166,3 +166,6 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
 62. **65 device types.** The prototype's 36 new types, and readings added to the street light, tank, parking, water quality and
     dustbin types. The tank can now switch its motor, as in the prototype. The five device programs of the client make up some
     numbers (water: dissolved oxygen, conductivity; dustbin: humidity; parking: stay, peak hours). Those are still not shown.
+63. **Auto asks for its times** (asked for on 27 December 2026). A schedule can have a first and a last day. A device's own times
+    win over its group's only during their period. When a person chooses Auto inside the ON time, the console switches the device
+    ON at once instead of waiting for the next evening; saving times alone still switches nothing.

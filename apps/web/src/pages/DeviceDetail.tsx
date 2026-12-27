@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
-import { can, formatAgo, formatDateTime, formatTime, secondsText, telemetryTopic, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
+import { can, formatAgo, formatDateTime, formatTime, periodText, secondsText, type ScheduleListDto, telemetryTopic, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
 import { HistoryChart } from '../components/HistoryChart.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Instrument } from '../components/instruments/Instruments.tsx';
 import { Landmark } from '../components/Landmarks.tsx';
 import { landmarkLife } from '../components/Skyline.tsx';
+import { ownSchedule, saveTimes, startTimes, TimesFields, type Times } from '../components/AutoTimes.tsx';
+import { todayIst } from '../components/ScheduleFields.tsx';
+import { useLoad } from '../lib/useLoad.ts';
 import { CodeDialog } from '../components/CodeDialog.tsx';
 import { DeviceFlow } from '../components/Flow.tsx';
 import { TypePicture } from '../components/Picture.tsx';
@@ -37,6 +40,7 @@ export function DeviceDetail() {
   const flash = (useLocation().state as { flash?: string } | null)?.flash;
   const [device, setDevice] = useState<FleetDevice | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
+  const [again, setAgain] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -46,7 +50,7 @@ export function DeviceDetail() {
     void load();
     const iv = setInterval(load, 30_000);
     return () => { alive = false; clearInterval(iv); };
-  }, [id]);
+  }, [id, again]);
 
   if (error && !device) {
     return (
@@ -119,9 +123,9 @@ export function DeviceDetail() {
         </section>
       </div>
 
-      <Timing device={device} controllable={type.controllable} online={s.conn === 'online'} />
+      <Timing device={device} controllable={type.controllable} online={s.conn === 'online'} onChanged={() => setAgain((n) => n + 1)} />
       {me.features.ota && <FirmwareCard d={device} />}
-      {me.features.control && <ControlPanel deviceId={device.id} deviceName={device.name} typeLabel={type.label} conn={s.conn} mode={device.mode} />}
+      {me.features.control && <ControlPanel deviceId={device.id} deviceName={device.name} typeLabel={type.label} conn={s.conn} mode={device.mode} device={device} />}
       {me.features.alerts && <DeviceAlerts deviceId={device.id} siteId={device.siteId} />}
       <History deviceId={device.id} typeKey={device.typeKey} limit={device.limit} now={now} />
       <DeviceInfo device={device} typeLabel={type.label} />
@@ -151,7 +155,7 @@ function DeviceMessages({ deviceId }: { deviceId: string }) {
 }
 
 /** The schedule it follows, Live view, and a reboot at a chosen time (scope 1.7–1.9). */
-function Timing({ device, controllable, online }: { device: FleetDevice; controllable: boolean; online: boolean }) {
+function Timing({ device, controllable, online, onChanged }: { device: FleetDevice; controllable: boolean; online: boolean; onChanged: () => void }) {
   const me = useMe();
   const { offline } = useOffline();
   const [msg, setMsg] = useState('');
@@ -160,6 +164,10 @@ function Timing({ device, controllable, online }: { device: FleetDevice; control
   const [at, setAt] = useState('');
   const [picking, setPicking] = useState(false);
   const [asking, setAsking] = useState(false);
+  const list = useLoad<ScheduleListDto>(me.features.schedules && controllable ? '/schedules' : null);
+  const own = ownSchedule(list.data, device.id);
+  const [times, setTimes] = useState<Times | null>(null);
+  const [removing, setRemoving] = useState(false);
   const acts = can(me, 'control') && !offline;
   if (!me.features.schedules || (!controllable && !acts)) return null;
   const liveView = async () => {
@@ -171,6 +179,14 @@ function Timing({ device, controllable, online }: { device: FleetDevice; control
       <div className="panel-head"><h2 id="timing-title">{t('devSchedTitle')}</h2><Link className="btn" to="/schedules">{t('devSchedAll')}</Link></div>
       <div className="panel-body" style={{ display: 'grid', gap: 10 }}>
         {controllable && <p>{device.scheduleText ? t('devSchedFollows', { text: device.scheduleText }) : t('devSchedNone')}{device.scheduleText && device.mode !== 'auto' && <> {t('devSchedManual')}</>}</p>}
+        {own && !own.enabled && <p className="muted">{t('atOwnOff')}</p>}
+        {own?.enabled && own.from && own.from > todayIst() && <p>{t('atComing', { text: `${own.todayText}, ${periodText(own)}` })}</p>}
+        {controllable && list.data?.mayEdit && !offline && (
+          <div className="toolbar">
+            <button className="btn btn-primary" type="button" onClick={() => setTimes(startTimes(own))}><Icon name="clock" /> {t(own ? 'atChange' : 'atSetBtn')}</button>
+            {own && <button className="btn" type="button" onClick={() => setRemoving(true)}>{t('atRemove')}</button>}
+          </div>
+        )}
         {device.liveViewUntil && Date.parse(device.liveViewUntil) > Date.now() && <p className="info-box">{t('liveViewOn', { time: formatTime(device.liveViewUntil) })}</p>}
         {acts && (
           <div className="toolbar">
@@ -187,6 +203,11 @@ function Timing({ device, controllable, online }: { device: FleetDevice; control
         <div role="status">{msg}</div>
         {err && <p className="error-box" role="alert">{err}</p>}
       </div>
+      <ConfirmDialog open={times !== null} title={t('atTitle', { name: device.name })} action={t('atSave')} onClose={() => setTimes(null)}
+        body={times && <TimesFields id="ot" value={times} onChange={setTimes} d={device} applies={false} />}
+        onConfirm={async (confirm: Confirmation) => { await saveTimes(device, own, times!, confirm); setTimes(null); list.reload(); onChanged(); setMsg(t(device.mode === 'auto' || !device.mode ? 'atSaved' : 'atSavedManual')); }} />
+      <ConfirmDialog open={removing} danger title={t('atRemove')} action={t('atRemove')} body={<p>{t('atRemoveBody')}</p>} onClose={() => setRemoving(false)}
+        onConfirm={async (confirm: Confirmation) => { await api('POST', `/schedules/${own!.id}/delete`, { confirm }); setRemoving(false); list.reload(); onChanged(); setMsg(t('atRemoved')); }} />
       <ConfirmDialog open={asking} title={`${t('rebootScheduleBtn')}: ${device.name}`} action={t('rebootScheduleBtn')} body={<p>{formatDateTime(fromIstInput(at || '2026-01-01T00:00'))}</p>}
         onClose={() => setAsking(false)}
         onConfirm={async (confirm: Confirmation) => {

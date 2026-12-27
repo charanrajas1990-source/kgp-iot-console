@@ -1,6 +1,6 @@
 /** Scope 1.8 and 1.9 rules without a server: sun times, nights over midnight, exceptions, live windows. */
 import { describe, expect, it } from 'vitest';
-import { currentInterval, eventsOn, expectedIntervalAt, intervalPlanProblems, istClock, sunTimes, type TimeSpec } from '@kgp/shared';
+import { currentInterval, eventsOn, expectedIntervalAt, intervalPlanProblems, istClock, periodProblems, periodText, sunTimes, type TimeSpec } from '@kgp/shared';
 
 const BVRM = { lat: 16.5449, lng: 81.5212 };
 const at = (h: string): TimeSpec => ({ kind: 'fixed', time: h });
@@ -24,6 +24,17 @@ describe('schedules', () => {
     const s = { days: all, on: at('09:00'), off: at('10:00'), exceptions: [{ date: '2027-01-14' }, { date: '2027-01-15', on: at('11:00'), off: at('12:00') }] };
     expect(eventsOn(s, '2027-01-14')).toEqual([]);
     expect(show(eventsOn(s, '2027-01-15'))).toEqual(['on 11:00 AM', 'off 12:00 PM']);
+  });
+  it('a period holds from its first to its last day, and its last night still ends', () => {
+    const s = { days: all, on: at('18:00'), off: at('06:00'), exceptions: [], from: '2026-12-30', until: '2026-12-31' };
+    expect(['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02'].map((d) => show(eventsOn(s, d))))
+      .toEqual([[], ['on 6:00 PM'], ['off 6:00 AM', 'on 6:00 PM'], ['off 6:00 AM'], []]);
+    expect(periodText(s)).toMatch(/30 Dec 2026 to 31 Dec 2026/);
+    expect(periodProblems({ from: '2027-01-05', until: '2027-01-01' }, '2026-12-28')).toHaveLength(1);
+    expect(periodProblems({ until: '2026-12-01' }, '2026-12-28')[0]).toMatch(/over already/);
+    expect(periodProblems({ from: '2027-02-31' }, '2026-12-28')).toHaveLength(1);
+    expect(periodProblems({ from: '2026-12-29', until: '2026-12-29', days: [0] }, '2026-12-28')[0]).toMatch(/None of the chosen days/); // a Tuesday
+    expect(periodProblems({}, '2026-12-28')).toEqual([]);
   });
   it('a sunset shift moves the time, and without a place there is no sun time', () => {
     const s = (n: number) => ({ days: all, on: { kind: 'sunset' as const, offsetMin: n }, off: at('23:00'), exceptions: [] });

@@ -151,12 +151,12 @@ export async function waitFor<T>(fn: () => Promise<T | undefined | null | false>
  * A signed-in client without going through /login, so tests that need many users do not trip the
  * per-address sign-in rate limit (which has its own tests).
  */
-export async function signedIn(h: Pick<Harness, 'stores' | 'apiUrl'>, role: Role, siteIds: string[] | '*', opts: { vendor?: string; deviceIds?: string[] } = {}) {
+export async function signedIn(h: Pick<Harness, 'stores' | 'apiUrl'>, role: Role, siteIds: string[] | '*', opts: { vendor?: string; deviceIds?: string[]; /** When the test's clock was moved. */ at?: Date } = {}) {
   const { sha256 } = await import('../src/domain/auth.ts');
   const u = await createUser(h.stores, role, siteIds, opts);
   const raw = randomBytes(32).toString('base64url');
   const csrf = randomBytes(16).toString('base64url');
-  const now = new Date();
+  const now = opts.at ?? new Date();
   await h.stores.ephemeral.putSession({
     tokenHash: sha256(raw), userId: u.id, csrfToken: csrf, createdAt: now.toISOString(), lastUsedAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + 12 * 3600_000).toISOString(),

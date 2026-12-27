@@ -1100,3 +1100,6 @@ input[type='file'].input { padding-top: 8px; }
 .fw-card { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
 .paste-json summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; font-weight: 600; color: var(--brand); } .paste-json textarea { padding: 10px 12px; } .paste-json .btn { margin-top: 10px; }
 .ltable td.actions .btn + .btn { margin-left: 8px; }
+.times-pair, .period-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } @media (max-width: 560px) { .times-pair, .period-row { grid-template-columns: minmax(0, 1fr); } }
+.auto-times { border-block: 1px solid var(--line); padding-block: 12px; } .times-form { margin-top: 6px; }
+.dcard-times { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); flex-basis: 100%; }

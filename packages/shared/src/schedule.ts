@@ -91,6 +91,9 @@ export interface ScheduleShape {
   off: TimeSpec;
   exceptions: ScheduleException[];
   enabled: boolean;
+  /** First and last day it applies (yyyy-mm-dd, India), both included. Left out: from now on, and until changed. */
+  from?: string;
+  until?: string;
 }
 
 export interface ScheduleDto extends ScheduleShape {
@@ -104,7 +107,34 @@ export interface ScheduleDto extends ScheduleShape {
 }
 
 /** A switching moment for one day: the instant and what happens. */
-export interface ScheduleEvent { at: Date; action: 'on' | 'off' }
+export interface ScheduleEvent {
+  at: Date;
+  action: 'on' | 'off';
+  /** The schedule day it belongs to: an OFF in the morning belongs to the evening before. */
+  day: string;
+}
+
+export type Period = Pick<ScheduleShape, 'from' | 'until'>;
+export const inPeriod = (s: Period, date: string): boolean => (!s.from || date >= s.from) && (!s.until || date <= s.until);
+
+const dayMonth = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dayText = (d: string) => dayMonth.format(new Date(`${d}T00:00:00Z`));
+/** "1 Jan 2027 to 5 Jan 2027", "until 5 Jan 2027", or nothing when it always applies. */
+export function periodText(s: Period): string {
+  if (s.from && s.until) return s.from === s.until ? `on ${dayText(s.from)}` : `${dayText(s.from)} to ${dayText(s.until)}`;
+  return s.until ? `until ${dayText(s.until)}` : s.from ? `from ${dayText(s.from)}` : '';
+}
+export function periodProblems(s: Period & { days?: number[]; enabled?: boolean }, today: string): string[] {
+  const real = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
+  if ((s.from !== undefined && !real(s.from)) || (s.until !== undefined && !real(s.until))) return ['Choose real dates for the period.'];
+  if (s.from && s.until && s.from > s.until) return ['The first day of the period must not be after the last day.'];
+  if (s.until && s.enabled !== false && s.until < today) return ['The period is over already. Choose a later last day.'];
+  if (s.from && s.until && s.days?.length) {
+    for (let d = s.from, i = 0; d <= s.until && i < 7; d = addDays(d, 1), i++) if (s.days.includes(istWeekday(d))) return [];
+    return ['None of the chosen days of the week falls in this period.'];
+  }
+  return [];
+}
 
 export function resolveTime(spec: TimeSpec, date: string, pos: { lat: number; lng: number } | undefined): Date | undefined {
   if (spec.kind === 'fixed') return istInstant(date, spec.time);
@@ -119,8 +149,9 @@ export function resolveTime(spec: TimeSpec, date: string, pos: { lat: number; ln
  * (street lights: ON at sunset, OFF at sunrise) belongs to the night that started the day before,
  * so it is listed on this date only when yesterday was a schedule day.
  */
-export function eventsOn(s: Pick<ScheduleShape, 'days' | 'on' | 'off' | 'exceptions'>, date: string, pos?: { lat: number; lng: number }): ScheduleEvent[] {
+export function eventsOn(s: Pick<ScheduleShape, 'days' | 'on' | 'off' | 'exceptions'> & Period, date: string, pos?: { lat: number; lng: number }): ScheduleEvent[] {
   const plan = (d: string) => {
+    if (!inPeriod(s, d)) return undefined;
     const ex = s.exceptions.find((e) => e.date === d);
     if (ex) return ex.on && ex.off ? { on: ex.on, off: ex.off } : undefined;
     return s.days.includes(istWeekday(d)) ? { on: s.on, off: s.off } : undefined;
@@ -130,10 +161,10 @@ export function eventsOn(s: Pick<ScheduleShape, 'days' | 'on' | 'off' | 'excepti
   if (today) {
     const on = resolveTime(today.on, date, pos);
     const off = resolveTime(today.off, date, pos);
-    if (on) out.push({ at: on, action: 'on' });
+    if (on) out.push({ at: on, action: 'on', day: date });
     // OFF after ON the same day; otherwise it falls on the next morning (handled from that date).
-    if (off && on && off > on) out.push({ at: off, action: 'off' });
-    if (off && !on) out.push({ at: off, action: 'off' });
+    if (off && on && off > on) out.push({ at: off, action: 'off', day: date });
+    if (off && !on) out.push({ at: off, action: 'off', day: date });
   }
   const yesterday = addDays(date, -1);
   const prev = plan(yesterday);
@@ -142,7 +173,7 @@ export function eventsOn(s: Pick<ScheduleShape, 'days' | 'on' | 'off' | 'excepti
     const offSameDay = resolveTime(prev.off, yesterday, pos);
     if (on && offSameDay && offSameDay <= on) {
       const off = resolveTime(prev.off, date, pos);
-      if (off) out.push({ at: off, action: 'off' });
+      if (off) out.push({ at: off, action: 'off', day: yesterday });
     }
   }
   return out.sort((a, b) => a.at.getTime() - b.at.getTime());

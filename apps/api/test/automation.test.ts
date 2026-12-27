@@ -1,4 +1,5 @@
 /** Scope 1.7–1.10 end to end: schedules, scheduled reboots, reporting speeds, Live view, rules. */
+import { istDate } from '@kgp/shared';
 import mqtt, { type MqttClient } from 'mqtt';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { evaluateRules, runIntervals, runRuleFollowUps, runScheduledReboots, runSchedules, type AutomationDeps } from '../src/domain/automation.ts';
@@ -221,5 +222,52 @@ describe('automation rules', () => {
     expect(open[0].message).toContain('Fill the tank');
     move(1000); await reading(50);
     expect((await h.stores.rules.get(r.json.rule.id))!.activeAlertId).toBeUndefined();
+  });
+});
+
+describe('Auto with times for a period', () => {
+  const fixed = (d: Date) => ({ kind: 'fixed' as const, time: ist(d) });
+  const day = (n: number) => istDate(new Date(h.clock.now.getTime() + n * 86_400_000));
+  const mine = (over: object) => ({ name: 'Own times', target: { kind: 'device', deviceId: 'd_l1' }, days: [0, 1, 2, 3, 4, 5, 6], exceptions: [], enabled: true, ...over });
+  it('own times win during the period only, choosing Auto inside them switches ON at once, and deleting them clears the device', async () => {
+    for (const s of await h.stores.schedules.list()) await h.stores.schedules.delete(s.id);
+    // Noon in India, so that no time below passes midnight.
+    h.clock.now = new Date(`${istDate(new Date(h.clock.now.getTime() + 86_400_000))}T06:30:00Z`);
+    [admin, op] = [await signedIn(h, 'Admin', '*', { at: h.clock.now }), await signedIn(h, 'Operator', ['site_a'], { at: h.clock.now })]; // a day later the old sessions are over
+    await idle('d_l1');
+    const at = (min: number) => new Date(h.clock.now.getTime() + min * 60_000);
+    const group = await admin.client.req('POST', '/api/schedules', { ...night({ name: 'Group', on: fixed(at(300)), off: fixed(at(360)) }), confirm: confirmBy(admin) });
+    expect(group.status).toBe(201);
+    expect((await admin.client.req('POST', '/api/schedules', { ...mine({ on: fixed(at(-60)), off: fixed(at(60)), from: day(2), until: day(1) }), confirm: confirmBy(admin) })).status).toBe(400);
+    await online('d_l1');
+    const own = await admin.client.req('POST', '/api/schedules', { ...mine({ on: fixed(at(-60)), off: fixed(at(60)), from: day(0), until: day(1) }), confirm: confirmBy(admin) });
+    expect(own.status, own.text).toBe(201);
+    await waitFor(async () => to('light-1', 'schedule').at(-1)?.body.on === ist(at(-60)));
+    const shown = async (as = admin) => (await as.client.req('GET', '/api/devices/d_l1')).json.device.scheduleText as string;
+    expect(await shown()).toMatch(/ON 11:00 AM, OFF 1:00 PM, .* to /);
+
+    // Saving alone switches nothing; a person choosing Auto inside the ON time does, once.
+    await idle('d_l1');
+    expect(await runSchedules(deps)).toBe(0);
+    expect((await op.client.req('POST', '/api/devices/d_l1/commands', { action: 'auto', password: op.user.password, reason: 'Back to its times' })).status).toBe(201);
+    await idle('d_l1');
+    move(5_000); await online('d_l1');
+    expect(await runSchedules(deps)).toBe(1);
+    expect((await waitFor(async () => to('light-1', 'on')[0])).body.keepMode).toBe(true);
+    await idle('d_l1');
+    expect(await runSchedules(deps)).toBe(0);
+
+    // After the period the group's schedule applies again.
+    const start = h.clock.now;
+    h.clock.now = new Date(start.getTime() + 2 * 86_400_000);
+    expect(await shown(await signedIn(h, 'Admin', '*', { at: h.clock.now }))).toMatch(/ON 5:00 PM, OFF 6:00 PM$/);
+    h.clock.now = start; await online('d_l1');
+
+    got = [];
+    expect((await admin.client.req('POST', `/api/schedules/${group.json.id}/delete`, { confirm: confirmBy(admin) })).status).toBe(200);
+    expect((await admin.client.req('POST', `/api/schedules/${own.json.id}/delete`, { confirm: confirmBy(admin) })).status).toBe(200);
+    const cleared = await waitFor(async () => to('light-1', 'schedule').at(-1));
+    expect(cleared.body.on).toBeUndefined(); expect(cleared.body.off).toBeUndefined();
+    await idle('d_l1');
   });
 });

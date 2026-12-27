@@ -153,7 +153,7 @@ export function ManageDevices() {
                     <td data-label={t('colType')}><TypeName type={d.typeKey} label={getType(d.typeKey)?.label ?? d.typeKey} /></td>
                     <td data-label={t('colSite')}>{d.siteName}</td>
                     <td data-label={t('colNetwork')}>{d.network === 'WiFi' ? t('annWifi') : t('annLte')}</td>
-                    <td data-label={t('colMode')}>{getType(d.typeKey)?.controllable ? modeWord(d.mode) : <span className="muted">—</span>}</td>
+                    <td data-label={t('colMode')}>{getType(d.typeKey)?.controllable ? <>{modeWord(d.mode)}{(d.mode ?? 'auto') === 'auto' && seen(d.id)?.device.scheduleText && <small>{seen(d.id)!.device.scheduleText}</small>}</> : <span className="muted">—</span>}</td>
                     <td data-label={t('colFirmware')} className="mono">{d.info?.firmware ?? <span className="muted">—</span>}{d.info?.updateTo && <small>{t('upAvailable', { v: d.info.updateTo })}</small>}</td>
                     <td data-label={t('colNowReading')} className="num">{mainReading(d.id)}</td>
                     <td data-label={t('colInterval')} className="n">{t('seconds', { n: d.expectedIntervalSec })}</td>

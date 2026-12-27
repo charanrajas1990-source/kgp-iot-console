@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import {
-  formatDateTime, WEEKDAYS,
-  type CalendarDay, type ApprovalDto, type Confirmation, type ScheduledRebootDto, type ScheduleListDto, type ScheduleShape, type ScheduleTarget, type TimeSpec,
+  formatDateTime, periodText, WEEKDAYS,
+  type CalendarDay, type ApprovalDto, type Confirmation, type ScheduledRebootDto, type ScheduleListDto, type ScheduleShape, type ScheduleTarget,
 } from '@kgp/shared';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { Dialog, FormErrors } from '../components/Dialog.tsx';
 import { Icon } from '../components/Icon.tsx';
+import { DaysField, PeriodField, periodOf, TimeField, todayIst } from '../components/ScheduleFields.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { useMe } from '../lib/auth.tsx';
 import { useApprovalSent } from '../lib/approvals.ts';
@@ -27,38 +28,6 @@ const blank = (): Draft => ({
   name: '', target: { kind: 'type', typeKey: 'street_light' }, days: [0, 1, 2, 3, 4, 5, 6],
   on: { kind: 'sunset', offsetMin: 0 }, off: { kind: 'sunrise', offsetMin: 0 }, exceptions: [], enabled: true,
 });
-
-const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-
-function TimeField({ id, label, value, onChange }: { id: string; label: string; value: TimeSpec; onChange: (v: TimeSpec) => void }) {
-  return (
-    <fieldset className="field">
-      <legend>{label}</legend>
-      <div className="toolbar">
-        <label className="sr-only" htmlFor={`${id}-k`}>{t('schedWhen', { which: label })}</label>
-        <select id={`${id}-k`} className="select" value={value.kind}
-          onChange={(e) => onChange(e.target.value === 'fixed' ? { kind: 'fixed', time: '18:00' } : { kind: e.target.value as 'sunrise' | 'sunset', offsetMin: 0 })}>
-          <option value="fixed">{t('schedFixed')}</option>
-          <option value="sunset">{t('schedSunset')}</option>
-          <option value="sunrise">{t('schedSunrise')}</option>
-        </select>
-        {value.kind === 'fixed' ? (
-          <>
-            <label className="sr-only" htmlFor={`${id}-t`}>{t('schedTime', { which: label })}</label>
-            <input id={`${id}-t`} className="input" type="time" value={value.time} onChange={(e) => onChange({ kind: 'fixed', time: e.target.value })} />
-          </>
-        ) : (
-          <>
-            <label htmlFor={`${id}-o`}>{t('schedShift')}</label>
-            <input id={`${id}-o`} className="input" type="number" inputMode="numeric" min={-180} max={180} step={1} style={{ width: 110 }}
-              value={value.offsetMin} onChange={(e) => onChange({ kind: value.kind, offsetMin: Math.trunc(Number(e.target.value) || 0) })} aria-describedby={`${id}-oh`} />
-          </>
-        )}
-      </div>
-      {value.kind !== 'fixed' && <span className="hint" id={`${id}-oh`}>{t('schedShiftHint')}</span>}
-    </fieldset>
-  );
-}
 
 function TargetField({ value, onChange, opts }: { value: ScheduleTarget; onChange: (v: ScheduleTarget) => void; opts: AutomationOptions }) {
   const types = opts.types.filter((x) => x.controllable);
@@ -113,18 +82,10 @@ function ScheduleForm({ draft, setDraft, opts }: { draft: Draft; setDraft: (d: D
         <input id="sc-name" className="input" value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} />
       </div>
       <TargetField value={draft.target} onChange={(target) => set({ target })} opts={opts} />
-      <fieldset className="field">
-        <legend>{t('schedDays')}</legend>
-        <div className="toolbar">
-          {WEEKDAYS.map((d, i) => (
-            <label key={d} className="check">
-              <input type="checkbox" checked={draft.days.includes(i)} onChange={(e) => set({ days: e.target.checked ? [...draft.days, i].sort() : draft.days.filter((x) => x !== i) })} /> {d}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <DaysField value={draft.days} onChange={(days) => set({ days })} />
       <TimeField id="sc-on" label={t('schedOn')} value={draft.on} onChange={(on) => set({ on })} />
       <TimeField id="sc-off" label={t('schedOff')} value={draft.off} onChange={(off) => set({ off })} />
+      <PeriodField id="sc" value={draft} onChange={(p) => { const { from: _f, until: _u, ...rest } = draft; setDraft({ ...rest, ...p }); }} />
       <fieldset className="field">
         <legend>{t('schedExceptions')}</legend>
         <span className="hint">{t('schedExceptionsHint')}</span>
@@ -274,7 +235,7 @@ export function Schedules() {
 
   const edit = (r?: Row) => {
     setErrors([]);
-    setDraft(r ? { id: r.id, name: r.name, target: r.target, days: r.days, on: r.on, off: r.off, exceptions: r.exceptions, enabled: r.enabled } : blank());
+    setDraft(r ? { id: r.id, name: r.name, target: r.target, days: r.days, on: r.on, off: r.off, exceptions: r.exceptions, enabled: r.enabled, ...periodOf(r) } : blank());
   };
   const check = (e: FormEvent) => {
     e.preventDefault();
@@ -287,7 +248,8 @@ export function Schedules() {
   };
   const confirm = async (c: Confirmation) => {
     if (asking === 'save' && draft) {
-      const { id, ...body } = draft;
+      const { id, from, until, ...rest } = draft;
+      const body = { ...rest, ...periodOf({ ...(from ? { from } : {}), ...(until ? { until } : {}) }) };
       try {
         const r = await api<{ sentTo: number; notSent: number }>(id ? 'PUT' : 'POST', id ? `/schedules/${id}` : '/schedules', { ...body, confirm: c });
         setFlash(t('schedSaved', { name: draft.name.trim(), sent: r.sentTo, notSent: r.notSent }));
@@ -327,7 +289,7 @@ export function Schedules() {
                   <td className="primary-cell"><b>{s.name}</b>{!s.enabled && <> <span className="mark mark-half">{t('schedIsOff')}</span></>}{s.exceptions.length > 0 && <><br /><span className="muted">{t('schedExCount', { n: s.exceptions.length })}</span></>}</td>
                   <td data-label={t('schedTarget')}><span>{s.targetText}<br /><span className="muted">{t('schedDeviceCount', { n: s.deviceCount })}</span></span></td>
                   <td data-label={t('schedToday')}>{s.todayText}</td>
-                  <td data-label={t('schedDays')}>{s.days.length === 7 ? t('schedEveryDay') : s.days.map((d) => WEEKDAYS[d]).join(', ')}</td>
+                  <td data-label={t('schedDays')}>{s.days.length === 7 ? t('schedEveryDay') : s.days.map((d) => WEEKDAYS[d]).join(', ')}{periodText(s) && <small>{periodText(s)}</small>}</td>
                   <td className="actions">{data.mayEdit && opts && (
                     <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
                       <button className="btn" onClick={() => edit(s)} aria-label={`${t('edit')}: ${s.name}`}>{t('edit')}</button>

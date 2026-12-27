@@ -8,10 +8,10 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
-  addDays, can, connectivity, currentInterval, devicePlan, DEVICE_TYPES, deviceAllowed, eventsOn, expectedIntervalAt, FAMILY_INTERVALS, FAMILY_LABELS, getMetric,
+  addDays, inPeriod, periodProblems, periodText, can, connectivity, currentInterval, devicePlan, DEVICE_TYPES, deviceAllowed, eventsOn, expectedIntervalAt, FAMILY_INTERVALS, FAMILY_LABELS, getMetric,
   getType, intervalPlanProblems, istClock, istDate, ROLES, scheduleSummary, secondsText, timeSpecProblems, TYPE_FAMILY,
   type AutoRuleDto, type AutoRuleShape, type CalendarDay, type Confirmation, type IntervalPlan, type Principal, type RuleRunDto,
-  type ScheduledRebootDto, type ScheduleListDto, type ScheduleShape, type TypeIntervalDto,
+  type ScheduledRebootDto, type ScheduleEvent, type ScheduleListDto, type ScheduleShape, type TypeIntervalDto,
 } from '@kgp/shared';
 import type { Config } from '../config.ts';
 import type { Channel } from '../notify/notifier.ts';
@@ -80,14 +80,27 @@ export function scheduleReaches(s: Pick<Schedule, 'target' | 'vendor'>, d: Devic
 const specificity = (s: Schedule) => (s.target.kind === 'device' ? 3 : s.target.kind === 'type' ? (s.target.siteId ? 2 : 1) : 0);
 
 /** The schedule a device follows: the most specific enabled one (device, then type at a location, type, location). */
-export function scheduleFor(list: Schedule[], d: Device): Schedule | undefined {
-  return list.filter((s) => s.enabled && scheduleReaches(s, d)).sort((a, b) => specificity(b) - specificity(a) || a.createdAt.localeCompare(b.createdAt))[0];
+export function scheduleFor(list: Schedule[], d: Device, date: string): Schedule | undefined {
+  // Outside its period a schedule steps back, so a device with times for one week returns to its group's schedule.
+  return list.filter((s) => s.enabled && inPeriod(s, date) && scheduleReaches(s, d)).sort((a, b) => specificity(b) - specificity(a) || a.createdAt.localeCompare(b.createdAt))[0];
+}
+
+/**
+ * What happens to a device on one date. Each evening belongs to the schedule in force that day, also its OFF on the
+ * next morning, so the last night of a period still ends properly.
+ */
+export function switchesOn(list: Schedule[], d: Device, site: Site | undefined, date: string): (ScheduleEvent & { s: Schedule })[] {
+  return [addDays(date, -1), date].flatMap((day) => {
+    const s = scheduleFor(list, d, day);
+    return s ? eventsOn(s, date, position(d, site)).filter((e) => e.day === day).map((e) => ({ ...e, s })) : [];
+  }).sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
 /** "ON 5:48 PM, OFF 6:24 AM" for today at that device's place. */
 export function scheduleTextFor(s: Schedule, d: Device, site: Site | undefined, now: Date): string {
-  return scheduleSummary(s, istDate(now), position(d, site));
+  return withPeriod(s, scheduleSummary(s, istDate(now), position(d, site)));
 }
+const withPeriod = (s: Schedule, text: string) => [text, periodText(s)].filter(Boolean).join(', ');
 
 function targetText(s: Pick<Schedule, 'target'>, sites: Map<string, string>, devices: Map<string, string>): string {
   const t = s.target;
@@ -96,7 +109,7 @@ function targetText(s: Pick<Schedule, 'target'>, sites: Map<string, string>, dev
   return `Every controllable device at ${sites.get(t.siteId) ?? 'a removed location'}`;
 }
 
-function scheduleProblems(s: ScheduleShape): string[] {
+function scheduleProblems(s: ScheduleShape, today: string): string[] {
   const e: string[] = [];
   const name = s.name?.trim() ?? '';
   if (name.length < 2 || name.length > 80 || !SAFE_TEXT.test(name)) e.push('Give the schedule a name of 2 to 80 characters, without < or >.');
@@ -104,6 +117,7 @@ function scheduleProblems(s: ScheduleShape): string[] {
   else if (!s.days.length) e.push('Choose at least one day.');
   e.push(...timeSpecProblems(s.on, 'ON'), ...timeSpecProblems(s.off, 'OFF'));
   if (!e.length && s.on.kind === 'fixed' && s.off.kind === 'fixed' && s.on.time === s.off.time) e.push('ON and OFF cannot be at the same time.');
+  e.push(...periodProblems(s, today));
   if (!Array.isArray(s.exceptions) || s.exceptions.length > 60) e.push('At most 60 exception dates.');
   else {
     const seen = new Set<string>();
@@ -139,7 +153,7 @@ export async function listSchedules(deps: Pick<AutomationDeps, 'stores' | 'clock
     const visible = p.role === 'Admin' ? reached : reached.filter((r) => deviceAllowed(p, r.device.device));
     const first = visible[0];
     out.push({
-      id: s.id, name: s.name, target: s.target, days: s.days, on: s.on, off: s.off, exceptions: s.exceptions, enabled: s.enabled,
+      id: s.id, name: s.name, target: s.target, days: s.days, on: s.on, off: s.off, exceptions: s.exceptions, enabled: s.enabled, ...(s.from ? { from: s.from } : {}), ...(s.until ? { until: s.until } : {}),
       targetText: targetText(s, siteNames, devNames), deviceCount: visible.length, ...(s.vendor ? { vendor: s.vendor } : {}),
       updatedAt: s.updatedAt, updatedByName: s.updatedByName,
       todayText: scheduleSummary(s, istDate(now), first ? position(first.device.device, first.site) : undefined),
@@ -181,7 +195,7 @@ export async function saveSchedule(deps: AutomationDeps, user: User, id: string 
   const prev = id ? await deps.stores.schedules.get(id) : null;
   if (id && !prev) throw new NotFoundError('This schedule does not exist.');
   if (prev && p.role === 'Vendor' && (prev.vendor ?? '').toLowerCase() !== (p.vendor ?? '').toLowerCase()) throw new ForbiddenError('A Vendor can change only its own company\'s schedules.');
-  const errors = scheduleProblems(input);
+  const errors = scheduleProblems(input, istDate(deps.clock()));
   if (errors.length) throw new InputError(errors);
   await checkTarget(deps, p, input);
   const reason = await confirmChange(deps, user, input.confirm, id ? 'Schedule changed' : 'Schedule added');
@@ -189,13 +203,14 @@ export async function saveSchedule(deps: AutomationDeps, user: User, id: string 
   const s: Schedule = {
     id: prev?.id ?? `sch_${rid()}`, name: input.name.trim(), target: input.target, days: [...new Set(input.days)].sort(), on: input.on, off: input.off,
     exceptions: input.exceptions.map((x) => ({ date: x.date, ...(x.on && x.off ? { on: x.on, off: x.off } : {}), ...(x.note?.trim() ? { note: x.note.trim() } : {}) })).sort((a, b) => a.date.localeCompare(b.date)),
-    enabled: input.enabled, ...(p.role === 'Vendor' ? { vendor: p.vendor } : prev?.vendor ? { vendor: prev.vendor } : {}),
+    enabled: input.enabled, ...(input.from ? { from: input.from } : {}), ...(input.until ? { until: input.until } : {}), ...(p.role === 'Vendor' ? { vendor: p.vendor } : prev?.vendor ? { vendor: prev.vendor } : {}),
     createdAt: prev?.createdAt ?? now, createdById: prev?.createdById ?? user.id, updatedAt: now, updatedById: user.id, updatedByName: user.name,
   };
+  const before = await deps.stores.schedules.list();
   await deps.stores.schedules.put(s);
   const sites = new Map((await deps.stores.sites.list()).map((x) => [x.id, x.name]));
-  await audit(deps, user, id ? 'Schedule changed' : 'Schedule added', `${s.name}: ${targetText(s, sites, new Map())}, ${scheduleSummary(s)}${s.enabled ? '' : ' (switched off)'}`, reason);
-  const r = await pushSchedule(deps, s, user);
+  await audit(deps, user, id ? 'Schedule changed' : 'Schedule added', `${s.name}: ${targetText(s, sites, new Map())}, ${withPeriod(s, scheduleSummary(s))}${s.enabled ? '' : ' (switched off)'}`, reason);
+  const r = await pushSchedule(deps, s.id, before, user);
   return { id: s.id, ...r };
 }
 
@@ -206,35 +221,41 @@ export async function deleteSchedule(deps: AutomationDeps, user: User, id: strin
   if (!s) throw new NotFoundError('This schedule does not exist.');
   if (p.role === 'Vendor' && (s.vendor ?? '').toLowerCase() !== (p.vendor ?? '').toLowerCase()) throw new ForbiddenError('A Vendor can change only its own company\'s schedules.');
   const reason = await confirmChange(deps, user, c, 'Schedule deleted');
+  const before = await deps.stores.schedules.list();
   await deps.stores.schedules.delete(id);
   await audit(deps, user, 'Schedule deleted', s.name, reason);
+  // Devices keep the last times for when the link is down: they must forget these.
+  await pushSchedule(deps, id, before, user);
 }
 
 /**
  * "Schedules are stored in the console and also sent to the device" (scope 1.8): each online device
  * with reply firmware gets today's ON and OFF times, to follow if it loses its connection.
  */
-async function pushSchedule(deps: AutomationDeps, s: Schedule, user: User): Promise<{ sentTo: number; notSent: number }> {
+async function pushSchedule(deps: AutomationDeps, id: string, before: Schedule[], user: User): Promise<{ sentTo: number; notSent: number }> {
   const now = deps.clock();
+  const today = istDate(now);
   const all = await deps.stores.schedules.list();
-  const devs = (await allDevices(deps)).filter((d) => scheduleReaches(s, d.device.device) && scheduleFor(all, d.device.device)?.id === s.id);
+  // Everyone it applies to today, and everyone it applied to until this change.
+  const devs = (await allDevices(deps)).filter((d) => [all, before].some((l) => scheduleFor(l, d.device.device, today)?.id === id));
   let sentTo = 0;
   await mapLimit(devs, 8, async ({ device: d, site }) => {
     if (d.device.commandMode !== 'json' || !isOnline(d, now)) return;
-    if (await sendTimes(deps, s, d, site, user)) sentTo++;
+    if (await sendTimes(deps, all, d, site, user)) sentTo++;
   });
   return { sentTo, notSent: devs.length - sentTo };
 }
 
 /** Today's ON and OFF times to one device. False when it is busy or offline; the console still runs the schedule itself. */
-async function sendTimes(deps: AutomationDeps, s: Schedule, d: DeviceWithState, site: Site, actor: { id: string; name: string }): Promise<boolean> {
+async function sendTimes(deps: AutomationDeps, list: Schedule[], d: DeviceWithState, site: Site, actor: { id: string; name: string }): Promise<boolean> {
   if (deps.publisher.cannot?.(d.device.slug, 'schedule')) return false;
   const today = istDate(deps.clock());
-  const ev = s.enabled ? eventsOn(s, today, position(d.device, site)) : [];
+  const ev = switchesOn(list, d.device, site, today);
+  const name = ev.at(-1)?.s.name;
   const on = ev.find((e) => e.action === 'on');
   const off = ev.find((e) => e.action === 'off');
   try {
-    const cmd = await systemDispatch(deps, { id: actor.id, name: actor.name }, d.device.id, 'schedule', `Times of schedule "${s.name}"`.slice(0, 200),
+    const cmd = await systemDispatch(deps, { id: actor.id, name: actor.name }, d.device.id, 'schedule', (name ? `Times of schedule "${name}"` : 'No schedule today').slice(0, 200),
       { date: today, ...(on ? { on: hhmm(on.at) } : {}), ...(off ? { off: hhmm(off.at) } : {}) });
     return cmd.status !== 'failed';
   } catch {
@@ -252,12 +273,13 @@ export async function runDailySchedulePush(deps: AutomationDeps): Promise<number
   const today = istDate(now);
   let sent = 0;
   await mapLimit(await allDevices(deps), 8, async ({ device: d, site }) => {
-    const s = scheduleFor(list, d.device);
+    // Also for two days after a period: first the OFF of its last night, then nothing, so that the device forgets the times.
+    const s = [0, -1, -2].map((n) => scheduleFor(list, d.device, addDays(today, n))).find(Boolean);
     if (!s || d.device.commandMode !== 'json' || !isAuto(d) || !isOnline(d, now)) return;
     const key = `day#${d.device.id}#${today}`;
     if (pushedToday.has(`${s.id}${key}`)) return;
     if (await deps.stores.schedules.claimEvent(s.id, key)) {
-      if (await sendTimes(deps, s, d, site, { id: `schedule:${s.id}`, name: `Schedule: ${s.name}` })) sent++;
+      if (await sendTimes(deps, list, d, site, { id: `schedule:${s.id}`, name: `Schedule: ${s.name}` })) sent++;
       else { await deps.stores.schedules.releaseEvent(s.id, key); return; }
     }
     if (pushedToday.size > 20_000) pushedToday.clear();
@@ -303,25 +325,29 @@ export async function runSchedules(deps: AutomationDeps): Promise<number> {
   const devs = await allDevices(deps);
   let sent = 0;
   await mapLimit(devs, 8, async ({ device: d, site }) => {
-    const s = scheduleFor(list, d.device);
-    if (!s) return;
-    const pos = position(d.device, site);
-    const due = eventsOn(s, istDate(now), pos).concat(eventsOn(s, addDays(istDate(now), -1), pos))
-      .filter((e) => e.at.getTime() <= now.getTime() && e.at.getTime() > now.getTime() - SCHEDULE_GRACE_MS
-        // A schedule saved just after its own time waits for the next one: saving never switches anything.
-        && e.at.getTime() >= Date.parse(s.updatedAt))
-      .sort((a, b) => b.at.getTime() - a.at.getTime());
-    const e = due[0];
+    const today = istDate(now);
+    const past = [...switchesOn(list, d.device, site, today), ...switchesOn(list, d.device, site, addDays(today, -1))]
+      .filter((e) => e.at.getTime() <= now.getTime()).sort((a, b) => b.at.getTime() - a.at.getTime());
+    const e = past[0];
     if (!e) return;
-    if (!(await deps.stores.schedules.claimEvent(s.id, `${d.device.id}#${e.at.toISOString()}`))) return;
+    const s = e.s;
+    const recent = (t: number) => t <= now.getTime() && t > now.getTime() - SCHEDULE_GRACE_MS;
+    // A schedule saved just after its own time waits for the next one: saving never switches anything.
+    const due = recent(e.at.getTime()) && e.at.getTime() >= Date.parse(s.updatedAt);
+    // A person who puts a device in Auto in the middle of its ON time expects it to be ON: once, right after.
+    const chosen = isAuto(d) && d.state.modeAt ? Date.parse(d.state.modeAt) : NaN;
+    const catchUp = !due && recent(chosen) && chosen > e.at.getTime();
+    if (!due && !catchUp) return;
+    const key = catchUp ? `${d.device.id}#auto#${d.state.modeAt}` : `${d.device.id}#${e.at.toISOString()}`;
+    if (!(await deps.stores.schedules.claimEvent(s.id, key))) return;
     if (!isAuto(d)) return; // Manual stays Manual
     const actor = { id: `schedule:${s.id}`, name: `Schedule: ${s.name}` };
     try {
-      await systemDispatch(deps, actor, d.device.id, e.action, `Schedule "${s.name}": ${e.action.toUpperCase()} at ${hhmm(e.at)}`);
+      await systemDispatch(deps, actor, d.device.id, e.action, `Schedule "${s.name}": ${catchUp ? `${e.action.toUpperCase()} since` : `${e.action.toUpperCase()} at`} ${hhmm(e.at)}`);
       sent++;
     } catch (err) {
       // Busy with another command: try again at the next tick, while the moment is still recent.
-      if (isOnline(d, now)) await deps.stores.schedules.releaseEvent(s.id, `${d.device.id}#${e.at.toISOString()}`);
+      if (isOnline(d, now)) await deps.stores.schedules.releaseEvent(s.id, key);
       deps.log?.(`schedule ${s.id} → ${d.device.slug}: ${(err as Error).message}`);
     }
   });

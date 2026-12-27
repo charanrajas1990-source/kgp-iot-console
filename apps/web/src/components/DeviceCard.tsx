@@ -54,6 +54,7 @@ export function DeviceCard({ s, now }: { s: Shown; now: Date }) {
       <div className="dcard-foot">
         <span className="chip"><Icon name={s.device.network === 'WiFi' ? 'wifi' : 'lte'} size={15} /> {s.device.network === 'WiFi' ? t('annWifi') : t('annLte')}</span>
         {s.device.mode && <span className="chip">{modeWord(s.device.mode)}</span>}
+        {s.device.mode === 'auto' && s.device.scheduleText && <span className="dcard-times"><Icon name="clock" size={15} /> {s.device.scheduleText}</span>}
         {s.device.simulated && <span className="tag tag-sim">{t('simulated')}</span>}
         <Link to={`/devices/${s.device.id}`} className="dcard-more" aria-label={`${t('cardDetails')}: ${s.device.name}`}>{t('cardDetails')} <Icon name="chevron" size={16} /></Link>
       </div>
