@@ -134,7 +134,7 @@ async function main() {
           const { slug, mode } = JSON.parse(raw) as { slug: string; mode: Mode };
           const d = bySlug.get(slug);
           if (!d || !['normal', 'offline', 'bad', 'alert', 'ignore-commands'].includes(mode)) return send(400, { error: 'unknown slug or mode' });
-          if (d.mode === 'alert' && mode === 'normal') Object.assign(d.values, SAMPLE_RAW[fleet.indexOf(d)]!.values);
+          if (mode === 'normal') Object.assign(d.values, SAMPLE_RAW[fleet.indexOf(d)]!.values);
           d.mode = mode;
           console.log(`[simulator] ${slug} → ${mode}`);
           return send(200, { ok: true });

@@ -216,7 +216,8 @@ export function DeviceForm() {
         onConfirm={async (confirm) => {
           const r = await api<{ device: DeviceAdmin; approval?: ApprovalDto }>('POST', '/manage/devices', { ...asking, confirm });
           if (sent(r)) return;
-          navigate('/manage/devices', { state: { flash: t('deviceAddedName', { name: r.device.name }) } });
+          // Its own page shows the starter code and the steps to connect it (scope 1.3).
+          navigate(`/devices/${r.device.id}`, { state: { flash: t('deviceAddedName', { name: r.device.name }) } });
         }} />
       {device && (
         <Dialog open={confirmArchive} title={t('archiveTitle', { name: device.name })} onClose={() => setConfirmArchive(false)} role="alertdialog"

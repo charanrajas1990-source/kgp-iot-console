@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { can, formatAgo, formatDateTime, formatTime, secondsText, telemetryTopic, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
 import { HistoryChart } from '../components/HistoryChart.tsx';
 import { Icon } from '../components/Icon.tsx';
@@ -30,6 +30,7 @@ export function DeviceDetail() {
   const live = useLive();
   const me = useMe();
   const now = useNow(1000);
+  const flash = (useLocation().state as { flash?: string } | null)?.flash;
   const [device, setDevice] = useState<FleetDevice | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
 
@@ -93,7 +94,10 @@ export function DeviceDetail() {
       </div>
 
       {s.conn === 'offline' && s.lastSeenAt && <div className="warn-box" role="status" style={{ marginBottom: 16 }}>{t('offlineBanner', { ago: formatAgo(s.lastSeenAt, now).replace(' ago', ''), time: formatDateTime(s.lastSeenAt) })}</div>}
-      {s.conn === 'never' && <div className="info-box" role="status" style={{ marginBottom: 16 }}>{t('neverBanner')}</div>}
+      {flash && s.conn === 'never' && <div className="ok-box" role="status" style={{ marginBottom: 16 }}>{flash}</div>}
+      {s.conn === 'never' && (mayGetStarter(me, device.vendor)
+        ? <ConnectGuide id={device.id} slug={device.slug} network={device.network} />
+        : <div className="info-box" role="status" style={{ marginBottom: 16 }}>{t('neverBanner')}</div>)}
       {type.lifeSafety && <div className="notice-safety" style={{ marginBottom: 16 }}>{t('lifeSafety')}</div>}
 
       <div className="dev-grid">
@@ -259,15 +263,46 @@ function ConnectionPassword({ id }: { id: string }) {
   );
 }
 
+/** The starter code is for the Admin and the device's own vendor; the server checks it again. */
+const mayGetStarter = (me: ReturnType<typeof useMe>, vendor?: string | null) => me.role === 'Admin' || (me.role === 'Vendor' && Boolean(vendor) && me.vendor?.trim().toLowerCase() === vendor?.trim().toLowerCase());
+
+function StarterButton({ id, slug, label, quiet }: { id: string; slug: string; label: string; quiet?: boolean }) {
+  const [err, setErr] = useState('');
+  const get = () => { setErr(''); download(`/devices/${id}/starter-code`, `${slug}.ino`).catch((e: unknown) => setErr(e instanceof ApiError ? e.message : t('downloadFailed'))); };
+  return (
+    <>
+      <button className={`btn ${quiet ? 'btn-quiet' : 'btn-primary'}`} onClick={get}><Icon name="download" /> {label}</button>
+      {err && <span className="error-box" role="alert">{err}</span>}
+    </>
+  );
+}
+
+/** Until a device has sent its first message: its starter code and how to put it on the board (scope 1.3). */
+function ConnectGuide({ id, slug, network }: { id: string; slug: string; network: string }) {
+  const me = useMe();
+  const password = me.features.devicePasswords && can(me, 'manageDevices');
+  return (
+    <section className="panel no-print" style={{ marginBottom: 16 }} aria-labelledby="connect-title">
+      <div className="panel-head"><h2 id="connect-title">{t('cgTitle')}</h2><p>{t('cgSub')}</p></div>
+      <div className="panel-body">
+        <ol className="steps">
+          <li><b>{t('cgCode')}</b><div>{t('cgCodeText', { file: `${slug}.ino` })}</div><div className="toolbar" style={{ marginTop: 8 }}><StarterButton id={id} slug={slug} label={t('cgDownload')} /></div></li>
+          {me.features.devicePasswords && <li><b>{t('cgPassword')}</b><div>{t(password ? 'cgPasswordText' : 'cgPasswordAsk')}</div>{password && <div className="toolbar" style={{ marginTop: 8 }}><ConnectionPassword id={id} /></div>}</li>}
+          <li><b>{t('cgFill')}</b><div>{t(network === 'WiFi' ? 'cgFillWifi' : 'cgFillLte')}</div></li>
+          <li><b>{t('cgUpload')}</b><div>{t('cgUploadText')}</div></li>
+        </ol>
+      </div>
+    </section>
+  );
+}
+
 /** QR label for everyone; starter code for the Admin and the device's vendor; Edit for those who may manage devices. */
 function DeviceActions({ id, slug, vendor }: { id: string; slug: string; vendor?: string | undefined }) {
   const me = useMe();
-  const [err, setErr] = useState('');
-  const starter = me.role === 'Admin' || (me.role === 'Vendor' && Boolean(vendor) && me.vendor?.trim().toLowerCase() === vendor?.trim().toLowerCase());
+  const starter = mayGetStarter(me, vendor);
   return (
     <div className="toolbar no-print" style={{ justifyContent: 'flex-end', marginBottom: 6 }}>
-      {starter && <button className="btn btn-quiet" onClick={() => { setErr(''); download(`/devices/${id}/starter-code`, `${slug}.ino`).catch((e: unknown) => setErr(e instanceof ApiError ? e.message : t('downloadFailed'))); }}><Icon name="download" /> {t('starterCode')}</button>}
-      {err && <span className="error-box" role="alert">{err}</span>}
+      {starter && <StarterButton id={id} slug={slug} label={t('starterCode')} quiet />}
       {me.features.devicePasswords && can(me, 'manageDevices') && <ConnectionPassword id={id} />}
       {me.features.qrCodes && <Link className="btn btn-quiet" to={`/devices/${id}/qr`}><Icon name="qr" /> {t('qrButton')}</Link>}
       {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-quiet" to={`/manage/devices/${id}/edit`}>{t('editDevice')}</Link>}

@@ -3,8 +3,11 @@
  * Excel and CSV import with an error report, export, mode filter, device information and the
  * starter code download.
  */
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { approve, confirmWith, shot } from './helpers.ts';
+
+const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
 test.describe.configure({ mode: 'serial' });
 
@@ -23,6 +26,18 @@ test('add a device with a map position, then delete it while it has no data', as
   await shot(page, info, 'scope-add-confirm');
   await confirmWith(page, 'New bin at the bus stand', 'Add device');
   await approve(page);
+  // Its code comes at once (client scope 1.3): made for this device, with the steps to connect it.
+  await page.getByRole('link', { name: 'Open the device and get its code' }).click();
+  await expect(page.getByRole('heading', { name: 'Connect this device' })).toBeVisible();
+  await noSideScroll(page);
+  await shot(page, info, 'scope-connect-device');
+  const code = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download the code (.ino)' }).click();
+  const file = await code;
+  expect(file.suggestedFilename()).toBe(`${name.toLowerCase()}.ino`);
+  const text = readFileSync((await file.path())!, 'utf8');
+  expect(text).toContain(`ID     : ${name.toLowerCase()}`);
+  expect(text).toMatch(/WIFI_NAME|APN/);
   await page.goto('/manage/devices');
   await page.getByLabel('Search').fill(name);
   const row = page.getByRole('row').filter({ hasText: name });
