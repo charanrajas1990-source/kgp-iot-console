@@ -74,8 +74,14 @@ describe('the server in AWS', () => {
     expect(text).toContain('API_HOST=api.example.in');
   });
 
+  it('works without an alarm email, which can be added later', () => {
+    const later = Template.fromStack(new ServerStack(new App(), NAME, serverSettings((k) => ({ ...good, alarmEmail: undefined })[k]), { env: { account: '111122223333', region: 'ap-south-1' }, synthesizer: new LegacyStackSynthesizer() }));
+    later.resourceCountIs('AWS::SNS::Subscription', 0);
+    later.resourceCountIs('AWS::CloudWatch::Alarm', 6);
+  });
+
   it('refuses settings that are missing, or that could change the start script', () => {
-    for (const bad of <Record<string, unknown>[]>[{ alarmEmail: undefined }, { ami: undefined }, { apiHost: 'api.example.in\nX' }, { apiHost: 'x;y.in' }, { webOrigin: 'http://app.example.in' }, { monthlyBudgetUsd: 'lots' }, { instanceType: 'm7g.16xlarge' }]) {
+    for (const bad of <Record<string, unknown>[]>[{ alarmEmail: 'nobody' }, { ami: undefined }, { apiHost: 'api.example.in\nX' }, { apiHost: 'x;y.in' }, { webOrigin: 'http://app.example.in' }, { monthlyBudgetUsd: 'lots' }, { instanceType: 'm7g.16xlarge' }]) {
       expect(() => serverSettings((k) => ({ ...good, ...bad })[k])).toThrow();
     }
   });

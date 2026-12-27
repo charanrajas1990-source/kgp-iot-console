@@ -14,6 +14,7 @@ export interface ServerSettings {
   webOrigin: string;
   apiHost: string;
   mqttHost: string;
+  /** Who gets alarms. Empty: not known yet; the alarms then show only in AWS. */
   alarmEmail: string;
   monthlyBudgetUsd: number;
   instanceType: string;
@@ -37,7 +38,7 @@ export function serverSettings(ctx: (k: string) => unknown): ServerSettings {
     webOrigin: need('webOrigin', /^https:\/\/[a-z0-9.-]+$/, 'address of the website, https://app.example.in'),
     apiHost: need('apiHost', host, 'name for the API, api.example.in'),
     mqttHost: need('mqttHost', host, 'name for devices, mqtt.example.in'),
-    alarmEmail: need('alarmEmail', /^[^@\s"'\\]+@[^@\s"'\\]+\.[^@\s"'\\]+$/, 'who gets alarms'),
+    alarmEmail: need('alarmEmail', /^$|^[^@\s"'\\]+@[^@\s"'\\]+\.[^@\s"'\\]+$/, 'who gets alarms'),
     monthlyBudgetUsd: budget,
     ami: need('ami', /^ami-[0-9a-f]{8,17}$/, 'Amazon Linux 2023 image'),
     instanceType: ctx('instanceType') === undefined ? 't4g.small' : need('instanceType', /^t4g\.(small|medium|large)$/, 't4g.small, t4g.medium or t4g.large'),
@@ -121,7 +122,7 @@ export class ServerStack extends Stack {
 
     // ---------- alarms by email
     const topic = new sns.Topic(this, 'Alarms', { topicName: `${NAME}-alarms`, enforceSSL: true });
-    topic.addSubscription(new subs.EmailSubscription(s.alarmEmail));
+    if (s.alarmEmail) topic.addSubscription(new subs.EmailSubscription(s.alarmEmail));
     const alarm = (name: string, what: string, o: { statistic?: string; period?: Duration; periods?: number; above?: number } = {}) => {
       const a = new cw.Alarm(this, `Alarm${name}`, {
         alarmName: `${NAME}-${name.toLowerCase()}`, alarmDescription: what,
@@ -140,7 +141,7 @@ export class ServerStack extends Stack {
 
     new budgets.CfnBudget(this, 'Budget', {
       budget: { budgetName: `${NAME}-monthly`, budgetType: 'COST', timeUnit: 'MONTHLY', budgetLimit: { amount: s.monthlyBudgetUsd, unit: 'USD' } },
-      notificationsWithSubscribers: ([['ACTUAL', 80], ['FORECASTED', 100]] as const).map(([notificationType, threshold]) => ({
+      notificationsWithSubscribers: !s.alarmEmail ? [] : ([['ACTUAL', 80], ['FORECASTED', 100]] as const).map(([notificationType, threshold]) => ({
         notification: { notificationType, threshold, comparisonOperator: 'GREATER_THAN', thresholdType: 'PERCENTAGE' }, subscribers: [{ subscriptionType: 'EMAIL', address: s.alarmEmail }],
       })),
     });

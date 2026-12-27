@@ -52,12 +52,13 @@ const steps = {
     if (existsSync(FILE)) stop(`Already done: ${FILE}`);
     const acc = account();
     if (await ask('Is this the client\'s account? Type yes: ') !== 'yes') stop('Nothing was saved.');
-    const domain = await ask('Domain, for example example.in (names api. and mqtt. are made from it): ');
+    const apiHost = await ask('Name for the API, for example api.example.in: ');
+    const mqttHost = await ask('Name for devices, for example mqtt.example.in (not one that is already in use): ');
     const webOrigin = await ask('Address of the website, https://…: ');
-    const alarmEmail = await ask('Email address for alarms: ');
+    const alarmEmail = await ask('Email address for alarms (Enter: later): ');
     const monthlyBudgetUsd = Number(await ask('Warn when a month costs more than (US dollars): '));
     const ami = aws(['ssm', 'get-parameter', '--name', '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64']).Parameter.Value;
-    writeFileSync(FILE, `${JSON.stringify({ account: acc, webOrigin, apiHost: `api.${domain}`, mqttHost: `mqtt.${domain}`, alarmEmail, monthlyBudgetUsd, ami }, null, 2)}\n`);
+    writeFileSync(FILE, `${JSON.stringify({ account: acc, webOrigin, apiHost, mqttHost, alarmEmail, monthlyBudgetUsd, ami }, null, 2)}\n`);
     console.log('Saved. Nothing was created in AWS. Next: diff');
   },
   diff() { const s = settings(); account(s); process.exit(cdk(s, 'diff', '--method=template')); },
