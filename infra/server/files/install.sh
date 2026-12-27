@@ -18,6 +18,7 @@ DATABASE_URL=$db
 DATABASE_POOL=10
 DDB_TABLE_PREFIX=kgp-console-prod-
 WEB_ORIGIN=$WEB_ORIGIN
+EXTRA_WEB_ORIGINS=${EXTRA_WEB_ORIGINS:-}
 API_ORIGIN=https://$API_HOST
 PUBLIC_WS_URL=wss://$API_HOST/api/ws
 ORIGIN_VERIFY=$verify
@@ -42,7 +43,7 @@ chmod a+x /opt/kgp
 use "$new"
 systemctl enable -q kgp-caddy kgp-broker kgp-api kgp-watch.timer kgp-backup.timer
 # Devices stay connected unless the broker itself changed.
-if differs Caddyfile || differs kgp-caddy.service; then systemctl restart kgp-caddy; else systemctl start kgp-caddy; fi
+if [ $settings = changed ] || differs Caddyfile || differs kgp-caddy.service; then systemctl restart kgp-caddy; else systemctl start kgp-caddy; fi
 if [ $settings = changed ] || differs broker.mjs || differs kgp-broker.service; then systemctl restart kgp-broker; else systemctl start kgp-broker; fi
 systemctl restart kgp-api
 systemctl start kgp-watch.timer kgp-backup.timer

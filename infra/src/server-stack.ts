@@ -12,6 +12,8 @@ import type { Construct } from 'constructs';
 export interface ServerSettings {
   /** The website people open. */
   webOrigin: string;
+  /** Other addresses the same website is opened from, comma-separated. */
+  extraWebOrigins?: string;
   apiHost: string;
   mqttHost: string;
   /** Who gets alarms. Empty: not known yet; the alarms then show only in AWS. */
@@ -36,6 +38,7 @@ export function serverSettings(ctx: (k: string) => unknown): ServerSettings {
   if (!(budget > 0 && budget < 1000)) throw new Error('monthlyBudgetUsd must be a number of US dollars');
   return {
     webOrigin: need('webOrigin', /^https:\/\/[a-z0-9.-]+$/, 'address of the website, https://app.example.in'),
+    ...(ctx('extraWebOrigins') ? { extraWebOrigins: need('extraWebOrigins', /^https:\/\/[a-z0-9.-]+(,https:\/\/[a-z0-9.-]+)*$/, 'other addresses of the website') } : {}),
     apiHost: need('apiHost', host, 'name for the API, api.example.in'),
     mqttHost: need('mqttHost', host, 'name for devices, mqtt.example.in'),
     alarmEmail: need('alarmEmail', /^$|^[^@\s"'\\]+@[^@\s"'\\]+\.[^@\s"'\\]+$/, 'who gets alarms'),
@@ -88,7 +91,7 @@ export class ServerStack extends Stack {
     const userData = ec2.UserData.forLinux();
     userData.addCommands(
       'install -d -m 0700 /etc/kgp',
-      `cat > /etc/kgp/site.env <<'X'\nREGION=${this.region}\nBUCKET=${bucket.bucketName}\nPARAMS=${PARAMS}\nNAMESPACE=${NAME}\nWEB_ORIGIN=${s.webOrigin}\nAPI_HOST=${s.apiHost}\nMQTT_HOST=${s.mqttHost}\nX`,
+      `cat > /etc/kgp/site.env <<'X'\nREGION=${this.region}\nBUCKET=${bucket.bucketName}\nPARAMS=${PARAMS}\nNAMESPACE=${NAME}\nWEB_ORIGIN=${s.webOrigin}\n${s.extraWebOrigins ? `EXTRA_WEB_ORIGINS=${s.extraWebOrigins}\n` : ''}API_HOST=${s.apiHost}\nMQTT_HOST=${s.mqttHost}\nX`,
       readFileSync(new URL('../server/first-boot.sh', import.meta.url), 'utf8').replace(/^#!.*\n/, ''),
     );
     const server = new ec2.Instance(this, 'Server', {
