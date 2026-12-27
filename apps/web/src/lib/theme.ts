@@ -15,8 +15,8 @@ export function effectiveTheme(choice: ThemeChoice): 'light' | 'dark' {
 export function applyTheme(choice: ThemeChoice) {
   const eff = effectiveTheme(choice);
   document.documentElement.dataset.theme = eff;
-  // The header is the same deep blue in both themes, and so is the browser's own bar.
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.removeAttribute('media'); m.setAttribute('content', '#1F3B6E'); });
+  // The browser's own bar follows the navigation bar.
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.removeAttribute('media'); m.setAttribute('content', eff === 'dark' ? '#12203A' : '#FFFFFF'); });
 }
 
 export function saveTheme(choice: ThemeChoice) {

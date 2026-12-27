@@ -126,7 +126,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a className="skip-link" href="#main">{t('skip')}</a>
       <header className="topbar">
         <Link to="/" className="brand" aria-label={`${t('appName')} ${t('appSub')}, ${t('navOverview')}`}>
-          <LogoMark size={42} onDark />
+          <LogoMark size={42} />
           <span className="brand-name">{t('appName')}<small>{t('appSub')}</small></span>
         </Link>
         <nav className="nav" aria-label={t('navMain')}>

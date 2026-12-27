@@ -7,7 +7,7 @@ export function LogoMark({ size = 32, onDark = false }: { size?: number; onDark?
   if (logo) return <img className="org-logo" src={logo} width={size} height={size} alt="" />;
   return (
     <svg className="logo-mark" width={size} height={size} viewBox={LOGO_BOX} aria-hidden>
-      <path d={LOGO_NAVY} fill={onDark ? '#FFFFFF' : NAVY} />
+      <path d={LOGO_NAVY} fill={onDark ? '#FFFFFF' : `var(--logo-navy, ${NAVY})`} />
       <path d={LOGO_BLUE} fill={onDark ? '#7FB0FF' : BLUE} />
     </svg>
   );

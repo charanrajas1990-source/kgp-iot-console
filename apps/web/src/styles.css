@@ -74,7 +74,7 @@
 
 /* The deck: the deep blue control desk, the navy of the logo, behind the top bar, page titles and sign-in. Everything placed on it
    takes these colours by itself. Dialogs and the bell's panel go back to the page's own colours (above). */
-.topbar, .page-head, .envbar, .login-side, .back:has(+ .page-head) {
+.page-head, .envbar, .login-side, .back:has(+ .page-head) {
   --ink: #1F3B6E;
   --far: #2A4A86;
   --surface: #2A4A84;
@@ -177,7 +177,7 @@ button, input, select { font: inherit; color: inherit; }
 .topbar {
   display: flex; align-items: center; gap: 22px;
   padding: calc(10px + var(--safe-top)) calc(28px + var(--safe-right)) 10px calc(28px + var(--safe-left));
-  background: var(--ink); position: sticky; top: 0; z-index: 20;
+  background: var(--surface); position: sticky; top: 0; z-index: 20;
 }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; min-height: var(--tap); }
 .brand-name { font-family: var(--font-display); font-weight: 600; font-size: 20px; line-height: 1.05; }
@@ -187,7 +187,7 @@ button, input, select { font: inherit; color: inherit; }
   display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 13px; text-decoration: none; color: var(--muted);
   font-weight: 600; border-radius: var(--r); transition: color 0.15s, background-color 0.15s;
 }
-.nav a:hover { color: var(--text); background: var(--surface); }
+.nav a:hover { color: var(--text); background: var(--surface-2); }
 .nav a[aria-current='page'] { color: var(--text); background: var(--surface-2); }
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .clock { font-family: var(--font-mono); font-size: 14.5px; color: var(--muted); }
@@ -1010,16 +1010,19 @@ input[type='file'].input { padding-top: 8px; }
 .type-name { white-space: normal; }
 .type-line { display: flex; align-items: center; gap: 8px; }
 .type-list h2, .trend-now { display: flex; align-items: center; gap: 10px; }
+/* The navigation bar is white (asked for on 27 December 2026); in the dark theme it is the panels' own colour. */
 .topbar { box-shadow: 0 1px 0 var(--line); }
+[data-theme='dark'] .topbar { --logo-navy: #FFFFFF; }
+.nav a[aria-current='page'] { color: var(--brand); background: var(--brand-wash); }
 .logo-mark { flex: none; }
 .nav a { gap: 7px; }
 .nav a > svg { width: 18px; height: 18px; flex: none; }
-.avatar { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #FFFFFF; color: #1F3B6E; font-weight: 700; }
+.avatar { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); font-weight: 700; }
 .topbar .who { display: flex; align-items: center; gap: 9px; text-align: left; text-decoration: none; color: inherit; }
-.live-pill { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; padding: 4px 11px; border-radius: 999px; background: var(--surface); white-space: nowrap; }
+.live-pill { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; padding: 4px 11px; border-radius: 999px; background: var(--surface-2); white-space: nowrap; }
 .live-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--normal); }
 .live-pill.is-lost i { background: var(--fault); border-radius: 0; } .live-pill.is-connecting i { background: none; border: 2px solid var(--muted); }
-@media (max-width: 1760px) and (min-width: 1101px) { .nav a { flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; font-size: 14.5px; position: relative; } .nav a .count { position: absolute; top: 2px; right: 2px; margin: 0; } }
+@media (max-width: 1760px) and (min-width: 1101px) { .nav a { flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; font-size: 14.5px; position: relative; } .nav a .count { position: absolute; top: 2px; left: calc(50% + 11px); margin: 0; padding: 0 5px; font-size: 12px; } }
 @media (max-width: 1500px) and (min-width: 1101px) { .live-pill { display: none; } }
 @media (max-width: 760px) { .live-pill { font-size: 0; gap: 0; padding: 8px; } .avatar { display: none; } }
 
