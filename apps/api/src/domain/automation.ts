@@ -228,6 +228,7 @@ async function pushSchedule(deps: AutomationDeps, s: Schedule, user: User): Prom
 
 /** Today's ON and OFF times to one device. False when it is busy or offline; the console still runs the schedule itself. */
 async function sendTimes(deps: AutomationDeps, s: Schedule, d: DeviceWithState, site: Site, actor: { id: string; name: string }): Promise<boolean> {
+  if (deps.publisher.cannot?.(d.device.slug, 'schedule')) return false;
   const today = istDate(deps.clock());
   const ev = s.enabled ? eventsOn(s, today, position(d.device, site)) : [];
   const on = ev.find((e) => e.action === 'on');
@@ -457,7 +458,7 @@ export async function listTypeIntervals(deps: Pick<AutomationDeps, 'stores'>): P
 
 /** Sends a device the speed that applies now, if it is online with reply firmware. */
 export async function pushInterval(deps: AutomationDeps, actor: { id: string; name: string }, d: DeviceWithState, reason: string): Promise<boolean> {
-  if (d.device.commandMode !== 'json' || !isOnline(d, deps.clock())) return false;
+  if (d.device.commandMode !== 'json' || !isOnline(d, deps.clock()) || deps.publisher.cannot?.(d.device.slug, 'interval')) return false;
   try {
     const seconds = currentInterval(devicePlan(d.device), deps.clock());
     const cmd = await systemDispatch(deps, actor, d.device.id, 'interval', reason, { seconds });

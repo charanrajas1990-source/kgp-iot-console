@@ -1,4 +1,8 @@
 import mqtt, { type MqttClient } from 'mqtt';
+import type { CommandAction } from '@kgp/shared';
+
+/** Set when the device got the command but its software can never confirm it: the reason. */
+export interface PublishResult { unconfirmed: string }
 
 /**
  * Sends a command to a device. Locally: the local broker. In AWS (Phase 7): the IoT Data Plane
@@ -9,11 +13,13 @@ import mqtt, { type MqttClient } from 'mqtt';
  * - QoS 0, so the broker does not hold the message for a device that is disconnected.
  */
 export interface CommandPublisher {
-  publish(topic: string, payload: string): Promise<void>;
+  publish(topic: string, payload: string): Promise<PublishResult | void>;
+  /** Why this one device's own software cannot do something, or undefined. */
+  cannot?(slug: string, action: CommandAction): string | undefined;
   /** Whether the broker connection is up. Missing where AWS manages it. */
   connected?(): boolean;
   /** Set when this server has no way to reach devices at all: the reason, shown instead of trying. */
-  readonly unavailable?: string;
+  readonly unavailable?: string | undefined;
 }
 
 /** A server without a message broker. It never pretends: every command and update is refused with the reason. */

@@ -5,12 +5,13 @@ import { evaluateRules, runAutomationTick, type AutomationDeps } from './domain/
 import { sweepCommands, type CommandDeps } from './domain/commands.ts';
 import { expireApprovals } from './domain/approvals.ts';
 import { deviceStatus, runUpdates, type UpdateDeps } from './domain/updates.ts';
-import { IngestHealth } from './domain/ingest.ts';
+import { IngestHealth, ingestTelemetry, type IngestDeps } from './domain/ingest.ts';
 import { runRetention } from './domain/retention.ts';
 import { runRollup } from './domain/rollup.ts';
 import { buildApp } from './http/app.ts';
 import { LiveHub } from './live/push.ts';
 import { startLocalBridge } from './mqtt/bridge.ts';
+import { ClientDevices, clientSubscriptions, TranslatingPublisher } from './mqtt/client-devices.ts';
 import { MqttCommandPublisher } from './mqtt/publisher.ts';
 import { createNotifier } from './notify/notifier.ts';
 import { createStores } from './store/index.ts';
@@ -25,7 +26,8 @@ const clock = () => new Date();
 
 if (!config.production) await ensureTables(stores.db);
 // Locally the API publishes commands to the local broker. In AWS this becomes the IoT Data Plane (Phase 7).
-const publisher = await MqttCommandPublisher.connect(config.mqttUrl);
+const clientDevices = new ClientDevices();
+const publisher = new TranslatingPublisher(await MqttCommandPublisher.connect(config.mqttUrl), clientDevices);
 // On a laptop the password-sealing and notification keys last as long as this process; browsers fetch the new ones.
 const secretSeed = randomBytes(32);
 const notifier = createNotifier(config, stores, clock, secretSeed, (m) => app.log.warn(m));
@@ -40,13 +42,17 @@ const automationDeps: AutomationDeps = { ...commandDeps, ...alertDeps, config };
 const updateDeps: UpdateDeps = { ...commandDeps, config, onUpdateOutcome: (d, version, ok) => updateOutcome(alertDeps, d, version, ok) };
 
 if (config.startLocalBridge) {
-  await startLocalBridge(config.mqttUrl, config.telemetryTopicFilter, {
+  const ingestDeps: IngestDeps = {
     stores, live: hub, clock, health,
     onReading: async (device, values, receivedAt) => {
       await evaluateReading(alertDeps, device, values, receivedAt);
       await evaluateRules(automationDeps, device, values, receivedAt);
     },
-  }, log, [{ filter: config.commands.statusFilter, handle: (topic, payload) => deviceStatus(updateDeps, topic, payload) }]);
+  };
+  await startLocalBridge(config.mqttUrl, config.telemetryTopicFilter, ingestDeps, log, [
+    { filter: config.commands.statusFilter, handle: (topic, payload) => deviceStatus(updateDeps, topic, payload) },
+    ...clientSubscriptions(clientDevices, (m) => ingestTelemetry(ingestDeps, { ...m, receivedAt: new Date() }), (m) => deviceStatus(updateDeps, m.topic, m.payload)),
+  ]);
 }
 
 /** Runs `fn` every `ms`, never two at once, logging failures. Local stand-in for EventBridge schedules. */

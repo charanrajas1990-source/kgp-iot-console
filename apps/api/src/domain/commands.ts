@@ -51,7 +51,9 @@ function actionLabel(type: DeviceTypeDef, action: CommandAction): string {
 const freshWithin = (d: DeviceWithState) => 2 * d.device.expectedIntervalSec * 1000;
 
 /** The one place that decides whether an action may be sent to a device right now. */
-function actionCheck(d: DeviceWithState, type: DeviceTypeDef, action: CommandAction, now: Date): string | undefined {
+function actionCheck(deps: Pick<CommandDeps, 'publisher'>, d: DeviceWithState, type: DeviceTypeDef, action: CommandAction, now: Date): string | undefined {
+  const own = deps.publisher.cannot?.(d.device.slug, action);
+  if (own) return own;
   if (action === 'reboot') {
     if (!FEATURES.reboot || !d.device.capabilities.reboot) return 'This device is not set up for remote reboot.';
     if (d.device.commandMode !== 'json') return 'Reboot needs firmware that replies to commands (JSON mode).';
@@ -97,7 +99,7 @@ export async function controlInfo(deps: CommandDeps, user: User, deviceId: strin
   const blocked = blockedReason(deps, d, now);
   const list: CommandAction[] = [...(type.controllable ? (['auto', 'on', 'off'] as const) : []), ...(FEATURES.reboot && d.device.capabilities.reboot ? (['reboot'] as const) : [])];
   const actions: ControlActionInfo[] = list.map((a) => {
-    const why = actionCheck(d, type, a, now);
+    const why = actionCheck(deps, d, type, a, now);
     return { action: a, label: actionLabel(type, a), allowed: !why && !blocked && !pending, ...(why ? { why } : {}) };
   });
   return {
@@ -155,7 +157,7 @@ async function dispatch(deps: CommandDeps, user: Pick<User, 'id' | 'name'>, d: D
   };
   const blocked = blockedReason(deps, d, now);
   if (blocked) return deny(blocked, new ConflictError(blocked));
-  const why = actionCheck(d, type, action, now);
+  const why = actionCheck(deps, d, type, action, now);
   if (why) return deny(why, new ConflictError(why));
 
   const id = `cmd_${rid()}`;
@@ -180,9 +182,11 @@ async function dispatch(deps: CommandDeps, user: Pick<User, 'id' | 'name'>, d: D
   const payload = mode === 'json' ? JSON.stringify({ commandId: id, action, expiresAt: deadline, ...(opts.params ?? {}) }) : action === 'on' ? 'ON' : 'OFF';
   let final: Command | null;
   try {
-    await deps.publisher.publish(topic, payload);
-    final = await deps.stores.commands.transition(id, ['sending'], mode === 'json' ? 'waiting' : 'sent_unconfirmed',
-      mode === 'json' ? {} : { detail: 'This device’s firmware does not reply, so the console cannot confirm that it acted.' });
+    const sent = await deps.publisher.publish(topic, payload);
+    const unconfirmed = sent?.unconfirmed ?? (mode === 'json' ? undefined : 'This device’s firmware does not reply, so the console cannot confirm that it acted.');
+    final = await deps.stores.commands.transition(id, ['sending'], unconfirmed ? 'sent_unconfirmed' : 'waiting', unconfirmed ? { detail: unconfirmed } : {});
+    // No answer will come, so the next command need not wait for one.
+    if (mode === 'json' && unconfirmed) await deps.stores.commands.unlock(d.device.id, id);
     // Auto is shown as Sent (scope 1.6); old firmware never replies, so its ON and OFF count once sent.
     if (!opts.automatic && (action === 'auto' || (mode !== 'json' && (action === 'on' || action === 'off')))) await deps.stores.devices.setMode(d.device.id, action as 'auto' | 'on' | 'off', now.toISOString());
   } catch (err) {
@@ -293,7 +297,7 @@ export async function rebootCandidates(deps: CommandDeps, user: User, siteId?: s
   const { devices } = await visibleDevicesWithSites(deps.stores, p);
   return devices.map((x) => x.device).filter((d) => (!siteId || d.device.siteId === siteId) && can(p, 'bulkCommands', d.device)).filter((d) => {
     const type = getType(d.device.typeKey);
-    return !d.device.archivedAt && type && !blockedReason(deps, d, now) && !actionCheck(d, type, 'reboot', now);
+    return !d.device.archivedAt && type && !blockedReason(deps, d, now) && !actionCheck(deps, d, type, 'reboot', now);
   }).sort((a, b) => a.device.name.localeCompare(b.device.name));
 }
 

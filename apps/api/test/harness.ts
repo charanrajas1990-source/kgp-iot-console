@@ -4,10 +4,11 @@ import mqtt, { type MqttClient } from 'mqtt';
 import { startLocalInfra } from '@kgp/local-infra';
 import { loadConfig } from '../src/config.ts';
 import { hashPassword } from '../src/domain/password.ts';
-import { IngestHealth, deviceCache } from '../src/domain/ingest.ts';
+import { IngestHealth, deviceCache, ingestTelemetry, type IngestDeps } from '../src/domain/ingest.ts';
 import { buildApp, type App } from '../src/http/app.ts';
 import { LiveHub } from '../src/live/push.ts';
 import { startLocalBridge } from '../src/mqtt/bridge.ts';
+import { ClientDevices, clientSubscriptions, TranslatingPublisher } from '../src/mqtt/client-devices.ts';
 import { MqttCommandPublisher } from '../src/mqtt/publisher.ts';
 import { createNotifier, type Notifier } from '../src/notify/notifier.ts';
 import { updateOutcome, evaluateReading, ruleCache, type AlertDeps } from '../src/domain/alerts.ts';
@@ -56,23 +57,29 @@ export async function startHarness(opts: { bridge?: boolean; env?: Record<string
   const clockFn = () => clock.now;
   deviceCache.clear();
   ruleCache.clear();
-  const commandPublisher = await MqttCommandPublisher.connect(config.mqttUrl);
+  const mqttPublisher = await MqttCommandPublisher.connect(config.mqttUrl);
+  const clientDevices = new ClientDevices();
+  const commandPublisher = new TranslatingPublisher(mqttPublisher, clientDevices);
   const notifier = createNotifier(config, stores, clockFn);
   const app = await buildApp({ config, stores, hub, clock: clockFn, health, publisher: commandPublisher, notifier });
   await app.listen({ port: apiPort, host: '127.0.0.1' });
   const commandDeps: CommandDeps = { stores, clock: clockFn, publisher: commandPublisher, live: hub, config };
   const alertDeps: AlertDeps = { stores, clock: clockFn, live: hub, email: notifier.email, config };
   const updateDeps: UpdateDeps = { ...commandDeps, config, onUpdateOutcome: (d, version, ok) => updateOutcome(alertDeps, d, version, ok) };
-  const bridge = opts.bridge === false ? undefined : await startLocalBridge(config.mqttUrl, config.telemetryTopicFilter, {
+  const ingestDeps: IngestDeps = {
     stores, live: hub, clock: clockFn, health,
     onReading: (device, values, receivedAt) => evaluateReading(alertDeps, device, values, receivedAt),
-  }, () => {}, [{ filter: config.commands.statusFilter, handle: (topic, payload) => deviceStatus(updateDeps, topic, payload) }]);
+  };
+  const bridge = opts.bridge === false ? undefined : await startLocalBridge(config.mqttUrl, config.telemetryTopicFilter, ingestDeps, () => {}, [
+    { filter: config.commands.statusFilter, handle: (topic, payload) => deviceStatus(updateDeps, topic, payload) },
+    ...clientSubscriptions(clientDevices, (m) => ingestTelemetry(ingestDeps, { ...m, receivedAt: new Date() }), (m) => deviceStatus(updateDeps, m.topic, m.payload)),
+  ]);
   const publisher = await mqtt.connectAsync(config.mqttUrl, { clientId: `test-pub-${randomBytes(3).toString('hex')}` });
   return {
     app, stores, hub, health, clock, mqttUrl: config.mqttUrl, apiUrl: `http://127.0.0.1:${apiPort}`, publisher, notifier, commandDeps, updateDeps, alertDeps,
     async stop() {
       await publisher.endAsync();
-      await commandPublisher.close();
+      await mqttPublisher.close();
       await bridge?.endAsync();
       hub.stop();
       await app.close();
