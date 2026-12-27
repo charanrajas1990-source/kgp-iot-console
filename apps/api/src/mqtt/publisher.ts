@@ -10,6 +10,8 @@ import mqtt, { type MqttClient } from 'mqtt';
  */
 export interface CommandPublisher {
   publish(topic: string, payload: string): Promise<void>;
+  /** Whether the broker connection is up. Missing where AWS manages it. */
+  connected?(): boolean;
 }
 
 export class MqttCommandPublisher implements CommandPublisher {
@@ -24,6 +26,8 @@ export class MqttCommandPublisher implements CommandPublisher {
     if (!this.client.connected) throw new Error('Not connected to the message broker');
     await this.client.publishAsync(topic, payload, { qos: 0, retain: false });
   }
+
+  connected(): boolean { return this.client.connected; }
 
   async close(): Promise<void> {
     await this.client.endAsync();

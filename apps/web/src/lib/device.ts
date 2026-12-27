@@ -71,3 +71,6 @@ export function rangeText(type: DeviceTypeDef, key: string): string | null {
   if (lim.high !== undefined) return lim.high === 0 ? 'none' : `up to ${formatNumber(lim.high, d)}${u}`;
   return null;
 }
+
+/** Current mode of a device that can be controlled (DEV-14). */
+export const modeWord = (m?: string) => (m === 'on' ? t('modeOn') : m === 'off' ? t('modeOff') : t('modeAuto'));

@@ -18,13 +18,14 @@ const body = {
 };
 
 /** Every Phase 2 route. `admin` is the status an all-sites Admin gets; everyone else must get 403. */
-const routes = (): { method: string; path: string; body?: unknown; admin: number[]; also?: Role[] }[] => [
+const routes = (password = 'x'): { method: string; path: string; body?: unknown; admin: number[]; also?: Role[] }[] => [
   { method: 'GET', path: '/api/manage/devices', admin: [200] },
   { method: 'GET', path: '/api/manage/devices/export', admin: [200] },
   { method: 'GET', path: '/api/manage/devices/template', admin: [200] },
   { method: 'POST', path: '/api/manage/devices/import', body: body.file, admin: [200] },
   { method: 'GET', path: '/api/manage/devices/dev_motor', admin: [200] },
-  { method: 'POST', path: '/api/manage/devices', body: { ...body.device, name: `PERM-${Math.random().toString(36).slice(2, 8)}` }, admin: [201] },
+  { method: 'POST', path: '/api/manage/devices', body: { ...body.device, name: `PERM-${Math.random().toString(36).slice(2, 8)}`, confirm: { password, reason: 'Permission test' } }, admin: [201] },
+  { method: 'POST', path: '/api/manage/devices/no-such-device/delete', body: { password, reason: 'Permission test' }, admin: [404] },
   { method: 'PUT', path: '/api/manage/devices/dev_tank', body: { ...body.device, name: 'OHSS-OVERHEAD-TANK', slug: 'ohss-overhead-tank' }, admin: [200] },
   { method: 'POST', path: '/api/manage/devices/dev_tank/archive', admin: [200, 409] },
   { method: 'POST', path: '/api/manage/devices/dev_tank/restore', admin: [200, 409] },
@@ -51,8 +52,8 @@ const routes = (): { method: string; path: string; body?: unknown; admin: number
 describe('every Phase 2 route as every role', () => {
   for (const role of ['Admin', 'Vendor', 'Operator', 'Viewer'] as Role[]) {
     it(`${role} with all sites`, async () => {
-      const { client } = await signedIn(h, role, '*');
-      for (const r of routes()) {
+      const { client, user } = await signedIn(h, role, '*');
+      for (const r of routes(user.password)) {
         const res = await client.req(r.method, r.path, r.body);
         if (r.also?.includes(role)) expect(res.status, `${role} ${r.method} ${r.path}`).toBe(200);
         else if (role === 'Admin') expect(r.admin, `${r.method} ${r.path} → ${res.status} ${JSON.stringify(res.json).slice(0, 120)}`).toContain(res.status);

@@ -1,4 +1,4 @@
-import { istDayKey, istHourKey, istHourStart } from '@kgp/shared';
+import { expectedIntervalAt, istDayKey, istHourKey, istHourStart, OFFLINE_MULTIPLIER } from '@kgp/shared';
 import type { Stores } from '../store/index.ts';
 import type { MetricSummary, SummaryItem, TelemetryRow } from '../store/telemetry.ts';
 
@@ -61,18 +61,46 @@ export function mergeSummaries(items: SummaryItem[]): { messageCount: number; me
   return { messageCount, metrics };
 }
 
-export async function rollupHour(stores: Stores, deviceId: string, hourKey: string, now: Date): Promise<void> {
+export type Presence = NonNullable<SummaryItem['presence']>;
+
+/** Joins presences in time order; a silence between two of them longer than the limit is a gap too. */
+export function joinPresence(list: Presence[], silentSec: number): Presence | undefined {
+  const [first, ...rest] = [...list].sort((a, b) => a.firstAt.localeCompare(b.firstAt));
+  if (!first) return undefined;
+  const out: Presence = { ...first, gaps: [...first.gaps] };
+  for (const p of rest) {
+    if (Date.parse(p.firstAt) - Date.parse(out.lastAt) > silentSec * 1000) out.gaps.push([out.lastAt, p.firstAt]);
+    out.gaps.push(...p.gaps);
+    if (p.lastAt > out.lastAt) out.lastAt = p.lastAt;
+  }
+  return out;
+}
+
+/** A summary's presence; for one made before presence was kept, its first and last reading. */
+export function presenceOf(i: SummaryItem): Presence | undefined {
+  if (i.presence) return i.presence;
+  const m = Object.values(i.metrics);
+  if (!m.length) return undefined;
+  return { firstAt: m.map((x) => x.firstAt).sort()[0]!, lastAt: m.map((x) => x.lastAt).sort().at(-1)!, gaps: [] };
+}
+
+function presenceOfRows(rows: TelemetryRow[], silentSec: number): Presence | undefined {
+  return joinPresence(rows.map((r) => ({ firstAt: r.receivedAt, lastAt: r.receivedAt, gaps: [] })), silentSec);
+}
+
+export async function rollupHour(stores: Stores, deviceId: string, hourKey: string, now: Date, silentSec = 90): Promise<void> {
   const start = istHourStart(hourKey);
   const end = new Date(start.getTime() + 3600_000);
   const rows = await stores.telemetry.range(deviceId, start.toISOString(), end.toISOString());
   if (rows.length === 0) return;
-  await stores.summaries.put('H', { deviceId, bucket: hourKey, ...summarizeRows(rows), updatedAt: now.toISOString() });
+  await stores.summaries.put('H', { deviceId, bucket: hourKey, ...summarizeRows(rows), presence: presenceOfRows(rows, silentSec)!, updatedAt: now.toISOString() });
 }
 
-export async function rollupDay(stores: Stores, deviceId: string, dayKey: string, now: Date): Promise<void> {
+export async function rollupDay(stores: Stores, deviceId: string, dayKey: string, now: Date, silentSec = 90): Promise<void> {
   const hours = await stores.summaries.range('H', deviceId, `${dayKey}T00`, `${dayKey}T23`);
   if (hours.length === 0) return;
-  await stores.summaries.put('D', { deviceId, bucket: dayKey, ...mergeSummaries(hours), updatedAt: now.toISOString() });
+  const presence = joinPresence(hours.map(presenceOf).filter((x): x is Presence => !!x), silentSec);
+  await stores.summaries.put('D', { deviceId, bucket: dayKey, ...mergeSummaries(hours), ...(presence ? { presence } : {}), updatedAt: now.toISOString() });
 }
 
 /**
@@ -86,8 +114,9 @@ export async function runRollup(stores: Stores, now: Date): Promise<{ devices: n
   let devices = 0;
   for (const site of sites) {
     for (const { device } of await stores.devices.listBySite(site.id)) {
-      for (const h of hourKeys) await rollupHour(stores, device.id, h, now);
-      for (const d of dayKeys) await rollupDay(stores, device.id, d, now);
+      const silent = OFFLINE_MULTIPLIER * expectedIntervalAt(device, now);
+      for (const h of hourKeys) await rollupHour(stores, device.id, h, now, silent);
+      for (const d of dayKeys) await rollupDay(stores, device.id, d, now, silent);
       devices++;
     }
   }

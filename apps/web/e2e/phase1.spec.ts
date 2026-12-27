@@ -31,7 +31,7 @@ test('overview: network diagram from the database, devices problems first', asyn
   await expect(page.getByRole('button', { name: /^Bhimavaram:/ })).toBeVisible();
   await expect(page.locator('.dcard').first()).toBeVisible();
   const firstGroup = await page.locator('.dgroup-title').first().innerText();
-  expect(firstGroup).toMatch(/attention|Offline/i);
+  expect(firstGroup).toMatch(/attention|Offline|Waiting for first data/i) // never the healthy ones;
   // Accessible list equivalent
   await page.getByRole('button', { name: /Show as list/i }).click();
   await expect(page.locator('table.site-list')).toBeVisible();
@@ -90,7 +90,7 @@ test('dark theme', async ({ page }, info) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.waitForTimeout(1200);
   await shot(page, info, 'overview-dark');
-  await page.getByRole('button', { name: /light/i }).click();
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
 });
 
 test('the Sign in button is always available and explains an empty field', async ({ browser }) => {

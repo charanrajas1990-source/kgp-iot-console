@@ -25,7 +25,10 @@ const EnvSchema = z.object({
   SESSION_IDLE_HOURS: z.coerce.number().positive().default(12),
   SESSION_MAX_DAYS: z.coerce.number().positive().default(7),
   SIMULATOR_ENABLED: bool,
-  COMMAND_TIMEOUT_SEC: z.coerce.number().int().min(3).max(120).default(10),
+  COMMAND_TIMEOUT_SEC: z.coerce.number().int().min(3).max(120).default(30),
+  // Broker the starter code (.ino) connects to. A placeholder until the broker is decided.
+  STARTER_MQTT_HOST: z.string().regex(/^[A-Za-z0-9.-]{1,253}$/).default("YOUR-BROKER-HOST"),
+  STARTER_MQTT_PORT: z.coerce.number().int().min(1).max(65535).default(8883),
   COMMAND_TOPIC_LEGACY: z.string().default('devices/{slug}/telemetry/command'),
   COMMAND_TOPIC_JSON: z.string().default('devices/{slug}/command'),
   STATUS_TOPIC_FILTER: z.string().default('devices/+/status'),
@@ -78,6 +81,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     env: e.APP_ENV,
     production,
     demo,
+    /** Outside a laptop, passwords must come encrypted and every change needs a one-time number (scope SEC-02, SEC-03). */
+    strictRequests: production || demo,
     /** Demo only: the site's address changes with every Vercel deployment, so a POST from the same host is allowed. */
     allowSameHostOrigin: demo,
     port: e.PORT,
@@ -104,6 +109,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       jsonTopic: e.COMMAND_TOPIC_JSON,
       statusFilter: e.STATUS_TOPIC_FILTER,
     },
+    starter: { mqttHost: e.STARTER_MQTT_HOST, mqttPort: e.STARTER_MQTT_PORT },
     email: {
       transport: emailTransport,
       from: e.EMAIL_FROM,

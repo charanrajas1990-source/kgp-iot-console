@@ -19,7 +19,7 @@ describe('forgotten password by email', () => {
   it('the sign-in page can ask whether reset by email is offered', async () => {
     const r = await new Client(h.apiUrl).req('GET', '/api/auth/options');
     expect(r.status).toBe(200);
-    expect(r.json).toEqual({ passwordResetByEmail: true });
+    expect(r.json).toEqual({ passwordResetByEmail: true, org: { name: 'KGP Inovation', timeZone: 'Asia/Kolkata' } });
   });
 
   it('answers the same for unknown emails and sends nothing', async () => {

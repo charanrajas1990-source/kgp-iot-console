@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
 import type { Config } from '../config.ts';
 import type { Stores } from '../store/index.ts';
+import { WebPush, type PushChannel } from './push.ts';
 
 /** One message to people. Plain text only: nothing in it is ever rendered as HTML. */
 export interface Message {
@@ -78,16 +79,18 @@ export class NoEmail implements Channel {
 
 export interface Notifier {
   email: Channel;
+  /** Phone notifications; missing when the server has no stable secret to make their key from. */
+  push?: PushChannel;
 }
 
-export function createNotifier(config: Config, stores: Stores, clock: () => Date): Notifier {
+export function createNotifier(config: Config, stores: Stores, clock: () => Date, seed?: Buffer, log?: (m: string) => void): Notifier {
   const e = config.email;
   const email: Channel = e.transport === 'outbox' && !config.production
     ? new OutboxEmail(stores, clock)
     : e.transport === 'ses'
       ? new SesEmail(e.from, e.sesRegion, e.placeholderSender)
       : new NoEmail();
-  return { email };
+  return { email, ...(seed ? { push: new WebPush(stores, seed, config.webOrigin, log) } : {}) };
 }
 
 export function emailProblem(config: Config, channel: Channel): string | undefined {

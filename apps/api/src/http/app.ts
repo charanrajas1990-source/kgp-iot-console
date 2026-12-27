@@ -2,11 +2,11 @@ import cookie from '@fastify/cookie';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import websocket from '@fastify/websocket';
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { LiveEvent } from '@kgp/shared';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
-import { roleAllows, type Action } from '@kgp/shared';
+import { NONCE_HEADER, roleAllows, sealContext, TIME_HEADER, type Action } from '@kgp/shared';
 import type { Config } from '../config.ts';
 import { authenticate, toPrincipal, type AuthedUser } from '../domain/auth.ts';
 import { ConflictError, ForbiddenError, InputError, NotFoundError, TooManyError } from '../domain/errors.ts';
@@ -17,7 +17,9 @@ import type { Notifier } from '../notify/notifier.ts';
 import type { Session } from '../store/ephemeral.ts';
 import type { Stores } from '../store/index.ts';
 import type { User } from '../store/users.ts';
+import { PasswordSeal, REQUEST_WINDOW_MS, SealError } from './seal.ts';
 import { authRoutes } from './routes/auth.ts';
+import { automationRoutes } from './routes/automation.ts';
 import { controlRoutes } from './routes/control.ts';
 import { businessRoutes } from './routes/business.ts';
 import { fleetRoutes } from './routes/fleet.ts';
@@ -36,6 +38,8 @@ export interface AppDeps {
   beforeRequest?: () => Promise<void>;
   /** Demo only: live updates as shared rows that browsers poll (see src/demo/shared.ts). */
   demoLive?: { since(cursor: string | undefined, scope: { siteIds: string[] | '*'; deviceIds?: string[] }): Promise<{ cursor: string; events: LiveEvent[] }> };
+  /** The secret the password-sealing key is made from: the same in every server copy. Default: random, for one process. */
+  secretSeed?: Buffer;
   /** Off to silence request logs (tests, demo). Default: on, except APP_ENV=test. */
   logger?: boolean;
 }
@@ -113,8 +117,32 @@ export async function buildApp(deps: AppDeps) {
     });
   }
 
+  // Passwords arrive encrypted inside the request (scope SEC-02) and are opened here, before validation.
+  const seal = new PasswordSeal(deps.secretSeed ?? (deps.config.originVerify ? Buffer.from(deps.config.originVerify) : randomBytes(32)));
+  app.get('/api/auth/key', async () => ({ kid: seal.kid, publicKey: seal.publicKey, time: deps.clock().toISOString() }));
+  const header = (req: FastifyRequest, name: string) => { const v = req.headers[name]; return typeof v === 'string' ? v : ''; };
+  app.addHook('preValidation', async (req, reply) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || !req.body) return;
+    try {
+      seal.openBody(req.body, sealContext(req.method, req.url.split('?')[0]!, header(req, NONCE_HEADER), header(req, TIME_HEADER)), deps.config.strictRequests);
+    } catch (err) {
+      if (!(err instanceof SealError)) throw err;
+      return reply.status(400).send({ code: err.code, message: 'The password could not be read safely. Reload the page and try again.' });
+    }
+  });
+  /** Every change carries a one-time number and a time stamp, so a copied request is refused (scope SEC-03). */
+  const oneTime = async (req: FastifyRequest): Promise<string | undefined> => {
+    const nonce = header(req, NONCE_HEADER);
+    const time = Date.parse(header(req, TIME_HEADER));
+    if (!nonce && !deps.config.strictRequests) return undefined;
+    if (!/^[\w-]{16,64}$/.test(nonce) || Number.isNaN(time)) return 'The page is out of date. Reload it and try again.';
+    const now = deps.clock().getTime();
+    if (Math.abs(now - time) > REQUEST_WINDOW_MS) return 'This request is too old. Try again.';
+    return (await deps.stores.ephemeral.useOnce(nonce, new Date(now + 2 * REQUEST_WINDOW_MS))) ? undefined : 'This request was already used once. Try again.';
+  };
+
   // Session + CSRF for every /api route except the public ones.
-  const publicRoutes = new Set(['/api/auth/login', '/api/auth/login/second-step', '/api/health', '/api/auth/options', '/api/auth/forgot', '/api/auth/reset']);
+  const publicRoutes = new Set(['/api/auth/login', '/api/auth/login/second-step', '/api/health', '/api/auth/options', '/api/auth/key', '/api/org/logo', '/api/auth/forgot', '/api/auth/reset']);
   const allowedBeforePasswordChange = new Set(['/api/auth/me', '/api/auth/change-password', '/api/auth/logout']);
   const allowedBeforeTwoStep = new Set([...allowedBeforePasswordChange, '/api/auth/two-step/start', '/api/auth/two-step/confirm']);
   const twoStepCompulsory = async () => {
@@ -132,11 +160,20 @@ export async function buildApp(deps: AppDeps) {
         return reply.status(403).send({ code: 'BAD_ORIGIN', message: 'This request came from another website and was blocked.' });
       }
     }
-    if (publicRoutes.has(path)) return;
+    const changes = req.method !== 'GET' && req.method !== 'HEAD';
+    if (publicRoutes.has(path)) {
+      const refused = changes ? await oneTime(req) : undefined;
+      if (refused) return reply.status(400).send({ code: 'REPLAY', message: refused });
+      return;
+    }
     const found = await authenticate(deps, req.cookies[deps.config.cookie.name]);
     if (!found) return reply.status(401).send({ code: 'NOT_SIGNED_IN', message: 'Your session has ended. Sign in again.' });
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers['x-csrf-token'] !== found.session.csrfToken) {
       return reply.status(403).send({ code: 'CSRF', message: 'The page is out of date. Reload it and try again.' });
+    }
+    if (changes) {
+      const refused = await oneTime(req);
+      if (refused) return reply.status(400).send({ code: 'REPLAY', message: refused });
     }
     if (found.user.mustChangePassword && !allowedBeforePasswordChange.has(path)) {
       return reply.status(403).send({ code: 'PASSWORD_CHANGE_REQUIRED', message: 'Set a new password before continuing.' });
@@ -154,6 +191,7 @@ export async function buildApp(deps: AppDeps) {
   await app.register(liveRoutes(deps), { prefix: '/api' });
   await app.register(manageRoutes(deps), { prefix: '/api' });
   await app.register(controlRoutes(deps), { prefix: '/api' });
+  await app.register(automationRoutes(deps), { prefix: '/api' });
   await app.register(businessRoutes(deps), { prefix: '/api' });
 
   return app;

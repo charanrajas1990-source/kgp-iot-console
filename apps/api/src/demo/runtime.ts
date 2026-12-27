@@ -20,14 +20,16 @@ import type { AddressInfo } from 'node:net';
 // dynalite ships no types.
 // @ts-expect-error untyped module
 import dynalite from 'dynalite';
-import { SAMPLE_SITES, hash01 } from '@kgp/shared/sample-fleet';
+import { SAMPLE_SITES, hash01, simulatedInfo } from '@kgp/shared/sample-fleet';
 import { createFleet, slotValues, type SimDevice } from '@kgp/simulator/fleet';
 import { loadConfig, type Config } from '../config.ts';
 import { seedSampleFleet, seedSampleHistory } from '../dev/sample-data.ts';
-import { evaluateReading, sweepOffline, type AlertDeps } from '../domain/alerts.ts';
+import { commandOutcome, evaluateReading, sweepOffline, type AlertDeps } from '../domain/alerts.ts';
+import { evaluateRules, runAutomationTick, type AutomationDeps } from '../domain/automation.ts';
 import { handleStatusMessage, sweepCommands, type CommandDeps } from '../domain/commands.ts';
 import { IngestHealth, ingestTelemetry } from '../domain/ingest.ts';
 import { hashPassword, passwordProblem } from '../domain/password.ts';
+import { runRetention } from '../domain/retention.ts';
 import { runRollup } from '../domain/rollup.ts';
 import { buildApp, type App } from '../http/app.ts';
 import type { CommandPublisher } from '../mqtt/publisher.ts';
@@ -85,6 +87,8 @@ export async function seedDemo(stores: Stores, config: Config, password: string,
  * Nothing is sent anywhere else.
  */
 class DemoPublisher implements CommandPublisher {
+  /** Reporting speeds the console asked for, kept while this copy runs. */
+  readonly speeds = new Map<string, { ms: number; until?: number }>();
   constructor(private fleet: Map<string, SimDevice>, private state: DemoState, private clock: () => Date) {}
 
   async publish(topic: string, payload: string): Promise<void> {
@@ -94,11 +98,12 @@ class DemoPublisher implements CommandPublisher {
       if (payload === 'ON' || payload === 'OFF') await this.state.setOutput(d.slug, payload === 'ON');
       return;
     }
-    let cmd: { commandId?: string; action?: string; expiresAt?: string };
+    let cmd: { commandId?: string; action?: string; expiresAt?: string; seconds?: number; forSec?: number };
     try { cmd = JSON.parse(payload) as typeof cmd; } catch { return; /* malformed: ignored, like real firmware */ }
     if (!cmd.commandId) return;
     const now = this.clock().getTime();
     const expired = cmd.expiresAt ? Date.parse(cmd.expiresAt) < now : true;
+    if (!expired && cmd.action === 'interval' && Number(cmd.seconds) >= 5) this.speeds.set(d.slug, { ms: Number(cmd.seconds) * 1000, ...(cmd.forSec ? { until: now + Number(cmd.forSec) * 1000 } : {}) });
     let on = (await this.state.outputs()).get(d.slug) ?? d.outputOn;
     if (!expired && (cmd.action === 'on' || cmd.action === 'off')) {
       on = cmd.action === 'on';
@@ -125,12 +130,15 @@ export class DemoSimulation {
     private deps: { stores: Stores; clock: () => Date; health: IngestHealth; commandDeps: CommandDeps; alertDeps: AlertDeps },
     private intervalMs: number,
     private minGapMs = 1000,
+    private speeds?: Map<string, { ms: number; until?: number }>,
   ) {}
 
   /** The start of the latest time slot of a device. Each device has its own offset, so messages spread out. */
   slotOf(slug: string, now: number): number {
-    const offset = Math.floor(hash01(`${slug}|offset`) * this.intervalMs);
-    return Math.floor((now - offset) / this.intervalMs) * this.intervalMs + offset;
+    const asked = this.speeds?.get(slug);
+    const ms = asked && (!asked.until || asked.until > now) ? asked.ms : this.intervalMs;
+    const offset = Math.floor(hash01(`${slug}|offset`) * ms);
+    return Math.floor((now - offset) / ms) * ms + offset;
   }
 
   /** Brings the shared simulation up to now. One catch-up per copy at a time, at most once a second. */
@@ -143,6 +151,7 @@ export class DemoSimulation {
 
   private async run(): Promise<void> {
     const { stores, clock, health, alertDeps, commandDeps } = this.deps;
+    const automationDeps: AutomationDeps = { ...commandDeps, ...alertDeps, config: { ...commandDeps.config, ...alertDeps.config } };
     const now = clock().getTime();
     this.lastRun = now;
     for (const r of await this.state.takeDueReplies()) await handleStatusMessage(commandDeps, r.topic, r.payload);
@@ -156,12 +165,17 @@ export class DemoSimulation {
       const values = slotValues(d, slot, outputs.get(d.slug) ?? d.outputOn);
       await ingestTelemetry({
         stores, live: this.live, clock, health,
-        onReading: (device, v, receivedAt) => evaluateReading(alertDeps, device, v, receivedAt),
-      }, { topic: `devices/${d.slug}/telemetry`, payload: JSON.stringify({ device: d.name, values, ts: Math.floor(slot / 1000) }), receivedAt: new Date(now) });
+        onReading: async (device, v, receivedAt) => {
+          await evaluateReading(alertDeps, device, v, receivedAt);
+          await evaluateRules(automationDeps, device, v, receivedAt);
+        },
+      }, { topic: `devices/${d.slug}/telemetry`, payload: JSON.stringify({ device: d.name, values, ts: Math.floor(slot / 1000), info: simulatedInfo(d.slug, d.network, slot) }), receivedAt: new Date(now) });
     });
     await sweepCommands(commandDeps);
     if (await this.state.lease('offline', 30_000)) await sweepOffline(alertDeps);
+    if (await this.state.lease('automation', 15_000)) await runAutomationTick(automationDeps);
     if (await this.state.lease('rollup', 60_000)) await runRollup(stores, new Date(now));
+    if (await this.state.lease('retention', 3600_000)) await runRetention({ stores, clock, config: alertDeps.config as Config });
     await this.live.settle();
   }
 }
@@ -181,12 +195,13 @@ export async function buildDemoApp(o: { config: Config; stores: Stores; clock?: 
   const live = new SharedLiveLog(stores.db, clock);
   const health = new IngestHealth();
   const publisher = new DemoPublisher(new Map(fleet.map((d) => [d.slug, d])), state, clock);
-  const notifier = createNotifier(config, stores, clock);
+  const notifier = createNotifier(config, stores, clock, o.sessionKey);
   const commandDeps: CommandDeps = { stores, clock, publisher, live, config, log: quiet };
-  const alertDeps: AlertDeps = { stores, clock, live, email: notifier.email, config, log: quiet };
-  const simulation = new DemoSimulation(fleet, state, live, { stores, clock, health, commandDeps, alertDeps }, config.defaultIntervalSec * 1000);
+  const alertDeps: AlertDeps = { stores, clock, live, email: notifier.email, ...(notifier.push ? { push: notifier.push } : {}), config, log: quiet };
+  commandDeps.onOutcome = (c, ok) => commandOutcome(alertDeps, c, ok);
+  const simulation = new DemoSimulation(fleet, state, live, { stores, clock, health, commandDeps, alertDeps }, config.defaultIntervalSec * 1000, 1000, publisher.speeds);
   const app = await buildApp({
-    config, stores, hub: live, clock, health, publisher, notifier,
+    config, stores, hub: live, clock, health, publisher, notifier, ...(o.sessionKey ? { secretSeed: o.sessionKey } : {}),
     // On hosts that only run while a request is open (Vercel), each request moves the simulation first.
     // An always-running server (serve.ts) moves it on a timer instead, so requests do not wait for it.
     ...(o.simulateOnRequest === false ? {} : { beforeRequest: () => simulation.catchUp() }),

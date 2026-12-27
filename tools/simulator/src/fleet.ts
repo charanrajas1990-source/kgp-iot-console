@@ -3,7 +3,7 @@
  * simulator (index.ts) and by the hosted demo (apps/api/src/demo), which feeds readings straight in.
  */
 import { getType, type DeviceTypeDef } from '@kgp/shared';
-import { SAMPLE_DEVICES, SAMPLE_RAW, SIM_ENERGY_EPOCH, hash01, simulatedEnergy } from '@kgp/shared/sample-fleet';
+import { SAMPLE_DEVICES, SAMPLE_RAW, SIM_ENERGY_EPOCH, hash01, simulatedEnergy, simulatedInfo } from '@kgp/shared/sample-fleet';
 
 export type Mode = 'normal' | 'offline' | 'bad' | 'alert' | 'ignore-commands';
 
@@ -13,6 +13,7 @@ export interface SimDevice {
   slug: string;
   name: string;
   type: DeviceTypeDef;
+  network: 'WiFi' | 'LTE';
   values: Record<string, number | string>;
   outputOn: boolean;
   mode: Mode;
@@ -21,7 +22,7 @@ export interface SimDevice {
 
 export function createFleet(): SimDevice[] {
   return SAMPLE_RAW.map((raw, i) => ({
-    slug: SAMPLE_DEVICES[i]!.slug, name: raw.name, type: getType(raw.type)!, values: { ...raw.values },
+    slug: SAMPLE_DEVICES[i]!.slug, name: raw.name, type: getType(raw.type)!, network: raw.network, values: { ...raw.values },
     outputOn: raw.outputOn, mode: raw.startsOffline ? 'offline' : 'normal', badStep: 0,
   }));
 }
@@ -94,7 +95,7 @@ export function badPayload(d: SimDevice): string {
 export function payloadFor(d: SimDevice, withTs: boolean): string {
   if (d.mode === 'bad') return badPayload(d);
   if (d.mode === 'alert') applyAlert(d);
-  return JSON.stringify({ device: d.name, values: d.values, ...(withTs ? { ts: Math.floor(Date.now() / 1000) } : {}) });
+  return JSON.stringify({ device: d.name, values: d.values, info: simulatedInfo(d.slug, d.network), ...(withTs ? { ts: Math.floor(Date.now() / 1000) } : {}) });
 }
 
 /** The sample values a device started with (to undo an alert scenario). */

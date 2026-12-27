@@ -40,6 +40,8 @@ async function main() {
   const intervalMs = Math.max(1, Number(args.interval)) * 1000;
   const fleet = createFleet();
   const bySlug = new Map(fleet.map((d) => [d.slug, d]));
+  /** Reporting speeds the console asked for (interval commands). */
+  const speeds = new Map<string, { ms: number; until?: number }>();
   const client = mqtt.connect(args.url!, { clientId: `kgp-simulator-${process.pid}`, clean: true });
 
   client.on('connect', () => {
@@ -59,12 +61,15 @@ async function main() {
       return; // legacy firmware sends no reply
     }
     try {
-      const cmd = JSON.parse(body) as { commandId?: string; action?: string; expiresAt?: string };
+      const cmd = JSON.parse(body) as { commandId?: string; action?: string; expiresAt?: string; seconds?: number; forSec?: number };
       if (!cmd.commandId) return;
       const expired = cmd.expiresAt ? Date.parse(cmd.expiresAt) < Date.now() : true;
       if (!expired) {
         if (cmd.action === 'on') d.outputOn = true;
         if (cmd.action === 'off') d.outputOn = false;
+        if (cmd.action === 'interval' && Number(cmd.seconds) >= 5) {
+          speeds.set(d.slug, { ms: Number(cmd.seconds) * 1000, ...(cmd.forSec ? { until: Date.now() + cmd.forSec * 1000 } : {}) });
+        }
       }
       client.publish(`devices/${d.slug}/status`, JSON.stringify({ commandId: cmd.commandId, result: expired ? 'expired' : 'ok', output: d.outputOn ? 'on' : 'off' }), { qos: 0 });
     } catch { /* ignore malformed commands, like real firmware would */ }
@@ -77,7 +82,9 @@ async function main() {
         step(d);
         client.publish(telemetryTopic(d.slug), payloadFor(d, args.ts!), { qos: 0 });
       }
-      setTimeout(tick, intervalMs * (0.9 + Math.random() * 0.2));
+      const asked = speeds.get(d.slug);
+      const ms = asked && (!asked.until || asked.until > Date.now()) ? asked.ms : intervalMs;
+      setTimeout(tick, ms * (0.9 + Math.random() * 0.2));
     };
     setTimeout(tick, Math.random() * Math.min(intervalMs, 3000));
   }

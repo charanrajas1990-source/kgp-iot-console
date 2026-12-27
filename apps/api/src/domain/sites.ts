@@ -31,6 +31,7 @@ export async function listSitesAdmin(deps: DomainDeps, actor: AuthedUser): Promi
     .map((s, i) => ({
       id: s.id, name: s.name, order: s.order, createdAt: s.createdAt, deviceCount: counts[i]!,
       ...(s.billingName ? { billingName: s.billingName } : {}), ...(s.billingAddress ? { billingAddress: s.billingAddress } : {}),
+      ...(s.lat !== undefined ? { lat: s.lat, lng: s.lng } : {}),
     }))
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 }
@@ -39,13 +40,21 @@ function audit(deps: DomainDeps, actor: AuthedUser, action: string, detail: stri
   return deps.stores.audit.append({ id: rid(), at: deps.clock().toISOString(), userId: actor.id, userName: actor.name, action, result: 'ok', detail });
 }
 
-export async function createSite(deps: DomainDeps, actor: AuthedUser, name: string, order?: number): Promise<SiteAdmin> {
+export type Position = { lat: number; lng: number } | null;
+
+function positionProblems(p: Position | undefined): string[] {
+  if (!p) return [];
+  return Number.isFinite(p.lat) && p.lat >= -90 && p.lat <= 90 && Number.isFinite(p.lng) && p.lng >= -180 && p.lng <= 180
+    ? [] : ['Latitude must be from -90 to 90 and longitude from -180 to 180.'];
+}
+
+export async function createSite(deps: DomainDeps, actor: AuthedUser, name: string, order?: number, position?: Position): Promise<SiteAdmin> {
   requireSiteAdmin(actor);
   const existing = await deps.stores.sites.list();
   const pos = order ?? (existing.reduce((m, s) => Math.max(m, s.order), 0) + 1);
-  const e = problems(name, pos);
+  const e = [...problems(name, pos), ...positionProblems(position)];
   if (e.length) throw new InputError(e);
-  const site: Site = { id: `site_${slugFromName(name).replace(/-/g, '_').slice(0, 30)}_${randomBytes(3).toString('hex')}`, name: name.trim(), order: pos, createdAt: deps.clock().toISOString() };
+  const site: Site = { id: `site_${slugFromName(name).replace(/-/g, '_').slice(0, 30)}_${randomBytes(3).toString('hex')}`, name: name.trim(), order: pos, createdAt: deps.clock().toISOString(), ...(position ?? {}) };
   try {
     await deps.stores.sites.create(site);
   } catch (err) {
@@ -57,12 +66,12 @@ export async function createSite(deps: DomainDeps, actor: AuthedUser, name: stri
 }
 
 export async function updateSite(
-  deps: DomainDeps, actor: AuthedUser, id: string, name: string, order: number, billing?: { name: string; address: string },
+  deps: DomainDeps, actor: AuthedUser, id: string, name: string, order: number, billing?: { name: string; address: string }, position?: Position,
 ): Promise<SiteAdmin> {
   requireSiteAdmin(actor);
   const prev = await deps.stores.sites.get(id);
   if (!prev) throw new NotFoundError('This site does not exist.');
-  const e = problems(name, order);
+  const e = [...problems(name, order), ...positionProblems(position)];
   if (billing) {
     const multiline = /^[^\u0000-\u0009\u000b-\u001f\u007f<>]*$/;
     if (billing.name.trim().length > 120 || !multiline.test(billing.name) || billing.name.includes('\n')) e.push('Keep the bill-to name to 120 characters, on one line, without < or >.');
@@ -70,9 +79,14 @@ export async function updateSite(
   }
   if (e.length) throw new InputError(e);
   const { billingName: _n, billingAddress: _a, ...base } = prev;
-  const next: Site = billing
+  let next: Site = billing
     ? { ...base, name: name.trim(), order, ...(billing.name.trim() ? { billingName: billing.name.trim() } : {}), ...(billing.address.trim() ? { billingAddress: billing.address.trim() } : {}) }
     : { ...prev, name: name.trim(), order };
+  // undefined keeps the position; null removes it.
+  if (position !== undefined) {
+    const { lat: _la, lng: _ln, ...rest } = next;
+    next = position ? { ...rest, ...position } : rest;
+  }
   try {
     await deps.stores.sites.update(prev, next);
   } catch (err) {

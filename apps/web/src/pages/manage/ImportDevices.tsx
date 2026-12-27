@@ -1,13 +1,47 @@
 import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
-import type { DeviceFile, ImportResult } from '@kgp/shared';
+import { DEVICE_TYPE_KEYS, getType, type DeviceFile, type DeviceFileRow, type ImportResult } from '@kgp/shared';
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { FormErrors } from '../../components/Dialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
-import { api, ApiError, download } from '../../lib/api.ts';
+import { api, ApiError } from '../../lib/api.ts';
+import { downloadTable, readTable, rowsToObjects, SheetError, type CellValue, type TableFormat } from '../../lib/sheets.ts';
 import { t } from '../../lib/strings.ts';
 import { PageHead } from './common.tsx';
 
-const MAX_BYTES = 1024 * 1024;
+/** Spreadsheet columns, in order. The header row of a file is matched to these, case and spaces ignored. */
+export const DEVICE_COLUMNS = ['Name', 'Device ID', 'Type', 'Location', 'Connectivity', 'Vendor', 'Latitude', 'Longitude', 'Interval (seconds)', 'Command format', 'Can reboot'];
+
+export function deviceRowCells(r: DeviceFileRow): CellValue[] {
+  return [r.name, r.slug ?? '', getType(r.type)?.label ?? r.type, r.site, r.network, r.vendor ?? '', r.latitude ?? null, r.longitude ?? null,
+    r.intervalSeconds ?? null, r.commandMode ?? '', r.canReboot === undefined ? '' : r.canReboot ? 'Yes' : 'No'];
+}
+
+const str = (v: CellValue) => (v === null || v === undefined ? '' : String(v).trim());
+const num = (v: CellValue) => { const s = str(v); if (!s) return undefined; const n = Number(s); return Number.isFinite(n) ? n : NaN; };
+const yes = (v: CellValue) => { const s = str(v).toLowerCase(); return s === '' ? undefined : ['yes', 'y', 'true', '1'].includes(s); };
+
+/** One spreadsheet row as the server's import row. Bad cells are passed on, so the server names the problem. */
+function toFileRow(o: Record<string, CellValue>): DeviceFileRow {
+  const network = str(o.connectivity).toLowerCase().replace(/[^a-z]/g, '');
+  const mode = str(o.commandformat).toLowerCase();
+  const row: DeviceFileRow = {
+    name: str(o.name), type: str(o.type), site: str(o.location ?? o.site),
+    network: (network === 'lte' ? 'LTE' : network === 'wifi' ? 'WiFi' : str(o.connectivity)) as 'WiFi' | 'LTE',
+  };
+  const slug = str(o.deviceid ?? o.id);
+  if (slug) row.slug = slug;
+  if (str(o.vendor)) row.vendor = str(o.vendor);
+  const lat = num(o.latitude); const lng = num(o.longitude);
+  if (lat !== undefined) row.latitude = lat;
+  if (lng !== undefined) row.longitude = lng;
+  const iv = num(o.intervalseconds ?? o.interval);
+  if (iv !== undefined) row.intervalSeconds = iv;
+  if (mode === 'json' || mode === 'legacy') row.commandMode = mode;
+  const reboot = yes(o.canreboot);
+  if (reboot !== undefined) row.canReboot = reboot;
+  return row;
+}
 
 export function ImportDevices() {
   const [file, setFile] = useState<DeviceFile | null>(null);
@@ -15,31 +49,40 @@ export function ImportDevices() {
   const [errors, setErrors] = useState<string[]>([]);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState<'' | 'check' | 'import'>('');
+  const [asking, setAsking] = useState(false);
 
   const choose = async (e: ChangeEvent<HTMLInputElement>) => {
     setErrors([]); setResult(null); setFile(null);
     const f = e.target.files?.[0];
     if (!f) return;
     setFileName(f.name);
-    if (f.size > MAX_BYTES) { setErrors([t('fileTooBig')]); return; }
-    let parsed: unknown;
-    try { parsed = JSON.parse(await f.text()); } catch { setErrors([t('fileNotJson')]); return; }
-    const p = parsed as Partial<DeviceFile>;
-    if (!p || p.format !== 'kgp-console-devices' || !Array.isArray(p.devices)) { setErrors([t('fileNotDevices')]); return; }
-    setFile(p as DeviceFile);
-    await send(p as DeviceFile, true);
+    try {
+      const rows = rowsToObjects(await readTable(f));
+      if (!rows.length) { setErrors([t('importEmpty')]); return; }
+      if (!('name' in rows[0]!) || !('type' in rows[0]!)) { setErrors([t('importNoHeader')]); return; }
+      const parsed: DeviceFile = { format: 'kgp-console-devices', version: 1, devices: rows.map(toFileRow) };
+      setFile(parsed);
+      await check(parsed);
+    } catch (err) {
+      setErrors([err instanceof SheetError ? err.message : t('importUnreadable')]);
+    }
   };
 
-  const send = async (f: DeviceFile, dryRun: boolean) => {
-    setBusy(dryRun ? 'check' : 'import');
-    setErrors([]);
-    try {
-      setResult(await api<ImportResult>('POST', '/manage/devices/import', { dryRun, file: f }));
-    } catch (err) {
-      setErrors(err instanceof ApiError ? err.all : [t('loadFailed')]);
-    } finally {
-      setBusy('');
-    }
+  const check = async (f: DeviceFile) => {
+    setBusy('check'); setErrors([]);
+    try { setResult(await api<ImportResult>('POST', '/manage/devices/import', { dryRun: true, file: f })); } catch (err) { setErrors(err instanceof ApiError ? err.all : [t('loadFailed')]); } finally { setBusy(''); }
+  };
+
+  const template = (format: TableFormat) => {
+    const example: DeviceFileRow = { name: 'TANUKU-SMART-DUSTBIN-02', slug: 'tanuku-smart-dustbin-02', type: 'dustbin', site: 'Bhimavaram', network: 'LTE', vendor: '', latitude: 16.5449, longitude: 81.5212, intervalSeconds: 60, commandMode: 'json', canReboot: true };
+    void downloadTable({ fileName: 'kgp-devices-template', title: 'Devices', head: DEVICE_COLUMNS, rows: [deviceRowCells(example)] }, format)
+      .catch(() => setErrors([t('downloadFailed')]));
+  };
+
+  const errorReport = () => {
+    if (!result || !file) return;
+    const rows = result.rows.filter((r) => r.errors.length).map((r) => [r.row + 1, ...deviceRowCells(file.devices[r.row - 1]!), r.errors.join(' ')]);
+    void downloadTable({ fileName: `kgp-import-errors-${fileName.replace(/\.[a-z]+$/i, '')}`, title: 'Import errors', head: ['Spreadsheet row', ...DEVICE_COLUMNS, 'Problem'], rows }, 'xlsx');
   };
 
   const statusWord = (s: string) => (s === 'ok' ? t('rowOk') : s === 'created' ? t('rowCreated') : s === 'failed' ? t('rowFailed') : t('rowError'));
@@ -49,11 +92,15 @@ export function ImportDevices() {
     <>
       <Link to="/manage/devices" className="back"><Icon name="back" /> {t('devicesManageTitle')}</Link>
       <PageHead title={t('importTitle')} lede={t('importLede')}
-        actions={<button className="btn" onClick={() => void download('/manage/devices/template', 'kgp-devices-template.json').catch((e: unknown) => setErrors([e instanceof ApiError ? e.message : t('downloadFailed')]))}><Icon name="download" /> {t('downloadTemplate')}</button>} />
+        actions={<>
+          <button className="btn" onClick={() => template('xlsx')}><Icon name="download" /> {t('templateExcel')}</button>
+          <button className="btn" onClick={() => template('csv')}><Icon name="download" /> {t('templateCsv')}</button>
+        </>} />
       <section className="panel panel-body" style={{ display: 'grid', gap: 14 }}>
         <div className="field" style={{ maxWidth: 520 }}>
           <label htmlFor="imp-file">{t('chooseFile')}</label>
-          <input id="imp-file" className="input" type="file" accept="application/json,.json" onChange={(e) => void choose(e)} style={{ paddingTop: 9 }} />
+          <input id="imp-file" className="input" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={(e) => void choose(e)} style={{ paddingTop: 9 }} aria-describedby="imp-h" />
+          <span className="hint" id="imp-h">{t('importColumns', { types: DEVICE_TYPE_KEYS.length })}</span>
           {fileName && <span className="hint mono">{fileName}</span>}
         </div>
         <FormErrors errors={errors} />
@@ -66,9 +113,12 @@ export function ImportDevices() {
               : <div className={result.created === result.total ? 'ok-box' : 'warn-box'}>{t('importDone', { created: result.created, n: result.total })} {result.created > 0 && <Link to="/manage/devices">{t('devicesManageTitle')}</Link>}</div>
           )}
         </div>
-        {result && result.dryRun && bad === 0 && result.total > 0 && file && (
-          <div><button className="btn btn-primary" onClick={() => void send(file, false)} disabled={Boolean(busy)}>{t('importNow', { n: result.total })}</button></div>
-        )}
+        <div className="toolbar">
+          {result && result.dryRun && bad === 0 && result.total > 0 && file && (
+            <button className="btn btn-primary" onClick={() => setAsking(true)} disabled={Boolean(busy)}>{t('importNow', { n: result.total })}</button>
+          )}
+          {result && bad > 0 && <button className="btn" onClick={errorReport}><Icon name="download" /> {t('importErrorReport')}</button>}
+        </div>
       </section>
       {result && result.rows.length > 0 && (
         <section className="panel" style={{ marginTop: 16 }}>
@@ -78,7 +128,7 @@ export function ImportDevices() {
             <tbody>
               {result.rows.map((r) => (
                 <tr key={r.row}>
-                  <td className="n" data-label={t('colRow')}>{r.row}</td>
+                  <td className="n" data-label={t('colRow')}>{r.row + 1}</td>
                   <td className="primary-cell"><b>{r.name || '—'}</b><small>{r.slug}</small></td>
                   <td data-label={t('colResult')}>
                     <b className={r.status === 'error' || r.status === 'failed' ? 'mark mark-bad' : 'mark mark-ok'}>{statusWord(r.status)}</b>
@@ -90,6 +140,12 @@ export function ImportDevices() {
           </table>
         </section>
       )}
+      <ConfirmDialog open={asking} title={t('importConfirmTitle', { n: result?.total ?? 0 })} action={t('importNow', { n: result?.total ?? 0 })}
+        onClose={() => setAsking(false)}
+        onConfirm={async (confirm) => {
+          setBusy('import');
+          try { setResult(await api<ImportResult>('POST', '/manage/devices/import', { dryRun: false, file, confirm })); setAsking(false); } finally { setBusy(''); }
+        }} />
     </>
   );
 }

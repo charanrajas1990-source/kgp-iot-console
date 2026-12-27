@@ -26,6 +26,7 @@ export type ParseResult =
       deviceTime?: string;
       deviceName?: string;
       messageId?: string;
+      info?: { firmware?: string; simOperator?: string; signal?: number };
     }
   | { ok: false; slug?: string; reason: string };
 
@@ -90,9 +91,27 @@ export function parseTelemetry(topic: string, payload: Uint8Array | string, now:
   if (typeof b.device === 'string') result.deviceName = b.device.slice(0, 100);
   const deviceTime = parseDeviceTime(b.ts ?? b.time ?? b.timestamp, now);
   if (deviceTime) result.deviceTime = deviceTime;
+  const info = parseInfo(b.info);
+  if (info) result.info = info;
   const id = b.msgId ?? b.seq;
   if ((typeof id === 'string' && id.length <= 64) || (typeof id === 'number' && Number.isFinite(id))) result.messageId = String(id);
   return result;
+}
+
+const INFO_TEXT = /^[\w .+()/-]{1,40}$/;
+
+/** Optional "info": {"fw": "1.4.2", "sim": "Jio", "rssi": -71}. Anything else is ignored. */
+export function parseInfo(raw: unknown): { firmware?: string; simOperator?: string; signal?: number } | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: { firmware?: string; simOperator?: string; signal?: number } = {};
+  const fw = r.fw ?? r.firmware;
+  if (typeof fw === 'string' && INFO_TEXT.test(fw)) out.firmware = fw;
+  const sim = r.sim ?? r.simOperator;
+  if (typeof sim === 'string' && INFO_TEXT.test(sim)) out.simOperator = sim;
+  const sig = r.rssi ?? r.signal;
+  if (typeof sig === 'number' && Number.isFinite(sig) && sig >= -150 && sig <= 0) out.signal = Math.round(sig);
+  return Object.keys(out).length ? out : undefined;
 }
 
 export interface ValidatedValues {

@@ -42,6 +42,20 @@ export interface WsConnection {
 export class EphemeralRepo {
   constructor(private db: Db) {}
 
+  /** Marks a one-time number as used. False if it was used before (scope SEC-03). */
+  async useOnce(key: string, expiresAt: Date): Promise<boolean> {
+    try {
+      await this.db.doc.send(new PutCommand({
+        TableName: this.db.t.ephemeral, Item: { PK: `ONCE#${key}`, SK: 'ONCE', ttl: Math.floor(expiresAt.getTime() / 1000) },
+        ConditionExpression: 'attribute_not_exists(PK)',
+      }));
+      return true;
+    } catch (err) {
+      if (isConditionFailed(err)) return false;
+      throw err;
+    }
+  }
+
   // ---------- sessions ----------
   /** Starts a session: returns the cookie value (only its hash is stored) and the stored record. */
   async createSession(s: Omit<Session, 'tokenHash'>): Promise<{ raw: string; session: Session }> {

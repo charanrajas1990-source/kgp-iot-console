@@ -2,8 +2,10 @@ import { can, DEVICE_TYPES, getType } from '@kgp/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { effectiveRule, rulesNow } from '../../domain/alerts.ts';
+import { deviceStarterCode } from '../../domain/devices.ts';
 import { listFleet, loadVisibleDevices, toFleetDevice } from '../../domain/fleet.ts';
 import { getReadings } from '../../domain/readings.ts';
+import { brokerOf } from '../../domain/settings.ts';
 import { HttpError, requireAuth, type AppDeps } from '../app.ts';
 
 const NOT_FOUND = () => new HttpError(404, 'NOT_FOUND', 'This device does not exist, or you do not have access to its site.');
@@ -25,6 +27,7 @@ export const fleetRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app)
         status: z.enum(['online', 'offline', 'never']).optional(),
         network: z.enum(['WiFi', 'LTE']).optional(),
         attention: z.enum(['1', 'true']).optional(),
+        mode: z.enum(['auto', 'on', 'off']).optional(),
         q: z.string().max(100).optional(),
         page: z.coerce.number().int().min(1).default(1),
         pageSize: z.coerce.number().int().min(1).max(200).default(50),
@@ -35,7 +38,7 @@ export const fleetRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app)
     const q = req.query;
     return listFleet(deps.stores, principal, {
       ...(q.site ? { siteId: q.site } : {}), ...(q.type ? { typeKey: q.type } : {}), ...(q.status ? { status: q.status } : {}),
-      ...(q.network ? { network: q.network } : {}), ...(q.attention ? { attention: true } : {}), ...(q.q ? { q: q.q } : {}),
+      ...(q.network ? { network: q.network } : {}), ...(q.attention ? { attention: true } : {}), ...(q.mode ? { mode: q.mode } : {}), ...(q.q ? { q: q.q } : {}),
       page: q.page, pageSize: q.pageSize,
     }, deps.clock());
   });
@@ -59,8 +62,21 @@ export const fleetRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app)
     const found = await deps.stores.devices.get(req.params.id);
     if (!found || !can(principal, 'view', found.device)) throw NOT_FOUND();
     const sites = await deps.stores.sites.list();
-    const siteName = sites.find((s) => s.id === found.device.siteId)?.name ?? '';
-    return { device: toFleetDevice(found, siteName, deps.clock(), effectiveRule(await rulesNow(deps), found.device)), commandMode: found.device.commandMode, lastAt: found.state.lastAt ?? null };
+    const site = sites.find((s) => s.id === found.device.siteId);
+    return { device: toFleetDevice(found, site?.name ?? '', deps.clock(), effectiveRule(await rulesNow(deps), found.device), site ?? undefined, await deps.stores.schedules.list()), commandMode: found.device.commandMode, lastAt: found.state.lastAt ?? null };
+  });
+
+  /** Starter code (.ino) for this device: Admin, or the Vendor of the device (DEV-05). */
+  const broker = async () => { const b = brokerOf(await deps.stores.settings.get(), deps.config); return { mqttHost: b.host, mqttPort: b.port }; };
+  app.get('/devices/:id/starter-code', { schema: { params: z.object({ id: z.string().max(64) }) } }, async (req, reply) => {
+    const { principal } = requireAuth(req);
+    const file = await deviceStarterCode({
+      ...deps, starter: await broker(),
+      topics: { command: deps.config.commands.jsonTopic, status: deps.config.commands.statusFilter.replace('+', '{slug}') },
+    }, principal, req.params.id);
+    reply.header('content-type', 'text/plain; charset=utf-8');
+    reply.header('content-disposition', `attachment; filename="${file.fileName}"`);
+    return file.text;
   });
 
   app.get('/devices/:id/readings', {

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { AuthOptions } from '@kgp/shared';
 import { LogoMark } from '../components/Logo.tsx';
-import { api, ApiError } from '../lib/api.ts';
+import { api, ApiError, prepareSealing } from '../lib/api.ts';
+import { setOrg, useOrg } from '../lib/org.ts';
 import { useAuth } from '../lib/auth.tsx';
 import { t } from '../lib/strings.ts';
 
@@ -22,6 +23,7 @@ function LineMotif() {
 }
 
 export function BrandSide() {
+  useOrg();
   return (
     <div className="login-side">
       <div>
@@ -51,7 +53,7 @@ export function Login() {
   const [error, setError] = useState('');
   const errRef = useRef<HTMLDivElement>(null);
   const [byEmail, setByEmail] = useState<boolean | null>(null);
-  useEffect(() => { api<AuthOptions>('GET', '/auth/options').then((o) => setByEmail(o.passwordResetByEmail)).catch(() => setByEmail(false)); }, []);
+  useEffect(() => { prepareSealing(); api<AuthOptions>('GET', '/auth/options').then((o) => { setOrg(o.org); setByEmail(o.passwordResetByEmail); }).catch(() => setByEmail(false)); }, []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

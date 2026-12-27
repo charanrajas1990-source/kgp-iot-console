@@ -101,7 +101,7 @@ test('second sign-in step: set up on My profile, then asked for at sign-in', asy
   await p.getByLabel('Type the 6-digit code the app now shows.').fill(totpNow(secret));
   await p.getByRole('button', { name: 'Turn on' }).click();
   await expect(p.getByText('On. Signing in also needs the code')).toBeVisible();
-  await expect(p.getByText('This browser')).toBeVisible();
+  await expect(p.getByText('This browser', { exact: true })).toBeVisible();
   await shot(p, info, 'scope-profile');
   await p.getByRole('button', { name: 'Sign out' }).click();
 

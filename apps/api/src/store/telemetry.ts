@@ -1,5 +1,5 @@
 import { BatchWriteCommand, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { isConditionFailed, type Db } from './db.ts';
+import { deleteKeys, isConditionFailed, type Db } from './db.ts';
 
 export interface TelemetryRow {
   deviceId: string;
@@ -34,14 +34,27 @@ export interface SummaryItem {
   bucket: string;
   messageCount: number;
   metrics: Record<string, MetricSummary>;
+  /** When messages arrived, with the silences longer than the offline limit (uptime report). */
+  presence?: { firstAt: string; lastAt: string; gaps: [string, string][] };
   updatedAt: string;
 }
 
 export class TelemetryRepo {
   constructor(private db: Db, private retentionDays: number) {}
 
-  private ttl(from: Date): number {
-    return Math.floor(from.getTime() / 1000) + this.retentionDays * 86400;
+  /** Settings may change the keeping period; it is read again at most once a minute. */
+  private kept = { until: 0, days: 0 };
+  private async ttl(from: Date): Promise<number> {
+    if (this.kept.until < Date.now()) {
+      const r = await this.db.doc.send(new GetCommand({ TableName: this.db.t.main, Key: { PK: 'SETTINGS', SK: 'MAIN' } }));
+      this.kept = { until: Date.now() + 60_000, days: Number((r.Item?.retention as { readingsDays?: number } | undefined)?.readingsDays ?? this.retentionDays) };
+    }
+    return Math.floor(from.getTime() / 1000) + this.kept.days * 86400;
+  }
+
+  /** Data keeping: readings of a device older than `before` (an ISO time). */
+  async deleteBefore(deviceId: string, before: string): Promise<number> {
+    return deleteRange(this.db, this.db.t.telemetry, deviceId, 'T#', `T#${before}`);
   }
 
   /** Returns false if this exact message was already stored (duplicate delivery). */
@@ -62,7 +75,7 @@ export class TelemetryRepo {
   async put(row: TelemetryRow, rid: string): Promise<void> {
     await this.db.doc.send(new PutCommand({
       TableName: this.db.t.telemetry,
-      Item: { PK: row.deviceId, SK: `T#${row.at}#${rid}`, ...row, ttl: this.ttl(new Date(row.receivedAt)) },
+      Item: { PK: row.deviceId, SK: `T#${row.at}#${rid}`, ...row, ttl: await this.ttl(new Date(row.receivedAt)) },
     }));
   }
 
@@ -90,8 +103,29 @@ export class TelemetryRepo {
   }
 }
 
+/** Deletes the items of one partition with from <= SK < to. */
+async function deleteRange(db: Db, table: string, pk: string, from: string, to: string): Promise<number> {
+  let n = 0;
+  for (;;) {
+    // Always the first page: what it returned is gone by the next turn.
+    const r = await db.doc.send(new QueryCommand({
+      TableName: table, KeyConditionExpression: 'PK = :p AND SK BETWEEN :a AND :b', ExpressionAttributeValues: { ':p': pk, ':a': from, ':b': to },
+      ProjectionExpression: 'PK, SK', Limit: 500,
+    }));
+    const old = (r.Items ?? []).filter((i) => (i.SK as string) < to);
+    if (!old.length) return n;
+    await deleteKeys(db, table, old);
+    n += old.length;
+  }
+}
+
 export class SummaryRepo {
   constructor(private db: Db) {}
+
+  /** Data keeping: summaries of a device in buckets before `bucket`. */
+  async deleteBefore(kind: 'H' | 'D', deviceId: string, bucket: string): Promise<number> {
+    return deleteRange(this.db, this.db.t.summaries, `${deviceId}#${kind}`, '0', bucket);
+  }
 
   async put(kind: 'H' | 'D', item: SummaryItem): Promise<void> {
     await this.db.doc.send(new PutCommand({

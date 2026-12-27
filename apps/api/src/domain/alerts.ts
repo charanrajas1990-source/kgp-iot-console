@@ -1,13 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import {
-  can, connectivity, deviceAllowed, DEVICE_TYPES, formatDateTime, formatNumber, getMetric, getType, limitBreach,
-  type AlertDto, type AlertRuleShape, type AlertsPage, type DeviceRuleDto, type DeviceTypeDef, type EmailStatus, type Principal, type TypeRuleDto,
+  can, connectivity, deviceAllowed, DEVICE_TYPES, expectedIntervalAt, formatDateTime, formatNumber, getMetric, getType, limitBreach,
+  type AlertDto, type AlertRuleShape, type Role, type AlertsPage, type DeviceRuleDto, type DeviceTypeDef, type EmailStatus, type Principal, type TypeRuleDto,
 } from '@kgp/shared';
 import type { Config } from '../config.ts';
 import type { LivePush } from '../live/push.ts';
 import type { Channel } from '../notify/notifier.ts';
-import type { Alert, StoredRule } from '../store/alerts.ts';
+import type { Alert, Settings, StoredRule } from '../store/alerts.ts';
 import type { Device } from '../store/devices.ts';
+import type { PushChannel } from '../notify/push.ts';
+import type { Command } from '../store/commands.ts';
+import { ALERT_ROLES, orgOf } from './settings.ts';
 import type { Stores } from '../store/index.ts';
 import type { User } from '../store/users.ts';
 import { toPrincipal } from './auth.ts';
@@ -21,6 +24,7 @@ export interface AlertDeps {
   email: Channel;
   config: Pick<Config, 'webOrigin'>;
   log?: (msg: string) => void;
+  push?: PushChannel;
 }
 
 const rid = () => randomBytes(9).toString('base64url');
@@ -77,7 +81,7 @@ function toDto(a: Alert, siteName: string): AlertDto {
     id: a.id, kind: a.kind, deviceId: a.deviceId, deviceName: a.deviceName, siteId: a.siteId, siteName, typeKey: a.typeKey,
     ...(a.metric ? { metric: a.metric } : {}), ...(a.direction ? { direction: a.direction } : {}),
     ...(a.limit !== undefined ? { limit: a.limit } : {}), ...(a.value !== undefined ? { value: a.value } : {}),
-    ...(a.lastValue !== undefined ? { lastValue: a.lastValue } : {}),
+    ...(a.lastValue !== undefined ? { lastValue: a.lastValue } : {}), ...(a.message ? { message: a.message } : {}),
     openedAt: a.openedAt, ...(a.resolvedAt ? { resolvedAt: a.resolvedAt } : {}),
     ...(a.ackAt ? { ackAt: a.ackAt, ackByName: a.ackByName ?? '', ackNote: a.ackNote ?? '' } : {}),
     email: a.email, lifeSafety: Boolean(type?.lifeSafety),
@@ -89,8 +93,11 @@ async function siteNames(stores: Stores): Promise<Map<string, string>> {
 }
 
 /** Plain sentence for an alert, used in emails and the audit log. */
-export function problemText(a: Pick<Alert, 'kind' | 'typeKey' | 'metric' | 'direction' | 'limit' | 'value'>): string {
+export function problemText(a: Pick<Alert, 'kind' | 'typeKey' | 'metric' | 'direction' | 'limit' | 'value' | 'message'>): string {
   if (a.kind === 'offline') return 'Stopped reporting (offline)';
+  if (a.kind === 'rule') return a.message ?? 'Automation rule';
+  if (a.kind === 'command') return a.message ?? 'A command failed';
+  if (a.kind === 'update') return a.message ?? 'A firmware update failed';
   const type = getType(a.typeKey);
   const m = type && a.metric ? getMetric(type, a.metric) : undefined;
   const unit = m?.unit ? ` ${m.unit}` : '';
@@ -98,20 +105,27 @@ export function problemText(a: Pick<Alert, 'kind' | 'typeKey' | 'metric' | 'dire
   return `${m?.label ?? a.metric} is ${a.direction === 'low' ? 'low' : 'high'}: ${fmt(a.value)}${unit} (limit ${a.direction === 'low' ? 'at least' : 'at most'} ${fmt(a.limit)}${unit})`;
 }
 
-async function notify(deps: AlertDeps, alert: Alert, siteName: string, wantEmail: boolean): Promise<EmailStatus> {
-  if (!wantEmail) return 'off';
-  const settings = await deps.stores.settings.get();
-  if (!settings.alertEmails) return 'off';
-  if (!deps.email.configured) return 'not_configured';
+/** Who hears about an alert: the chosen roles, each only for devices they reach (scope ALT-07). */
+async function audience(deps: AlertDeps, alert: Alert, settings: Settings, roles?: Role[]) {
+  const chosen = roles ?? settings.alertRoles ?? ALERT_ROLES;
   const [users, dev] = await Promise.all([deps.stores.users.list(), deps.stores.devices.getMeta(alert.deviceId)]);
   const scope = dev ?? { id: alert.deviceId, siteId: alert.siteId };
-  const to = users
-    .filter((u) => !u.disabledAt && u.role !== 'Viewer' && (u.alertEmails ?? true) && deviceAllowed(toPrincipal(u), scope))
-    .map((u) => u.email);
+  return users.filter((u) => !u.disabledAt && chosen.includes(u.role) && deviceAllowed(toPrincipal(u), scope));
+}
+
+async function notify(deps: AlertDeps, alert: Alert, siteName: string, wantEmail: boolean, roles?: Role[]): Promise<EmailStatus> {
+  const settings = await deps.stores.settings.get();
+  const people = await audience(deps, alert, settings, roles);
+  // The phone first: it is quick, and it does not depend on the email settings.
+  await deps.push?.send(people.map((u) => u.id), { title: alert.deviceName, body: `${problemText(alert)} · ${siteName}`, url: `/devices/${alert.deviceId}`, tag: alert.id })
+    .catch((err: Error) => deps.log?.(`push failed: ${err.message}`));
+  if (!wantEmail || !settings.alertEmails) return 'off';
+  if (!deps.email.configured) return 'not_configured';
+  const to = people.filter((u) => u.alertEmails ?? true).map((u) => u.email);
   if (to.length === 0) return 'no_recipients';
   const type = getType(alert.typeKey);
   const lines = [
-    'KGP Inovation console: alert',
+    `${orgOf(settings).name} console: alert`,
     '',
     `Device: ${alert.deviceName} (${type?.label ?? alert.typeKey})`,
     `Site: ${siteName}`,
@@ -122,7 +136,7 @@ async function notify(deps: AlertDeps, alert: Alert, siteName: string, wantEmail
     'Acknowledge it in the console under Alerts.',
     ...(type?.lifeSafety ? ['', 'Important: this console is an extra view. It does not replace a certified fire, smoke or gas alarm system.'] : []),
     '',
-    'You receive this because you are an Admin or Operator for this site. An Admin can turn these emails off for you.',
+    'You receive this because you look after this device. An Admin can turn these emails off for you.',
   ];
   const subject = alert.kind === 'offline' ? `Alert: ${alert.deviceName} stopped reporting` : `Alert: ${alert.deviceName}: ${problemText(alert)}`;
   const r = await deps.email.send({ to, subject, text: lines.join('\n') });
@@ -130,15 +144,30 @@ async function notify(deps: AlertDeps, alert: Alert, siteName: string, wantEmail
   return r.ok ? 'sent' : 'failed';
 }
 
-async function openAlert(deps: AlertDeps, alert: Alert, wantEmail: boolean): Promise<void> {
-  if (!(await deps.stores.alerts.open(alert))) return;
+async function openAlert(deps: AlertDeps, alert: Alert, wantEmail: boolean, roles?: Role[]): Promise<boolean> {
+  if (!(await deps.stores.alerts.open(alert))) return false;
   const names = await siteNames(deps.stores);
   const siteName = names.get(alert.siteId) ?? alert.siteId;
   deps.live.alert?.(toDto(alert, siteName));
   // Email after the alert is saved, so a slow mail service never delays the alert itself.
-  const email = await notify(deps, alert, siteName, wantEmail).catch((): EmailStatus => 'failed');
+  const email = await notify(deps, alert, siteName, wantEmail, roles).catch((): EmailStatus => 'failed');
   await deps.stores.alerts.setEmail(alert.id, email);
   deps.live.alert?.(toDto({ ...alert, email }, siteName));
+  return true;
+}
+
+/** An alert raised by an automation rule, emailed to the chosen roles for that device. Returns its id, or null if one is open. */
+export async function raiseRuleAlert(deps: AlertDeps, device: Device, ruleId: string, message: string, roles: Role[], at: string): Promise<string | null> {
+  const alert: Alert = {
+    id: `al_${rid()}`, kind: 'rule', stateKey: `rule#${ruleId}`, deviceId: device.id, deviceName: device.name, siteId: device.siteId,
+    typeKey: device.typeKey, message, openedAt: at, email: 'off',
+  };
+  return (await openAlert(deps, alert, true, roles)) ? alert.id : null;
+}
+
+/** Ends a rule's alert when its condition no longer holds. */
+export async function endRuleAlert(deps: AlertDeps, alertId: string, at: string): Promise<void> {
+  await closeAlert(deps, alertId, at);
 }
 
 async function closeAlert(deps: AlertDeps, alertId: string, at: string): Promise<void> {
@@ -175,15 +204,32 @@ export async function evaluateReading(deps: AlertDeps, device: Device, values: R
     return;
   }
   const at = Date.parse(receivedAt);
-  const since = st.breachSince ?? receivedAt;
-  if (!st.breachSince) await alerts.setBreachSince(device.id, 'limit', receivedAt);
-  if (at - Date.parse(since) < rule.delaySec * 1000) return;
+  // One reading past the limit may be a stray value: the alert waits for the next one (scope ALT-02).
+  if (!st.breachSince) { await alerts.setBreachSince(device.id, 'limit', receivedAt); return; }
+  if (at - Date.parse(st.breachSince) < rule.delaySec * 1000) return;
   if (st.lastResolvedAt && at - Date.parse(st.lastResolvedAt) < rule.cooldownMin * 60_000) return;
   await openAlert(deps, {
     id: `al_${rid()}`, kind: 'limit', deviceId: device.id, deviceName: device.name, siteId: device.siteId, typeKey: device.typeKey,
     metric: rule.limit.metric, direction: dir, limit: dir === 'low' ? rule.limit.low! : rule.limit.high!, value, lastValue: value,
     openedAt: receivedAt, email: 'off',
   }, rule.email);
+}
+
+/**
+ * A command that failed or got no answer raises an alert (scope ALT-04); the next one that works ends it.
+ * The person who pressed the button sees the result at once; this tells everyone else who should know.
+ */
+export async function commandOutcome(deps: AlertDeps, c: Command, ok: boolean): Promise<void> {
+  const st = await deps.stores.alerts.state(c.deviceId, 'command');
+  const at = deps.clock().toISOString();
+  if (ok) { if (st.activeAlertId) await closeAlert(deps, st.activeAlertId, at); return; }
+  if (st.activeAlertId) return;
+  const d = await deps.stores.devices.getMeta(c.deviceId);
+  if (!d || d.archivedAt) return;
+  await openAlert(deps, {
+    id: `al_${rid()}`, kind: 'command', deviceId: d.id, deviceName: d.name, siteId: d.siteId, typeKey: d.typeKey, openedAt: at, email: 'off',
+    message: `Command "${c.actionLabel}" ${c.status === 'no_reply' ? 'got no answer' : `failed${c.detail ? `: ${c.detail}` : ''}`}`.slice(0, 300),
+  }, true);
 }
 
 /** Opens and closes offline alerts. Runs every 30 seconds locally (EventBridge each minute in AWS). */
@@ -195,7 +241,7 @@ export async function sweepOffline(deps: AlertDeps): Promise<number> {
   for (const s of sites) {
     for (const d of await deps.stores.devices.listBySite(s.id)) {
       if (d.device.archivedAt || !d.state.lastSeenAt) continue; // never reported is not an outage
-      const conn = connectivity(d.state.lastSeenAt, d.device.expectedIntervalSec, now);
+      const conn = connectivity(d.state.lastSeenAt, expectedIntervalAt(d.device, now), now);
       const st = await deps.stores.alerts.state(d.device.id, 'offline');
       const rule = effectiveRule(rules, d.device);
       if (conn === 'online' || !rule?.offline.enabled) {

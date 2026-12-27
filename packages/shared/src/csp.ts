@@ -9,7 +9,8 @@ export function contentSecurityPolicy(liveOrigin: string): string {
     "script-src 'self'",
     // React and Chart.js set element styles from script (allowed); no inline <style> or style="" in HTML.
     "style-src 'self'",
-    "img-src 'self' data: blob:",
+    // The background of the Map screen comes from OpenStreetMap; no device data is sent there.
+    "img-src 'self' data: blob: https://tile.openstreetmap.org",
     "font-src 'self'",
     `connect-src 'self' ${liveOrigin}`,
     "manifest-src 'self'",

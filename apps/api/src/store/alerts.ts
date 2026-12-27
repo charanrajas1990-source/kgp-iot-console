@@ -1,6 +1,6 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import type { AlertKind, AlertRuleShape, EmailStatus } from '@kgp/shared';
-import { isConditionFailed, type Db } from './db.ts';
+import type { AlertKind, AlertRuleShape, EmailStatus, IntervalPlan, RetentionPlan, Role } from '@kgp/shared';
+import { deleteKeys, isConditionFailed, type Db } from './db.ts';
 
 export interface Alert {
   id: string;
@@ -14,6 +14,9 @@ export interface Alert {
   limit?: number;
   value?: number;
   lastValue?: number;
+  message?: string;
+  /** Rule alerts: one per rule and device, so two rules on a device do not block each other. */
+  stateKey?: string;
   openedAt: string;
   resolvedAt?: string;
   ackAt?: string;
@@ -45,6 +48,14 @@ export interface Settings {
   requireTwoStep?: boolean;
   /** Printed on invoices (Phase 5). Missing until an Admin fills it in. */
   seller?: { name: string; address: string; phone: string; email: string };
+  /** Reporting speeds per device type, where an Admin changed the starting values (scope 1.9). */
+  typeIntervals?: Record<string, IntervalPlan>;
+  alertRoles?: Role[];
+  organisation?: { name: string; timeZone: string };
+  /** When the logo was last set; the picture is its own item. */
+  logoAt?: string;
+  retention?: RetentionPlan;
+  broker?: { host: string; port: number };
   updatedAt?: string;
   updatedByName?: string;
 }
@@ -100,7 +111,7 @@ export class AlertRepo {
   async open(alert: Alert): Promise<boolean> {
     try {
       await this.db.doc.send(new UpdateCommand({
-        TableName: this.db.t.main, Key: { PK: `DEV#${alert.deviceId}`, SK: `ALERTSTATE#${alert.kind}` },
+        TableName: this.db.t.main, Key: { PK: `DEV#${alert.deviceId}`, SK: `ALERTSTATE#${alert.stateKey ?? alert.kind}` },
         UpdateExpression: 'SET activeAlertId = :id',
         ConditionExpression: 'attribute_not_exists(activeAlertId)',
         ExpressionAttributeValues: { ':id': alert.id },
@@ -116,7 +127,7 @@ export class AlertRepo {
   async resolve(alert: Alert, at: string): Promise<Alert | null> {
     try {
       await this.db.doc.send(new UpdateCommand({
-        TableName: this.db.t.main, Key: { PK: `DEV#${alert.deviceId}`, SK: `ALERTSTATE#${alert.kind}` },
+        TableName: this.db.t.main, Key: { PK: `DEV#${alert.deviceId}`, SK: `ALERTSTATE#${alert.stateKey ?? alert.kind}` },
         UpdateExpression: 'SET lastResolvedAt = :at REMOVE activeAlertId, breachSince',
         ConditionExpression: 'activeAlertId = :id',
         ExpressionAttributeValues: { ':id': alert.id, ':at': at },
@@ -202,6 +213,23 @@ export class AlertRepo {
     return out;
   }
 
+  /** Data keeping: ended alerts of a site that started before `before`. Active ones always stay. */
+  async deleteBefore(siteId: string, before: string): Promise<number> {
+    let n = 0;
+    let start: Record<string, unknown> | undefined;
+    do {
+      const r = await this.db.doc.send(new QueryCommand({
+        TableName: this.db.t.main, IndexName: 'GSI1', KeyConditionExpression: 'GSI1PK = :p AND GSI1SK < :b',
+        ExpressionAttributeValues: { ':p': `ALERTS#${siteId}`, ':b': before }, ...(start ? { ExclusiveStartKey: start } : {}),
+      }));
+      const old = (r.Items ?? []).filter((i) => i.resolvedAt);
+      await deleteKeys(this.db, this.db.t.main, old);
+      n += old.length;
+      start = r.LastEvaluatedKey;
+    } while (start);
+    return n;
+  }
+
   private item(a: Alert) {
     return {
       PK: `ALERT#${a.id}`, SK: 'META', GSI1PK: `ALERTS#${a.siteId}`, GSI1SK: `${a.openedAt}#${a.id}`,
@@ -217,6 +245,31 @@ export class SettingsRepo {
   async get(): Promise<Settings> {
     const r = await this.db.doc.send(new GetCommand({ TableName: this.db.t.main, Key: { PK: 'SETTINGS', SK: 'MAIN' } }));
     return r.Item ? strip<Settings>(r.Item) : { alertEmails: true };
+  }
+
+  async putLogo(logo: { type: string; data: string }): Promise<void> {
+    await this.db.doc.send(new PutCommand({ TableName: this.db.t.main, Item: { PK: 'SETTINGS', SK: 'LOGO', ...logo } }));
+  }
+  async logo(): Promise<{ type: string; data: string } | null> {
+    const r = await this.db.doc.send(new GetCommand({ TableName: this.db.t.main, Key: { PK: 'SETTINGS', SK: 'LOGO' } }));
+    return r.Item ? { type: r.Item.type as string, data: r.Item.data as string } : null;
+  }
+  async deleteLogo(): Promise<void> {
+    await this.db.doc.send(new DeleteCommand({ TableName: this.db.t.main, Key: { PK: 'SETTINGS', SK: 'LOGO' } }));
+  }
+
+  /** True for the first server copy that asks for `job` on this day. */
+  async claimDaily(job: string, day: string): Promise<boolean> {
+    try {
+      await this.db.doc.send(new PutCommand({
+        TableName: this.db.t.main, Item: { PK: 'SETTINGS', SK: `JOB#${job}`, day },
+        ConditionExpression: 'attribute_not_exists(PK) OR #d < :d', ExpressionAttributeNames: { '#d': 'day' }, ExpressionAttributeValues: { ':d': day },
+      }));
+      return true;
+    } catch (err) {
+      if (isConditionFailed(err)) return false;
+      throw err;
+    }
   }
 
   async put(s: Settings): Promise<void> {

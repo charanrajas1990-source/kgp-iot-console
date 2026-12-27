@@ -84,13 +84,17 @@ describe('permissions', () => {
     }
   });
 
-  it('lets only the API publish, and only to the two command topics', () => {
+  it('lets the three functions that send commands publish, and only to the two command topics', () => {
     const publish = statements(t).filter((s) => actions(s).includes('iot:Publish'));
-    expect(publish).toHaveLength(1);
-    const res = json(publish[0]!.Resource);
-    expect(res).toContain(':topic/devices/*/telemetry/command');
-    expect(res).toContain(':topic/devices/*/command');
-    expect([publish[0]!.Resource].flat()).toHaveLength(2);
+    // People's commands go through the API, rules' through ingest, schedules' through the timer.
+    expect(publish).toHaveLength(3);
+    for (const p of publish) {
+      const res = json(p.Resource);
+      expect(res).toContain(':topic/devices/*/telemetry/command');
+      expect(res).toContain(':topic/devices/*/command');
+      expect([p.Resource].flat()).toHaveLength(2);
+    }
+    expect(statements(t, 'FnwsServiceRoleDefaultPolicy').some((s) => actions(s).includes('iot:Publish'))).toBe(false);
     const apiPolicies = statements(t, 'FnapiServiceRoleDefaultPolicy');
     expect(apiPolicies.some((s) => actions(s).includes('iot:Publish'))).toBe(true);
   });
@@ -103,19 +107,19 @@ describe('permissions', () => {
     }
   });
 
-  it('gives the origin secret to the API Lambda only, by reference, never as a value', () => {
+  it('gives the origin secret by reference, never as a value, and not to the live-update function', () => {
     const fns = t.findResources('AWS::Lambda::Function') as Record<string, Res>;
     for (const [id, f] of Object.entries(fns)) {
       const env = (f.Properties!.Environment as { Variables: Record<string, unknown> }).Variables;
       expect(env.ORIGIN_VERIFY, id).toBeUndefined();
       expect(env.SIMULATOR_ENABLED, id).toBeUndefined();
       expect(env.APP_ENV).toBe('production');
-      expect(Boolean(env.ORIGIN_VERIFY_SECRET_ARN), id).toBe(id.startsWith('Fnapi'));
+      expect(Boolean(env.ORIGIN_VERIFY_SECRET_ARN), id).toBe(!id.startsWith('Fnws'));
       expect(f.Properties!.Runtime).toBe('nodejs24.x');
       expect(f.Properties!.Architectures).toEqual(['arm64']);
     }
     const reads = statements(t).filter((s) => actions(s).includes('secretsmanager:GetSecretValue'));
-    expect(reads).toHaveLength(1);
+    expect(reads).toHaveLength(3);
   });
 
   it('sends email only from the configured sender, and only when one is given', () => {

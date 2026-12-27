@@ -6,3 +6,5 @@ packages:
 allowBuilds:
   esbuild: true
   classic-level: true
+  # Its install script only prints a message.
+  core-js: false

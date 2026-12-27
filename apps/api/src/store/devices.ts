@@ -8,6 +8,8 @@ export interface Site {
   createdAt: string;
   billingName?: string;
   billingAddress?: string;
+  lat?: number;
+  lng?: number;
 }
 
 export interface Device {
@@ -24,11 +26,29 @@ export interface Device {
   simulated: boolean;
   createdAt: string;
   archivedAt?: string;
+  lat?: number;
+  lng?: number;
+  /** Idle speed and live window (scope 1.9); expectedIntervalSec is the live speed. */
+  idleIntervalSec?: number;
+  liveFrom?: string;
+  liveTo?: string;
+  /** Set when an Admin gave this device its own speeds; a type-wide change then leaves it alone. */
+  intervalCustom?: boolean;
 }
+
+export type DeviceMode = 'auto' | 'on' | 'off';
 
 export interface DeviceState {
   deviceId: string;
   values: Record<string, number | string>;
+  /** Current mode, set when a command is confirmed (or sent, for Auto and old firmware). */
+  mode?: DeviceMode;
+  modeAt?: string;
+  /** Live view: asked to report faster until then. */
+  liveViewUntil?: string;
+  /** The reporting speed last sent to the device, so a change of window is sent once. */
+  sentIntervalSec?: number;
+  info?: { firmware?: string; simOperator?: string; signal?: number };
   lastSeenAt?: string;
   /** Time of the reading currently shown (device time if sent, else receive time). */
   lastAt?: string;
@@ -238,10 +258,11 @@ export class DeviceRepo {
    * Applies accepted readings to the latest state, but only if this reading is not older than the
    * one shown. Returns false when the reading was older (it is still kept in history).
    */
-  async applyReading(deviceId: string, at: string, receivedAt: string, values: Record<string, number | string>): Promise<boolean> {
+  async applyReading(deviceId: string, at: string, receivedAt: string, values: Record<string, number | string>, info?: DeviceState['info']): Promise<boolean> {
     const names: Record<string, string> = { '#values': 'values' };
     const vals: Record<string, unknown> = { ':at': at, ':seen': receivedAt };
     const sets = ['lastAt = :at', 'lastSeenAt = :seen'];
+    if (info) { names['#info'] = 'info'; vals[':info'] = info; sets.push('#info = :info'); }
     Object.entries(values).forEach(([k, v], i) => {
       names[`#k${i}`] = k;
       vals[`:v${i}`] = v;
@@ -267,9 +288,49 @@ export class DeviceRepo {
     })).catch((err) => { if (!isConditionFailed(err)) throw err; });
     return false;
   }
+
+  async setMode(deviceId: string, mode: DeviceMode, at: string): Promise<void> {
+    await this.db.doc.send(new UpdateCommand({
+      TableName: this.db.t.main, Key: { PK: devPk(deviceId), SK: 'STATE' },
+      UpdateExpression: 'SET #m = :m, modeAt = :at', ConditionExpression: 'attribute_exists(PK)',
+      ExpressionAttributeNames: { '#m': 'mode' }, ExpressionAttributeValues: { ':m': mode, ':at': at },
+    }));
+  }
+
+  async setSentInterval(deviceId: string, sec: number): Promise<void> {
+    await this.db.doc.send(new UpdateCommand({
+      TableName: this.db.t.main, Key: { PK: devPk(deviceId), SK: 'STATE' },
+      UpdateExpression: 'SET sentIntervalSec = :s', ConditionExpression: 'attribute_exists(PK)', ExpressionAttributeValues: { ':s': sec },
+    }));
+  }
+
+  async setLiveView(deviceId: string, until: string): Promise<void> {
+    await this.db.doc.send(new UpdateCommand({
+      TableName: this.db.t.main, Key: { PK: devPk(deviceId), SK: 'STATE' },
+      UpdateExpression: 'SET liveViewUntil = :u', ConditionExpression: 'attribute_exists(PK)', ExpressionAttributeValues: { ':u': until },
+    }));
+  }
+
+  /**
+   * Removes a device that never reported. Refused (false) when it has reported in the meantime.
+   * Its ID becomes free again, so a mistyped ID can be entered correctly.
+   */
+  async delete(device: Device): Promise<boolean> {
+    const t = this.db.t.main;
+    try {
+      await this.db.doc.send(new DeleteCommand({ TableName: t, Key: { PK: devPk(device.id), SK: 'STATE' }, ConditionExpression: 'attribute_not_exists(lastSeenAt)' }));
+    } catch (err) {
+      if (isConditionFailed(err)) return false;
+      throw err;
+    }
+    await this.db.doc.send(new DeleteCommand({ TableName: t, Key: { PK: devPk(device.id), SK: 'META' } }));
+    await this.db.doc.send(new DeleteCommand({ TableName: t, Key: { PK: `SLUG#${device.slug}`, SK: 'SLUG' } }));
+    return true;
+  }
 }
 
 export class NameTakenError extends Error {}
+
 
 export class SlugTakenError extends Error {
   constructor(public slug: string) {

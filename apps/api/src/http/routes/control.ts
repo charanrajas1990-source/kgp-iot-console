@@ -3,12 +3,13 @@
  * Every route checks role and site on the server.
  */
 import { randomBytes } from 'node:crypto';
-import { can, FEATURES, OFFLINE_MULTIPLIER, type SettingsDto } from '@kgp/shared';
+import { can, FEATURES, ROLES, type Role, type SettingsInput } from '@kgp/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { acknowledge, listAlerts, listRules, resetRule, saveRule, type AlertDeps } from '../../domain/alerts.ts';
+import { acknowledge, commandOutcome, listAlerts, listRules, resetRule, saveRule, type AlertDeps } from '../../domain/alerts.ts';
 import { controlInfo, rebootCandidates, rebootMany, sendCommand, toCommandDto, type CommandDeps } from '../../domain/commands.ts';
-import { InputError, NotFoundError } from '../../domain/errors.ts';
+import { NotFoundError } from '../../domain/errors.ts';
+import { saveLogo, saveSettings, settingsDto, type SettingsDeps } from '../../domain/settings.ts';
 import { emailProblem } from '../../notify/notifier.ts';
 import { forgetTwoStepSetting, requireAuth, requireRole, type AppDeps } from '../app.ts';
 
@@ -24,7 +25,8 @@ const ruleBody = z.object({
 
 export const controlRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app) => {
   const commandDeps: CommandDeps = { stores: deps.stores, clock: deps.clock, publisher: deps.publisher, live: deps.hub, config: deps.config, log: (m) => app.log.warn(m) };
-  const alertDeps: AlertDeps = { stores: deps.stores, clock: deps.clock, live: deps.hub, email: deps.notifier.email, config: deps.config, log: (m) => app.log.warn(m) };
+  const alertDeps: AlertDeps = { stores: deps.stores, clock: deps.clock, live: deps.hub, email: deps.notifier.email, ...(deps.notifier.push ? { push: deps.notifier.push } : {}), config: deps.config, log: (m) => app.log.warn(m) };
+  commandDeps.onOutcome = (c, ok) => commandOutcome(alertDeps, c, ok);
 
   if (FEATURES.control) {
     app.get('/devices/:id/control', { schema: { params: z.object({ id }) } }, async (req) => {
@@ -116,52 +118,42 @@ export const controlRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (ap
   }
 
   if (FEATURES.settings) {
-    const settingsDto = async (): Promise<SettingsDto> => {
-      const s = await deps.stores.settings.get();
-      const problem = emailProblem(deps.config, deps.notifier.email);
-      return {
-        alertEmails: s.alertEmails,
-        requireTwoStep: Boolean(s.requireTwoStep),
-        email: { transport: deps.config.email.transport, from: deps.config.email.from, configured: deps.notifier.email.configured, ...(problem ? { problem } : {}) },
-        commandTimeoutSec: deps.config.commands.timeoutSec,
-        offlineAfter: `After ${OFFLINE_MULTIPLIER} missed reports (3 × the device’s reporting interval)`,
-        seller: { name: s.seller?.name || 'KGP Inovation', address: s.seller?.address ?? '', phone: s.seller?.phone ?? '', email: s.seller?.email ?? '' },
-        ...(s.updatedAt ? { updatedAt: s.updatedAt, updatedByName: s.updatedByName ?? '' } : {}),
-      };
-    };
+    const sd: SettingsDeps = deps;
     app.get('/settings', async (req) => {
       requireRole(req, 'manageSettings');
-      return settingsDto();
+      return settingsDto(sd);
     });
     const sellerText = (max: number) => z.string().max(max).refine((v) => !/[<>\u0000-\u0008\u000b-\u001f\u007f]/.test(v), 'No < or > or control characters.');
+    const whole = z.number().int();
     app.put('/settings', {
       schema: {
         body: z.object({
-          alertEmails: z.boolean(),
+          alertEmails: z.boolean().optional(),
+          alertRoles: z.array(z.enum(ROLES as [Role, ...Role[]])).max(4).optional(),
           requireTwoStep: z.boolean().optional(),
           seller: z.object({ name: sellerText(120).pipe(z.string().trim().min(1)), address: sellerText(400), phone: sellerText(40), email: sellerText(120) }).optional(),
+          organisation: z.object({ name: z.string().max(200), timeZone: z.string().max(60) }).optional(),
+          retention: z.object({ readingsDays: whole, summariesMonths: whole, alertsMonths: whole, messagesMonths: whole }).optional(),
+          broker: z.object({ host: z.string().max(300), port: whole }).optional(),
         }),
       },
     }, async (req) => {
       const { user } = requireRole(req, 'manageSettings');
-      const now = deps.clock().toISOString();
-      const prev = await deps.stores.settings.get();
-      const seller = req.body.seller
-        ? { name: req.body.seller.name.trim(), address: req.body.seller.address.trim(), phone: req.body.seller.phone.trim(), email: req.body.seller.email.trim() }
-        : prev.seller;
-      const requireTwoStep = req.body.requireTwoStep ?? Boolean(prev.requireTwoStep);
-      // Otherwise the Admin would lock themselves out of this page the moment they save.
-      if (requireTwoStep && !prev.requireTwoStep && !user.totpSecret) throw new InputError(['Set up your own second step in My profile first, then make it compulsory for everyone.']);
-      await deps.stores.settings.put({ alertEmails: req.body.alertEmails, requireTwoStep, ...(seller ? { seller } : {}), updatedAt: now, updatedByName: user.name });
+      await saveSettings(sd, user, req.body as SettingsInput);
       forgetTwoStepSetting();
-      const changes: string[] = [];
-      if (Boolean(prev.requireTwoStep) !== requireTwoStep) changes.push(`Second step ${requireTwoStep ? 'compulsory for everyone' : 'optional'}`);
-      if (prev.alertEmails !== req.body.alertEmails) changes.push(`Alert emails ${req.body.alertEmails ? 'on' : 'off'}`);
-      if (req.body.seller && JSON.stringify(prev.seller ?? null) !== JSON.stringify(seller)) changes.push('Invoice details changed');
-      if (changes.length) {
-        await deps.stores.audit.append({ id: `set_${randomBytes(9).toString('base64url')}`, at: now, userId: user.id, userName: user.name, action: 'Settings changed', result: 'ok', detail: changes.join('; ') });
-      }
-      return settingsDto();
+      return settingsDto(sd);
+    });
+    // A picture is at most 200 KB, a third more as text.
+    app.put('/settings/logo', { schema: { body: z.object({ data: z.string().max(280_000).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable() }) } }, async (req) => {
+      const { user } = requireRole(req, 'manageSettings');
+      await saveLogo(deps, user, req.body.data);
+      return settingsDto(sd);
+    });
+    // Public: the sign-in page shows it. The type is what the server found in the bytes, never SVG.
+    app.get('/org/logo', async (_req, reply) => {
+      const logo = await deps.stores.settings.logo();
+      if (!logo) return reply.status(404).send({ code: 'NOT_FOUND', message: 'No logo is set.' });
+      return reply.header('content-type', logo.type).header('content-security-policy', "default-src 'none'").send(Buffer.from(logo.data, 'base64'));
     });
     app.post('/settings/test-email', async (req) => {
       const { user } = requireRole(req, 'manageSettings');

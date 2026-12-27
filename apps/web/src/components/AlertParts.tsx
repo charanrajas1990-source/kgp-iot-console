@@ -19,6 +19,7 @@ const fmt = (a: AlertDto, v: number | undefined) => {
 /** "Water Level low: 12 % (limit 20 % or more)", or "Stopped reporting". */
 export function problemText(a: AlertDto): string {
   if (a.kind === 'offline') return t('alertOffline');
+  if (a.kind === 'rule' || a.kind === 'command' || a.kind === 'update') return a.message ?? t(a.kind === 'update' ? 'alertUpdateShort' : 'alertCommandShort');
   const type = getType(a.typeKey);
   const label = (type && a.metric ? getMetric(type, a.metric)?.label : undefined) ?? a.metric ?? '';
   return t(a.direction === 'low' ? 'alertLow' : 'alertHigh', { metric: label, value: fmt(a, a.value), limit: fmt(a, a.limit) });

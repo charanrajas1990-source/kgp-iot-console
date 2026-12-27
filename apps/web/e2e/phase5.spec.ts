@@ -96,6 +96,7 @@ test('billing: solar is reported apart, and a reset meter is flagged', async ({ 
 test('reports: monthly table and CSV', async ({ page }, info) => {
   await page.goto('/');
   await nav(page, 'Reports');
+  await page.getByRole('main').getByRole('link', { name: /one month/ }).click();
   await page.getByLabel('Month').selectOption(MONTH);
   const table = page.getByRole('table', { name: /Reports, November 2026/ });
   await expect(table).toContainText('BOREWELL-MOTOR-01');

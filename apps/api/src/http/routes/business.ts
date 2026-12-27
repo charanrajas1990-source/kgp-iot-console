@@ -2,13 +2,14 @@
  * Phase 5: tariffs, billing, invoices, reports, CSV exports and analytics.
  * Roles are checked here; sites are checked per item in the domain layer.
  */
-import { FEATURES } from '@kgp/shared';
+import { FEATURES, REPORT_KEYS } from '@kgp/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
   addTariff, billingPreview, createDraft, decideLine, deleteDraft, getInvoice, issueInvoice, listInvoices, listTariffs, recalculate, voidInvoice,
 } from '../../domain/billing.ts';
 import { compareDevices, energyTrend, fleetMix, invoiceCsv, monthlyReport, monthlyReportCsv, readingsCsv } from '../../domain/reports.ts';
+import { buildReport } from '../../domain/report-center.ts';
 import { requireRole, type AppDeps } from '../app.ts';
 
 const id = z.string().min(1).max(64);
@@ -92,6 +93,15 @@ export const businessRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (a
   }
 
   if (FEATURES.reports) {
+    app.get('/reports/table/:report', {
+      schema: {
+        params: z.object({ report: z.enum(REPORT_KEYS) }),
+        querystring: z.object({ from: z.string().max(10).optional(), to: z.string().max(10).optional(), site: id.optional(), type: id.optional(), device: id.optional(), group: z.enum(['day', 'week', 'month']).optional() }),
+      },
+    }, async (req) => {
+      const { principal } = requireRole(req, 'view');
+      return buildReport(d, principal, req.params.report, req.query);
+    });
     app.get('/reports/monthly', { schema: { querystring: z.object({ month, site: id.optional() }) } }, async (req) => {
       const { principal } = requireRole(req, 'view');
       return monthlyReport(d, principal, req.query.month, req.query.site);

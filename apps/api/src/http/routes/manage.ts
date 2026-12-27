@@ -8,7 +8,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { auditCsv, auditPage, queryAudit } from '../../domain/audit-log.ts';
 import {
-  createDevice, exportDevices, getManagedDevice, importDevices, importTemplate, listManagedDevices, setArchived, updateDevice,
+  createDevice, deleteDevice, deviceStarterCode, exportDevices, getManagedDevice, importDevices, importTemplate, listManagedDevices, setArchived, updateDevice,
 } from '../../domain/devices.ts';
 import { listDiscovered, setDiscoveredStatus } from '../../domain/discovered.ts';
 import { createSite, deleteSite, listSitesAdmin, updateSite } from '../../domain/sites.ts';
@@ -28,7 +28,15 @@ const deviceInput = z.object({
   expectedIntervalSec: z.number().int(),
   commandMode: z.enum(['legacy', 'json']),
   capabilities: z.object({ reboot: z.boolean() }),
+  lat: z.number().nullable().optional(),
+  lng: z.number().nullable().optional(),
+  idleIntervalSec: z.number().int().nullable().optional(),
+  liveFrom: z.string().max(5).nullable().optional(),
+  liveTo: z.string().max(5).nullable().optional(),
+  confirm: z.object({ password: text(200), reason: text(400) }).optional(),
 });
+const confirmBody = z.object({ password: text(200), reason: text(400) });
+const position = z.object({ lat: z.number(), lng: z.number() }).nullable().optional();
 
 const deviceFile = z.object({
   format: z.literal('kgp-console-devices'),
@@ -44,6 +52,8 @@ const deviceFile = z.object({
     intervalSeconds: z.number().int().optional(),
     commandMode: z.enum(['legacy', 'json']).optional(),
     canReboot: z.boolean().optional(),
+    latitude: z.number().optional(),
+    longitude: z.number().optional(),
   })).max(500),
 });
 
@@ -69,17 +79,23 @@ export const manageRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app
       reply.header('content-disposition', 'attachment; filename="kgp-devices-template.json"');
       return importTemplate();
     });
-    app.post('/manage/devices/import', { schema: { body: z.object({ dryRun: z.boolean(), file: deviceFile }) } }, async (req) => {
+    app.post('/manage/devices/import', { schema: { body: z.object({ dryRun: z.boolean(), file: deviceFile, confirm: confirmBody.optional() }) } }, async (req) => {
       const { principal } = requireRole(req, 'manageDevices');
-      return importDevices(deps, principal, req.body.file, req.body.dryRun);
+      return importDevices(deps, principal, req.body.file, req.body.dryRun, req.body.confirm);
+    });
+    app.post('/manage/devices/:id/delete', { schema: { params: z.object({ id }), body: confirmBody } }, async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      await deleteDevice(deps, principal, req.params.id, req.body);
+      return { ok: true };
     });
     app.get('/manage/devices/:id', { schema: { params: z.object({ id }) } }, async (req) => {
       const { principal } = requireRole(req, 'manageDevices');
       return { device: await getManagedDevice(deps, principal, req.params.id) };
     });
-    app.post('/manage/devices', { schema: { body: deviceInput } }, async (req, reply) => {
+    app.post('/manage/devices', { schema: { body: deviceInput, querystring: z.object({ check: z.enum(['1']).optional() }) } }, async (req, reply) => {
       const { principal } = requireRole(req, 'manageDevices');
-      const device = await createDevice(deps, principal, req.body);
+      const device = await createDevice(deps, principal, req.body, { checkOnly: req.query.check === '1' });
+      if (!device) return { ok: true };
       return reply.status(201).send({ device });
     });
     app.put('/manage/devices/:id', { schema: { params: z.object({ id }), body: deviceInput } }, async (req) => {
@@ -98,21 +114,21 @@ export const manageRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app
 
   // ---------- sites ----------
   if (FEATURES.sites) {
-    const siteBody = z.object({ name: text(200), order: z.number().int().optional() });
+    const siteBody = z.object({ name: text(200), order: z.number().int().optional(), position });
     app.get('/manage/sites', async (req) => {
       const { principal } = requireRole(req, 'manageDevices');
       return { sites: await listSitesAdmin(deps, principal) };
     });
     app.post('/manage/sites', { schema: { body: siteBody } }, async (req, reply) => {
       const { principal } = requireRole(req, 'manageSettings');
-      return reply.status(201).send({ site: await createSite(deps, principal, req.body.name, req.body.order) });
+      return reply.status(201).send({ site: await createSite(deps, principal, req.body.name, req.body.order, req.body.position) });
     });
     app.put('/manage/sites/:id', {
-      schema: { params: z.object({ id }), body: z.object({ name: text(200), order: z.number().int(), billingName: text(200).optional(), billingAddress: text(400).optional() }) },
+      schema: { params: z.object({ id }), body: z.object({ name: text(200), order: z.number().int(), billingName: text(200).optional(), billingAddress: text(400).optional(), position }) },
     }, async (req) => {
       const { principal } = requireRole(req, 'manageSettings');
       const b = req.body;
-      return { site: await updateSite(deps, principal, req.params.id, b.name, b.order, b.billingName === undefined && b.billingAddress === undefined ? undefined : { name: b.billingName ?? '', address: b.billingAddress ?? '' }) };
+      return { site: await updateSite(deps, principal, req.params.id, b.name, b.order, b.billingName === undefined && b.billingAddress === undefined ? undefined : { name: b.billingName ?? '', address: b.billingAddress ?? '' }, b.position) };
     });
     app.delete('/manage/sites/:id', { schema: { params: z.object({ id }) } }, async (req) => {
       const { principal } = requireRole(req, 'manageSettings');

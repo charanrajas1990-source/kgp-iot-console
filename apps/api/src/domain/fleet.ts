@@ -1,11 +1,13 @@
 import {
-  can, connectivity, deviceAllowed, getType, limitBreach, seesEverything, siteAllowed,
+  can, connectivity, deviceAllowed, devicePlan, expectedIntervalAt, getType, limitBreach, seesEverything, siteAllowed,
   type Connectivity, type FleetDevice, type FleetResponse, type Principal, type SiteDto,
 } from '@kgp/shared';
 import type { AlertRuleShape } from '@kgp/shared';
 import type { DeviceWithState, Site } from '../store/devices.ts';
 import { effectiveRule, ruleCache } from './alerts.ts';
 import type { Stores } from '../store/index.ts';
+import type { Schedule } from '../store/automation.ts';
+import { scheduleFor, scheduleTextFor } from './automation.ts';
 
 export interface FleetFilters {
   siteId?: string;
@@ -13,14 +15,17 @@ export interface FleetFilters {
   status?: Connectivity;
   network?: 'WiFi' | 'LTE';
   attention?: boolean;
+  mode?: 'auto' | 'on' | 'off';
   q?: string;
   page: number;
   pageSize: number;
 }
 
-export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, rule?: AlertRuleShape): FleetDevice {
+export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, rule?: AlertRuleShape, site?: Site, schedules?: Schedule[]): FleetDevice {
   const type = getType(d.device.typeKey);
-  const conn = connectivity(d.state.lastSeenAt, d.device.expectedIntervalSec, now);
+  const every = expectedIntervalAt(d.device, now);
+  const conn = connectivity(d.state.lastSeenAt, every, now);
+  const schedule = schedules?.length ? scheduleFor(schedules, d.device) : undefined;
   const outOfRange: FleetDevice['outOfRange'] = [];
   const limit = rule ? (rule.enabled ? rule.limit : undefined) : type?.limit;
   // Only judge readings while the device is reporting; an old value is not a current fault.
@@ -32,9 +37,16 @@ export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, r
     id: d.device.id, slug: d.device.slug, name: d.device.name, typeKey: d.device.typeKey,
     siteId: d.device.siteId, siteName, network: d.device.network,
     ...(d.device.vendor ? { vendor: d.device.vendor } : {}),
-    expectedIntervalSec: d.device.expectedIntervalSec, connectivity: conn,
+    expectedIntervalSec: every, connectivity: conn, plan: devicePlan(d.device),
+    ...(schedule ? { scheduleText: scheduleTextFor(schedule, d.device, site, now) } : {}),
+    ...(d.state.liveViewUntil && Date.parse(d.state.liveViewUntil) > now.getTime() ? { liveViewUntil: d.state.liveViewUntil } : {}),
     ...(d.state.lastSeenAt ? { lastSeenAt: d.state.lastSeenAt } : {}),
     values: d.state.values, outOfRange, ...(limit ? { limit: { ...limit } } : {}), simulated: d.device.simulated,
+    ...(type?.controllable ? { mode: d.state.mode ?? 'auto', ...(d.state.modeAt ? { modeAt: d.state.modeAt } : {}) } : {}),
+    ...(d.state.info ? { info: d.state.info } : {}),
+    ...(d.device.lat !== undefined && d.device.lng !== undefined ? { lat: d.device.lat, lng: d.device.lng }
+      : site?.lat !== undefined && site.lng !== undefined ? { lat: site.lat, lng: site.lng } : {}),
+    createdAt: d.device.createdAt,
   };
 }
 
@@ -70,8 +82,8 @@ export async function allowedSites(stores: Stores, p: Principal): Promise<Site[]
 
 /** Every device the user may see. */
 export async function loadVisibleDevices(stores: Stores, p: Principal, now: Date): Promise<{ sites: Site[]; devices: FleetDevice[] }> {
-  const [{ sites, devices }, rules] = await Promise.all([visibleDevicesWithSites(stores, p), ruleCache.get(stores, now.getTime())]);
-  return { sites, devices: devices.map((d) => toFleetDevice(d.device, d.site.name, now, effectiveRule(rules, d.device.device))) };
+  const [{ sites, devices }, rules, schedules] = await Promise.all([visibleDevicesWithSites(stores, p), ruleCache.get(stores, now.getTime()), stores.schedules.list()]);
+  return { sites, devices: devices.map((d) => toFleetDevice(d.device, d.site.name, now, effectiveRule(rules, d.device.device), d.site, schedules)) };
 }
 
 /** Ids of every device the user reaches, or '*' for all; used to filter live messages. */
@@ -96,11 +108,12 @@ export async function listFleet(stores: Stores, p: Principal, f: FleetFilters, n
     .filter((d) => (f.typeKey ? d.typeKey === f.typeKey : true))
     .filter((d) => (f.status ? d.connectivity === f.status : true))
     .filter((d) => (f.network ? d.network === f.network : true))
-    .filter((d) => (f.attention ? d.outOfRange.length > 0 || d.connectivity !== 'online' : true))
+    .filter((d) => (f.mode ? d.mode === f.mode : true))
+    .filter((d) => (f.attention ? d.outOfRange.length > 0 || d.connectivity === 'offline' : true))
     .filter((d) => (q ? d.name.toLowerCase().includes(q) || d.siteName.toLowerCase().includes(q) || d.slug.includes(q) || (getType(d.typeKey)?.label.toLowerCase().includes(q) ?? false) : true))
     .sort((a, b) => problemRank(a) - problemRank(b) || a.name.localeCompare(b.name));
   const start = (f.page - 1) * f.pageSize;
-  const siteDtos: SiteDto[] = sites.map((s) => ({ id: s.id, name: s.name, order: s.order }));
+  const siteDtos: SiteDto[] = sites.map((s) => ({ id: s.id, name: s.name, order: s.order, ...(s.lat !== undefined ? { lat: s.lat, lng: s.lng } : {}) }));
   return { devices: filtered.slice(start, start + f.pageSize), total: filtered.length, counts, sites: siteDtos, page: f.page, pageSize: f.pageSize, generatedAt: now.toISOString() };
 }
 

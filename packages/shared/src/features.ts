@@ -24,6 +24,10 @@ export const FEATURES = {
   billing: true,
   analytics: true,
   reports: true,
+  /** Scope 1.7–1.10. */
+  schedules: true,
+  automation: true,
+  intervals: true,
   ota: false,
   firmwareSketch: false,
 } as const;

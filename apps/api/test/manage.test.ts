@@ -5,16 +5,19 @@ import { Client, seedBasic, signedIn, startHarness, waitFor, type Harness } from
 
 let h: Harness;
 let admin: Client;
+let adminPassword = '';
 beforeAll(async () => {
   h = await startHarness();
   await seedBasic(h.stores);
-  admin = (await signedIn(h, 'Admin', '*')).client;
+  const s = await signedIn(h, 'Admin', '*');
+  admin = s.client;
+  adminPassword = s.user.password;
 });
 afterAll(async () => h?.stop());
 
 const dev = (o: Record<string, unknown> = {}) => ({
   name: 'NEW-TANK-01', typeKey: 'tank', siteId: 'site_a', network: 'WiFi', expectedIntervalSec: 15,
-  commandMode: 'legacy', capabilities: { reboot: false }, ...o,
+  commandMode: 'legacy', capabilities: { reboot: false }, confirm: { password: adminPassword, reason: 'New device on site' }, ...o,
 });
 
 describe('device management', () => {
@@ -120,12 +123,12 @@ describe('JSON import and export', () => {
       { name: 'IMP-TANK', type: 'tank', site: 'Bhimavaram', network: 'WiFi', intervalSeconds: 30 },
       { name: 'IMP-BIN', type: 'dustbin', site: 'Palakollu', network: 'LTE', vendor: 'BinCo', canReboot: true, commandMode: 'json' },
     ] };
-    const r = await admin.req('POST', '/api/manage/devices/import', { dryRun: false, file });
+    const r = await admin.req('POST', '/api/manage/devices/import', { dryRun: false, file, confirm: { password: adminPassword, reason: 'Bulk import' } });
     expect(r.json).toMatchObject({ dryRun: false, created: 2 });
     const exp = await admin.req('GET', '/api/manage/devices/export');
     expect(exp.headers.get('content-disposition')).toMatch(/attachment/);
     const bin = exp.json.devices.find((d: any) => d.slug === 'imp-bin');
-    expect(bin).toEqual({ name: 'IMP-BIN', slug: 'imp-bin', type: 'dustbin', site: 'Palakollu', network: 'LTE', vendor: 'BinCo', intervalSeconds: 15, commandMode: 'json', canReboot: true });
+    expect(bin).toEqual({ name: 'IMP-BIN', slug: 'imp-bin', type: 'dustbin', site: 'Palakollu', network: 'LTE', vendor: 'BinCo', intervalSeconds: 60, commandMode: 'json', canReboot: true });
   });
 
   it('refuses a file that is not a device file, or is too long', async () => {

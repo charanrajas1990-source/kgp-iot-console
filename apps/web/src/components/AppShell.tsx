@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
-import { can, formatDateTime, formatTime, type AlertsPage, type DiscoveredDto, type Me } from '@kgp/shared';
+import { can, formatDateTime, formatTime, zoneLabel, type AlertsPage, type DiscoveredDto, type Me } from '@kgp/shared';
 import { api } from '../lib/api.ts';
 import { useAuth, useMe } from '../lib/auth.tsx';
+import { useOrg } from '../lib/org.ts';
 import { live, useLive, useNow } from '../lib/live.ts';
 import { useOffline } from '../lib/offline.ts';
 import { dismissIosHint, iosHintDismissed, isInstalled, isIos } from '../lib/install.ts';
@@ -17,19 +18,22 @@ interface NavItem { to: string; label: string; end?: boolean; count?: number; co
 /** The screens this person may open. Hidden features and screens their role cannot use are not listed. */
 function navItems(me: Me, discoveredNew: number, activeAlerts: number): { main: NavItem[]; admin: NavItem[] } {
   const f = me.features;
-  const main: NavItem[] = [{ to: '/', label: t('navOverview'), end: true }];
+  const main: NavItem[] = [{ to: '/', label: t('navOverview'), end: true }, { to: '/map', label: t('navMap') }];
   const admin: NavItem[] = [];
   if (f.alerts) main.push({ to: '/alerts', label: t('navAlerts'), ...(activeAlerts ? { count: activeAlerts, countWord: 'active' } : {}) });
   if (f.analytics) main.push({ to: '/analytics', label: t('navAnalytics') });
   if (f.reports) main.push({ to: '/reports', label: t('navReports') });
   if (f.billing && me.role !== 'Vendor') main.push({ to: '/billing', label: t('navBilling') });
   if (f.deviceManagement && can(me, 'manageDevices')) main.push({ to: '/manage/devices', label: t('navDevices') });
+  if (f.schedules) admin.push({ to: '/schedules', label: t('navSchedules') });
+  if (f.automation && can(me, 'viewAutomation')) admin.push({ to: '/automation', label: t('navAutomation') });
+  if (f.intervals && can(me, 'manageSettings')) admin.push({ to: '/settings/intervals', label: t('navIntervals') });
   if (f.discovered && can(me, 'manageDevices')) admin.push({ to: '/manage/discovered', label: t('navDiscovered'), ...(discoveredNew ? { count: discoveredNew } : {}) });
   if (f.sites && can(me, 'manageSettings') && me.siteIds === '*') admin.push({ to: '/manage/sites', label: t('navSites') });
   if (f.users && can(me, 'manageUsers') && (me.role === 'Vendor' ? Boolean(me.vendor) : me.siteIds === '*')) admin.push({ to: '/manage/users', label: t('navUsers') });
   if (f.auditScreen && can(me, 'viewAudit')) admin.push({ to: '/manage/audit', label: t('navAudit') });
   if (f.liveMessages && can(me, 'viewLiveMessages')) admin.push({ to: '/manage/messages', label: t('navMessages') });
-  if (f.settings && can(me, 'manageSettings') && me.siteIds === '*') admin.push({ to: '/settings', label: t('navSettings') });
+  if (f.settings && can(me, 'manageSettings') && me.siteIds === '*') admin.push({ to: '/settings', label: t('navSettings'), end: true });
   admin.push({ to: '/roles', label: t('navRoles') });
   admin.push({ to: '/profile', label: t('navProfile') });
   return { main, admin };
@@ -50,6 +54,7 @@ function NavLinks({ items, onPick }: { items: NavItem[]; onPick?: () => void }) 
 
 export function AppShell({ children }: { children: ReactNode }) {
   const me = useMe();
+  useOrg(); // a new name, logo or time zone shows at once
   const { logout } = useAuth();
   const l = useLive();
   const { offline, savedAt } = useOffline();
@@ -111,7 +116,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavLinks items={nav.main} />
         </nav>
         <div className="topbar-right">
-          <span className="clock" aria-label="Time in India">{formatTime(now)} IST</span>
+          <span className="clock" aria-label={t('clockLabel')}>{formatTime(now)} {zoneLabel()}</span>
           <Link to="/profile" className="who" aria-label={`${t('navProfile')}: ${me.name}, ${me.role}`}>{me.name}<small>{me.role}</small></Link>
           {nav.main.length + nav.admin.length > 1 && (
             <button className={`btn btn-quiet menu-btn${nav.admin.length ? ' has-admin' : ''}`} aria-expanded={menuOpen} aria-controls="menu-panel" aria-label={menuOpen ? t('navClose') : t('navMenu')} onClick={() => setMenuOpen(!menuOpen)}>

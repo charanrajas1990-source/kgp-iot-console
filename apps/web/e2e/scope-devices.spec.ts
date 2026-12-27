@@ -1,0 +1,106 @@
+/**
+ * Client scope section 1 (devices): password and reason to add, delete a device with no data,
+ * Excel and CSV import with an error report, export, mode filter, device information and the
+ * starter code download.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { shot, testUser } from './helpers.ts';
+
+test.describe.configure({ mode: 'serial' });
+
+async function confirmWith(page: Page, reason: string, button: string) {
+  const d = page.getByRole('alertdialog');
+  await d.getByLabel('Reason').fill(reason);
+  await d.getByLabel('Your password').fill(testUser().password);
+  await d.getByRole('button', { name: button }).click();
+}
+
+test('add a device with a map position, then delete it while it has no data', async ({ page }, info) => {
+  const name = `E2E-BIN-${info.project.name.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+  await page.goto('/manage/devices/new');
+  await page.getByLabel('Name').fill(name);
+  await page.getByLabel('Device type').selectOption({ label: 'Smart Dustbin' });
+  await page.getByLabel('Site').selectOption({ label: 'Palakollu' });
+  await page.getByLabel('Latitude').fill('16.5170');
+  await page.getByLabel('Longitude').fill('81.7340');
+  await page.getByRole('button', { name: 'Add device' }).click();
+  // (A wrong password is tested in the API tests: here it would lock the shared test account.)
+  await expect(page.getByRole('alertdialog')).toContainText('Its readings must arrive on');
+  await shot(page, info, 'scope-add-confirm');
+  await confirmWith(page, 'New bin at the bus stand', 'Add device');
+  await expect(page.getByRole('status').filter({ hasText: `${name} added` })).toBeVisible();
+
+  await page.getByLabel('Search').fill(name);
+  const row = page.getByRole('row').filter({ hasText: name });
+  await expect(row).toContainText('Waiting for first data');
+  await row.getByRole('button', { name: `Delete: ${name}` }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('becomes free');
+  await confirmWith(page, 'Wrong ID typed', 'Delete');
+  await expect(page.getByRole('status').filter({ hasText: `${name} deleted` })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0);
+});
+
+test('import from CSV: errors are listed and downloadable, a clean file imports after the password', async ({ page }, info) => {
+  const tag = `${info.project.name.replace(/\W/g, '')}${Date.now().toString(36)}`.toUpperCase();
+  await page.goto('/manage/devices/import');
+  const header = 'Name,Device ID,Type,Location,Connectivity,Vendor,Latitude,Longitude,Interval (seconds),Command format,Can reboot';
+  const bad = `${header}\nIMP-${tag}-A,,Smart Dustbin,Bhimavaram,LTE,,,,60,json,Yes\nIMP-${tag}-B,,Toaster,Nowhere,WiFi,,,,60,json,No\n`;
+  await page.getByLabel('Excel (.xlsx) or CSV file').setInputFiles({ name: 'devices.csv', mimeType: 'text/csv', buffer: Buffer.from(bad) });
+  await expect(page.getByText('1 of 2 rows need fixing')).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: `IMP-${tag}-B` })).toContainText('Choose a device type');
+  const report = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download the rows with errors' }).click();
+  expect((await report).suggestedFilename()).toMatch(/kgp-import-errors-devices\.xlsx/);
+  await shot(page, info, 'scope-import-errors');
+
+  const good = `${header}\nIMP-${tag}-A,,Smart Dustbin,Bhimavaram,LTE,,16.55,81.52,60,json,Yes\nIMP-${tag}-B,,tank,Palakollu,WiFi,AquaSense,,,120,json,No\n`;
+  await page.getByLabel('Excel (.xlsx) or CSV file').setInputFiles({ name: 'devices-fixed.csv', mimeType: 'text/csv', buffer: Buffer.from(good) });
+  await expect(page.getByText('All 2 rows are correct.')).toBeVisible();
+  await page.getByRole('button', { name: 'Import 2 devices' }).click();
+  await confirmWith(page, 'Bulk add for the review', 'Import 2 devices');
+  await expect(page.getByText('2 of 2 devices imported.')).toBeVisible();
+});
+
+test('templates and exports download as Excel and CSV', async ({ page }) => {
+  await page.goto('/manage/devices/import');
+  let dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Template (Excel)' }).click();
+  expect((await dl).suggestedFilename()).toBe('kgp-devices-template.xlsx');
+  await page.goto('/manage/devices');
+  dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+  const csv = await dl;
+  expect(csv.suggestedFilename()).toMatch(/^kgp-devices-\d{4}-\d{2}-\d{2}\.csv$/);
+  const text = (await (await csv.createReadStream()).toArray()).join('');
+  expect(text).toContain('Name,Device ID,Type,Location,Connectivity');
+  expect(text).toContain('OHSS-OVERHEAD-TANK');
+});
+
+test('device list filters by mode and connectivity, and shows the mode', async ({ page }, info) => {
+  await page.goto('/manage/devices');
+  await page.getByLabel('Mode').selectOption({ label: 'Auto' });
+  await page.getByLabel('Connectivity').selectOption({ label: 'LTE' });
+  const rows = page.locator('table.ltable tbody tr');
+  await expect(rows.first()).toBeVisible();
+  for (const r of await rows.all()) { await expect(r).toContainText('Auto'); await expect(r).toContainText('LTE'); }
+  await shot(page, info, 'scope-device-filters');
+});
+
+test('device page: mode, device information, one-hour chart and the starter code', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: /Details: GUNUPUDI-STREET-LIGHT/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'GUNUPUDI-STREET-LIGHT' })).toBeVisible();
+  await expect(page.locator('.mode-chip')).toContainText(/Auto|Manual/);
+  const infoPanel = page.getByRole('region', { name: 'Device information' });
+  await expect(infoPanel).toContainText('gunupudi-street-light');
+  await expect(infoPanel).toContainText('Signify');
+  await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: 'Hour', exact: true }).click();
+  const dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Starter code (.ino)' }).click();
+  const file = await dl;
+  expect(file.suggestedFilename()).toBe('gunupudi-street-light.ino');
+  const code = (await (await file.createReadStream()).toArray()).join('');
+  expect(code).toContain('const char* DEVICE_ID   = "gunupudi-street-light";');
+  expect(code).toContain('WIFI_PASSWORD = "";');
+  await shot(page, info, 'scope-device-page');
+});

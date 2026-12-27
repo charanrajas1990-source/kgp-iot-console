@@ -73,6 +73,22 @@ registerRoute(
   }),
 );
 
+// Phone notifications. The message is text from our server; opening it goes only to a page of this console.
+self.addEventListener('push', (event) => {
+  let m: { title?: string; body?: string; url?: string; tag?: string } = {};
+  try { m = event.data?.json() as typeof m; } catch { /* not ours: show the plain notice */ }
+  event.waitUntil(self.registration.showNotification(m.title ?? 'Console', { body: m.body ?? '', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: m.url ?? '/' }, ...(m.tag ? { tag: m.tag } : {}) }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(String((event.notification.data as { url?: string } | null)?.url ?? '/'), self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window' }))[0];
+    if (open) { await open.focus(); await open.navigate(url.href).catch(() => undefined); } else await self.clients.openWindow(url.href);
+  })());
+});
+
 self.addEventListener('message', (event) => {
   const type = (event.data as { type?: string } | null)?.type;
   if (type === 'SKIP_WAITING') void self.skipWaiting();

@@ -8,7 +8,7 @@ import { t } from '../../lib/strings.ts';
 import { useLoad } from '../../lib/useLoad.ts';
 import { Flash, LoadError, Loading, PageHead } from './common.tsx';
 
-type Editing = { id?: string; name: string; order: string; billingName?: string; billingAddress?: string } | null;
+type Editing = { id?: string; name: string; order: string; billingName?: string; billingAddress?: string; lat?: string; lng?: string } | null;
 
 export function Sites() {
   const me = useMe();
@@ -25,8 +25,9 @@ export function Sites() {
     setBusy(true); setErrors([]);
     try {
       const order = editing.order.trim() === '' ? undefined : Number(editing.order);
-      if (editing.id) await api('PUT', `/manage/sites/${editing.id}`, { name: editing.name, order: order ?? 0, ...(me.features.billing ? { billingName: editing.billingName ?? '', billingAddress: editing.billingAddress ?? '' } : {}) });
-      else await api('POST', '/manage/sites', { name: editing.name, ...(order !== undefined ? { order } : {}) });
+      const position = editing.lat?.trim() || editing.lng?.trim() ? { lat: Number(editing.lat), lng: Number(editing.lng) } : null;
+      if (editing.id) await api('PUT', `/manage/sites/${editing.id}`, { name: editing.name, order: order ?? 0, position, ...(me.features.billing ? { billingName: editing.billingName ?? '', billingAddress: editing.billingAddress ?? '' } : {}) });
+      else await api('POST', '/manage/sites', { name: editing.name, position, ...(order !== undefined ? { order } : {}) });
       setFlash(`${editing.name.trim()}: ${t('savedOk')}`);
       setEditing(null);
       reload();
@@ -71,7 +72,7 @@ export function Sites() {
                   <td className="n" data-label={t('colDevices')}>{s.deviceCount}</td>
                   <td className="actions">
                     <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
-                      <button className="btn" onClick={() => { setErrors([]); setEditing({ id: s.id, name: s.name, order: String(s.order), billingName: s.billingName ?? '', billingAddress: s.billingAddress ?? '' }); }} aria-label={`${t('edit')} ${s.name}`}>{t('edit')}</button>
+                      <button className="btn" onClick={() => { setErrors([]); setEditing({ id: s.id, name: s.name, order: String(s.order), billingName: s.billingName ?? '', billingAddress: s.billingAddress ?? '', lat: s.lat === undefined ? '' : String(s.lat), lng: s.lng === undefined ? '' : String(s.lng) }); }} aria-label={`${t('edit')} ${s.name}`}>{t('edit')}</button>
                       {s.deviceCount === 0
                         ? <button className="btn btn-danger" onClick={() => { setErrors([]); setRemoving(s); }} aria-label={`${t('remove')} ${s.name}`}>{t('remove')}</button>
                         : <span className="hint muted" style={{ fontSize: 14.5, alignSelf: 'center' }}>{t('siteNotEmpty')}</span>}
@@ -91,6 +92,13 @@ export function Sites() {
             <FormErrors errors={errors} />
             <div className="field"><label htmlFor="s-name">{t('siteName')}</label><input id="s-name" className="input" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} maxLength={60} required autoFocus autoComplete="off" /></div>
             <div className="field"><label htmlFor="s-order">{t('sitePosition')}</label><input id="s-order" className="input num" type="number" inputMode="numeric" min={0} max={9999} value={editing.order} onChange={(e) => setEditing({ ...editing, order: e.target.value })} aria-describedby="s-order-h" /><span className="hint" id="s-order-h">{t('sitePositionHint')}</span></div>
+            <fieldset className="choice-list">
+              <legend>{t('fSitePosition')}</legend>
+              <div className="form-grid">
+                <div className="field"><label htmlFor="s-lat">{t('fLat')}</label><input id="s-lat" className="input num" inputMode="decimal" value={editing.lat ?? ''} onChange={(e) => setEditing({ ...editing, lat: e.target.value })} autoComplete="off" /></div>
+                <div className="field"><label htmlFor="s-lng">{t('fLng')}</label><input id="s-lng" className="input num" inputMode="decimal" value={editing.lng ?? ''} onChange={(e) => setEditing({ ...editing, lng: e.target.value })} autoComplete="off" /></div>
+              </div>
+            </fieldset>
             {editing.id && me.features.billing && <>
               <div className="field"><label htmlFor="s-bn">{t('siteBillingName')}</label><input id="s-bn" className="input" maxLength={120} value={editing.billingName ?? ''} placeholder={editing.name} onChange={(e) => setEditing({ ...editing, billingName: e.target.value })} aria-describedby="s-bn-h" /><span className="hint" id="s-bn-h">{t('siteBillingNameHint')}</span></div>
               <div className="field"><label htmlFor="s-ba">{t('siteBillingAddress')}</label><textarea id="s-ba" className="input" rows={3} maxLength={400} value={editing.billingAddress ?? ''} onChange={(e) => setEditing({ ...editing, billingAddress: e.target.value })} /></div>

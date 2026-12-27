@@ -19,6 +19,13 @@ const Invoice = lazy(() => import('./pages/Invoice.tsx').then((m) => ({ default:
 const Reports = lazy(() => import('./pages/Reports.tsx').then((m) => ({ default: m.Reports })));
 const Overview = lazy(() => import('./pages/Overview.tsx').then((m) => ({ default: m.Overview })));
 const DeviceQr = lazy(() => import('./pages/DeviceQr.tsx').then((m) => ({ default: m.DeviceQr })));
+const MapPage = lazy(() => import('./pages/Map.tsx').then((m) => ({ default: m.MapPage })));
+const ReportsHome = lazy(() => import('./pages/ReportView.tsx').then((m) => ({ default: m.ReportsHome })));
+const ReportView = lazy(() => import('./pages/ReportView.tsx').then((m) => ({ default: m.ReportView })));
+const Schedules = lazy(() => import('./pages/Schedules.tsx').then((m) => ({ default: m.Schedules })));
+const Automation = lazy(() => import('./pages/Automation.tsx').then((m) => ({ default: m.Automation })));
+const DeviceTypes = lazy(() => import('./pages/DeviceTypes.tsx').then((m) => ({ default: m.DeviceTypes })));
+const Intervals = lazy(() => import('./pages/Intervals.tsx').then((m) => ({ default: m.Intervals })));
 const Audit = lazy(() => import('./pages/manage/Audit.tsx').then((m) => ({ default: m.Audit })));
 const DeviceForm = lazy(() => import('./pages/manage/DeviceForm.tsx').then((m) => ({ default: m.DeviceForm })));
 const ManageDevices = lazy(() => import('./pages/manage/Devices.tsx').then((m) => ({ default: m.ManageDevices })));
@@ -111,8 +118,15 @@ export function App() {
           <Route path="/alerts/rules" element={<Gate><Allowed feature="alerts" action="manageSettings"><AlertRules /></Allowed></Gate>} />
           <Route path="/billing" element={<Gate><Allowed feature="billing" action="view"><Billing /></Allowed></Gate>} />
           <Route path="/billing/invoices/:id" element={<Gate><Allowed feature="billing" action="view"><Invoice /></Allowed></Gate>} />
-          <Route path="/reports" element={<Gate><Allowed feature="reports" action="view"><Reports /></Allowed></Gate>} />
+          <Route path="/reports" element={<Gate><Allowed feature="reports" action="view"><ReportsHome /></Allowed></Gate>} />
+          <Route path="/reports/monthly" element={<Gate><Allowed feature="reports" action="view"><Reports /></Allowed></Gate>} />
+          <Route path="/reports/:report" element={<Gate><Allowed feature="reports" action="view"><ReportView /></Allowed></Gate>} />
           <Route path="/analytics" element={<Gate><Allowed feature="analytics" action="view"><Analytics /></Allowed></Gate>} />
+          <Route path="/map" element={<Gate><MapPage /></Gate>} />
+          <Route path="/schedules" element={<Gate><Allowed feature="schedules" action="view"><Schedules /></Allowed></Gate>} />
+          <Route path="/automation" element={<Gate><Allowed feature="automation" action="viewAutomation"><Automation /></Allowed></Gate>} />
+          <Route path="/settings/intervals" element={<Gate><Allowed feature="intervals" action="manageSettings"><Intervals /></Allowed></Gate>} />
+          <Route path="/settings/types" element={<Gate><Allowed feature="settings" action="manageSettings"><DeviceTypes /></Allowed></Gate>} />
           <Route path="/install" element={<Gate><Install /></Gate>} />
           <Route path="/settings" element={<Gate><Allowed feature="settings" action="manageSettings"><Settings /></Allowed></Gate>} />
           <Route path="/dev/outbox" element={<Gate><Allowed feature="devOutbox" action="manageSettings"><DevOutbox /></Allowed></Gate>} />

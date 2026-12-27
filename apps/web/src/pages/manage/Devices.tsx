@@ -1,12 +1,17 @@
 import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { DEVICE_TYPES, formatAgo, formatDateTime, getType, type DeviceAdmin } from '@kgp/shared';
+import { DEVICE_TYPES, formatAgo, formatDateTime, getType, type DeviceAdmin, type DeviceFile } from '@kgp/shared';
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
-import { ApiError, download } from '../../lib/api.ts';
+import { api, ApiError } from '../../lib/api.ts';
+import { downloadTable, type TableFormat } from '../../lib/sheets.ts';
 import { useNow } from '../../lib/live.ts';
 import { t } from '../../lib/strings.ts';
 import { useLoad } from '../../lib/useLoad.ts';
+import { modeWord } from '../../lib/device.ts';
 import { Flash, LoadError, Loading, PageHead } from './common.tsx';
+import { DEVICE_COLUMNS, deviceRowCells } from './ImportDevices.tsx';
+
 
 const PAGE = 50;
 
@@ -17,9 +22,14 @@ export function ManageDevices() {
   const [q, setQ] = useState('');
   const [site, setSite] = useState('');
   const [type, setType] = useState('');
+  const [network, setNetwork] = useState('');
+  const [mode, setMode] = useState('');
+  const [status, setStatus] = useState('');
   const [archived, setArchived] = useState(false);
   const [page, setPage] = useState(1);
   const [exportError, setExportError] = useState('');
+  const [deleting, setDeleting] = useState<DeviceAdmin | null>(null);
+  const [done, setDone] = useState('');
 
   const all = data?.devices ?? [];
   const sites = useMemo(() => [...new Map(all.map((d) => [d.siteId, d.siteName])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [all]);
@@ -29,14 +39,24 @@ export function ManageDevices() {
     .filter((d) => archived || !d.archivedAt)
     .filter((d) => !site || d.siteId === site)
     .filter((d) => !type || d.typeKey === type)
+    .filter((d) => !network || d.network === network)
+    .filter((d) => !mode || (getType(d.typeKey)?.controllable && (d.mode ?? 'auto') === mode))
+    .filter((d) => !status || (status === 'never' ? !d.lastSeenAt : Boolean(d.lastSeenAt)))
     .filter((d) => !needle || d.name.toLowerCase().includes(needle) || d.slug.includes(needle) || (d.vendor ?? '').toLowerCase().includes(needle));
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const shown = rows.slice((Math.min(page, pages) - 1) * PAGE, Math.min(page, pages) * PAGE);
   const archivedCount = all.filter((d) => d.archivedAt).length;
 
-  const doExport = async () => {
+  // The server writes the export to the audit log; the browser turns it into the chosen file.
+  const doExport = async (format: TableFormat) => {
     setExportError('');
-    try { await download(`/manage/devices/export?archived=${archived ? 1 : 0}`, 'kgp-devices.json'); } catch (e) { setExportError(e instanceof ApiError ? e.message : t('downloadFailed')); }
+    try {
+      const file = await api<DeviceFile>('GET', `/manage/devices/export?archived=${archived ? 1 : 0}`);
+      await downloadTable({
+        fileName: `kgp-devices-${new Date().toISOString().slice(0, 10)}`, title: t('devicesManageTitle'),
+        subtitle: [t('exportedOn', { when: formatDateTime(new Date().toISOString()) })], head: DEVICE_COLUMNS, rows: file.devices.map(deviceRowCells),
+      }, format);
+    } catch (e) { setExportError(e instanceof ApiError ? e.message : t('downloadFailed')); }
   };
 
   return (
@@ -46,15 +66,16 @@ export function ManageDevices() {
         actions={<>
           <Link className="btn btn-primary" to="/manage/devices/new"><Icon name="plus" /> {t('addDevice')}</Link>
           <Link className="btn" to="/manage/devices/import"><Icon name="upload" /> {t('importDevices')}</Link>
-          <button className="btn" onClick={() => void doExport()} disabled={!data || all.length === 0}><Icon name="download" /> {t('exportDevices')}</button>
+          <button className="btn" onClick={() => void doExport('xlsx')} disabled={!data || all.length === 0}><Icon name="download" /> {t('exportExcel')}</button>
+          <button className="btn" onClick={() => void doExport('csv')} disabled={!data || all.length === 0}><Icon name="download" /> {t('exportCsv')}</button>
         </>}
       />
-      <Flash text={flash} />
+      <Flash text={done || flash} />
       {exportError && <div className="error-box" role="alert" style={{ marginBottom: 16 }}>{exportError}</div>}
       {error ? <LoadError error={error} onRetry={reload} /> : !data ? <Loading /> : (
         <section className="panel" aria-labelledby="dev-list">
           <h2 id="dev-list" className="sr-only">{t('devicesManageTitle')}</h2>
-          <div className="filters" role="search" style={{ gridTemplateColumns: 'minmax(200px, 2fr) repeat(2, minmax(150px, 1fr)) auto' }}>
+          <div className="filters" role="search" style={{ gridTemplateColumns: 'minmax(200px, 2fr) repeat(5, minmax(130px, 1fr)) auto' }}>
             <div className="field">
               <label htmlFor="m-q">{t('search')}</label>
               <input id="m-q" className="input" type="search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Name, ID or vendor" autoComplete="off" />
@@ -73,6 +94,24 @@ export function ManageDevices() {
                 {types.map((k) => <option key={k} value={k}>{getType(k)?.label ?? k}</option>)}
               </select>
             </div>
+            <div className="field">
+              <label htmlFor="m-net">{t('filterNetwork')}</label>
+              <select id="m-net" className="select" value={network} onChange={(e) => { setNetwork(e.target.value); setPage(1); }}>
+                <option value="">{t('allNetworks')}</option><option value="WiFi">{t('annWifi')}</option><option value="LTE">{t('annLte')}</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="m-mode">{t('filterMode')}</label>
+              <select id="m-mode" className="select" value={mode} onChange={(e) => { setMode(e.target.value); setPage(1); }}>
+                <option value="">{t('allModes')}</option><option value="auto">{t('modeAuto')}</option><option value="on">{t('modeOn')}</option><option value="off">{t('modeOff')}</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="m-st">{t('filterReported')}</label>
+              <select id="m-st" className="select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+                <option value="">{t('allDataStates')}</option><option value="seen">{t('hasReported')}</option><option value="never">{t('stNever')}</option>
+              </select>
+            </div>
             <label className="check"><input type="checkbox" checked={archived} onChange={(e) => { setArchived(e.target.checked); setPage(1); }} /> {t('showArchived')}{archivedCount ? ` (${archivedCount})` : ''}</label>
           </div>
           {rows.length === 0 ? (
@@ -85,7 +124,7 @@ export function ManageDevices() {
               <caption className="sr-only">{t('devicesManageTitle')}, {rows.length}</caption>
               <thead><tr>
                 <th scope="col">{t('colDevice')}</th><th scope="col">{t('colType')}</th><th scope="col">{t('colSite')}</th>
-                <th scope="col">{t('colNetwork')}</th><th scope="col" className="n">{t('colInterval')}</th><th scope="col">{t('colCommands')}</th>
+                <th scope="col">{t('colNetwork')}</th><th scope="col">{t('colMode')}</th><th scope="col">{t('colFirmware')}</th><th scope="col" className="n">{t('colInterval')}</th><th scope="col">{t('colCommands')}</th>
                 <th scope="col">{t('colStatus')}</th><th scope="col"><span className="sr-only">{t('edit')}</span></th>
               </tr></thead>
               <tbody>
@@ -99,6 +138,8 @@ export function ManageDevices() {
                     <td data-label={t('colType')}>{getType(d.typeKey)?.label ?? d.typeKey}</td>
                     <td data-label={t('colSite')}>{d.siteName}</td>
                     <td data-label={t('colNetwork')}>{d.network === 'WiFi' ? t('annWifi') : t('annLte')}</td>
+                    <td data-label={t('colMode')}>{getType(d.typeKey)?.controllable ? modeWord(d.mode) : <span className="muted">—</span>}</td>
+                    <td data-label={t('colFirmware')} className="mono">{d.info?.firmware ?? <span className="muted">—</span>}</td>
                     <td data-label={t('colInterval')} className="n">{t('seconds', { n: d.expectedIntervalSec })}</td>
                     <td data-label={t('colCommands')}>{getType(d.typeKey)?.controllable === false ? <span className="muted">{t('monitoringShort')}</span> : d.commandMode === 'json' ? t('cmdJson') : t('cmdLegacy')}</td>
                     <td data-label={t('colStatus')}>
@@ -106,7 +147,10 @@ export function ManageDevices() {
                         ? <span title={formatDateTime(d.archivedAt)}>{t('statusArchived')}</span>
                         : <>{t('statusActive')}<small className="mono">{d.lastSeenAt ? formatAgo(d.lastSeenAt, now) : t('stNever')}</small></>}
                     </td>
-                    <td className="actions"><Link className="btn" to={`/manage/devices/${d.id}/edit`} aria-label={`${t('edit')} ${d.name}`}>{t('edit')}</Link></td>
+                    <td className="actions">
+                      <Link className="btn" to={`/manage/devices/${d.id}/edit`} aria-label={`${t('edit')} ${d.name}`}>{t('edit')}</Link>
+                      {d.deletable && <button className="btn" onClick={() => setDeleting(d)} aria-label={`${t('deleteDevice')}: ${d.name}`}>{t('deleteDevice')}</button>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -121,6 +165,15 @@ export function ManageDevices() {
           )}
         </section>
       )}
+      <ConfirmDialog open={Boolean(deleting)} danger title={t('deleteTitle', { name: deleting?.name ?? '' })} action={t('deleteDevice')}
+        body={<p style={{ margin: 0 }}>{t('deleteBody', { id: deleting?.slug ?? '' })}</p>}
+        onClose={() => setDeleting(null)}
+        onConfirm={async (c) => {
+          await api('POST', `/manage/devices/${deleting!.id}/delete`, c);
+          setDone(t('deleteDone', { name: deleting!.name }));
+          setDeleting(null);
+          reload();
+        }} />
     </>
   );
 }

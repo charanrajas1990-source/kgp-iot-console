@@ -31,7 +31,8 @@ function need(name: string): string {
 
 /**
  * Values that are not in the Lambda's environment:
- * - ORIGIN_VERIFY from Secrets Manager (the shared secret CloudFront sends), API Lambda only;
+ * - ORIGIN_VERIFY from Secrets Manager (the shared secret CloudFront sends). The keys for sealed passwords
+ *   and phone notifications are made from it;
  * - WEB_ORIGIN from SSM Parameter Store (the console address, known only after CloudFront exists).
  */
 async function loadRemoteSettings(): Promise<void> {
@@ -61,7 +62,7 @@ export function awsRuntime(): Promise<AwsRuntime> {
     const warn = log('warn');
     const push = new ApiGatewayLivePush(stores.ephemeral, new ApiGatewaySender(need('WS_MANAGEMENT_URL'), config.region), warn);
     const publisher = IotDataCommandPublisher.create(need('IOT_DATA_ENDPOINT'), config.region);
-    const notifier = createNotifier(config, stores, clock);
+    const notifier = createNotifier(config, stores, clock, config.originVerify ? Buffer.from(config.originVerify) : undefined, warn);
     return { config, stores, push, publisher, notifier, health: new IngestHealth(), clock, log: warn };
   })().catch((err: unknown) => { runtime = undefined; throw err; });
   return runtime;

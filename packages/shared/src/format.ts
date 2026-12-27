@@ -12,10 +12,26 @@ export function formatNumber(value: number, decimals = 0): string {
   return f.format(value);
 }
 
-const dateTime = new Intl.DateTimeFormat('en-IN', {
-  timeZone: TIME_ZONE, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-});
-const timeOnly = new Intl.DateTimeFormat('en-IN', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+/** The zone times are shown in (Settings, Organisation). Days in reports, bills and schedules stay in India time. */
+let dateTime = makeDateTime(TIME_ZONE);
+let timeOnly = makeTimeOnly(TIME_ZONE);
+export let displayZone = TIME_ZONE as string;
+export function setDisplayZone(zone: string): void {
+  if (zone === displayZone) return;
+  dateTime = makeDateTime(zone);
+  timeOnly = makeTimeOnly(zone);
+  displayZone = zone;
+}
+/** "IST" for India, otherwise the zone's own short name. */
+export function zoneLabel(): string {
+  if (displayZone === TIME_ZONE) return 'IST';
+  return new Intl.DateTimeFormat('en-GB', { timeZone: displayZone, timeZoneName: 'short' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? displayZone;
+}
+
+function makeDateTime(timeZone: string) { return new Intl.DateTimeFormat('en-IN', {
+  timeZone, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+}); }
+function makeTimeOnly(timeZone: string) { return new Intl.DateTimeFormat('en-IN', { timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); }
 
 export function formatDateTime(iso: string | Date): string {
   return dateTime.format(typeof iso === 'string' ? new Date(iso) : iso);

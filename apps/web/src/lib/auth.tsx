@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { Me } from '@kgp/shared';
 import { api, ApiError, getMe, onSessionEnded, setCsrf } from './api.ts';
 import { live } from './live.ts';
+import { setOrg } from './org.ts';
+import { refreshPush, turnPushOff } from './push.ts';
 import { clearSavedData, connection } from './offline.ts';
 
 type AuthState = { status: 'loading' } | { status: 'signedOut' } | { status: 'signedIn'; me: Me };
@@ -24,7 +26,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signedIn = useCallback((me: Me) => {
     setCsrf(me.csrfToken);
+    setOrg(me.org);
     setState({ status: 'signedIn', me });
+    if (me.csrfToken) void refreshPush(me.pushKey).catch(() => undefined);
   }, []);
   const signedOut = useCallback(() => {
     setCsrf('');
@@ -57,6 +61,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     refresh(me) { signedIn(me); },
     async logout() {
+      // This device must not show the next person this person's alerts.
+      await turnPushOff().catch(() => undefined);
       try { await api('POST', '/auth/logout'); } finally { signedOut(); }
     },
     async changePassword(currentPassword, newPassword) {

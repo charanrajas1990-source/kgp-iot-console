@@ -1,3 +1,4 @@
+import type { IntervalPlan, ScheduleShape, ScheduleTarget } from './schedule.ts';
 /** Shapes the API returns, shared by the web app. */
 import type { Connectivity } from './online.ts';
 import type { Role } from './roles.ts';
@@ -21,6 +22,26 @@ export interface Me {
   features: Record<FeatureKey, boolean>;
   environment: 'local' | 'test' | 'production' | 'demo';
   simulated: boolean;
+  org: OrgDto;
+  /** The server's public key for phone notifications; missing when they are not available. */
+  pushKey?: string;
+}
+
+/** Organisation settings everyone sees (scope SET-01). */
+export interface OrgDto { name: string; timeZone: string; logo?: string }
+
+/** How long records are kept (scope SET-07). Commands, approvals, update jobs and the audit log are kept for good. */
+export interface RetentionPlan { readingsDays: number; summariesMonths: number; alertsMonths: number; messagesMonths: number }
+export const DEFAULT_RETENTION: RetentionPlan = { readingsDays: 90, summariesMonths: 36, alertsMonths: 24, messagesMonths: 12 };
+
+export interface SettingsInput {
+  alertEmails?: boolean;
+  alertRoles?: Role[];
+  requireTwoStep?: boolean;
+  seller?: SellerDetails;
+  organisation?: { name: string; timeZone: string };
+  retention?: RetentionPlan;
+  broker?: { host: string; port: number };
 }
 
 export interface SiteDto {
@@ -30,6 +51,9 @@ export interface SiteDto {
   /** Who the site's energy bill is addressed to (open question 21). Defaults to the site name. */
   billingName?: string;
   billingAddress?: string;
+  /** Map position of the location (DEV-24). */
+  lat?: number;
+  lng?: number;
 }
 
 export interface FleetDevice {
@@ -50,6 +74,31 @@ export interface FleetDevice {
   /** The limit in force for this device (reference default, or as changed by an Admin). */
   limit?: { metric: string; low?: number; high?: number };
   simulated: boolean;
+  /** Current mode for devices that can be controlled (DEV-14). */
+  mode?: DeviceMode;
+  modeAt?: string;
+  /** What the device last said about itself. */
+  info?: DeviceInfo;
+  /** Map position: the device's own, else its location's. */
+  lat?: number;
+  lng?: number;
+  createdAt?: string;
+  /** The schedule it follows in Auto, e.g. "ON 6:00 PM, OFF 6:00 AM" (scope 1.8). */
+  scheduleText?: string;
+  /** Live and idle reporting speeds (scope 1.9). */
+  plan?: IntervalPlan;
+  /** Live view: reporting faster until then. */
+  liveViewUntil?: string;
+}
+
+export type DeviceMode = 'auto' | 'on' | 'off';
+
+/** Sent by the device with its readings, under "info" (firmware version, SIM operator, signal). */
+export interface DeviceInfo {
+  firmware?: string;
+  simOperator?: string;
+  /** Signal strength in dBm. */
+  signal?: number;
 }
 
 export interface FleetResponse {
@@ -106,6 +155,21 @@ export interface DeviceAdmin {
   createdAt: string;
   archivedAt?: string;
   lastSeenAt?: string;
+  lat?: number;
+  lng?: number;
+  mode?: DeviceMode;
+  info?: DeviceInfo;
+  idleIntervalSec?: number;
+  liveFrom?: string;
+  liveTo?: string;
+  /** True when the device never sent data and never had a command, so it may be deleted (DEV-07). */
+  deletable: boolean;
+}
+
+/** Password and reason, asked before adding, deleting or importing devices. */
+export interface Confirmation {
+  password: string;
+  reason: string;
 }
 
 /** What the add and edit forms send. `slug` is fixed once the device exists. */
@@ -119,6 +183,15 @@ export interface DeviceInput {
   expectedIntervalSec: number;
   commandMode: CommandMode;
   capabilities: { reboot: boolean };
+  /** null clears the position. */
+  lat?: number | null;
+  lng?: number | null;
+  /** Idle speed and the live window; null clears them (always the live speed). */
+  idleIntervalSec?: number | null;
+  liveFrom?: string | null;
+  liveTo?: string | null;
+  /** Needed when adding a device. */
+  confirm?: Confirmation;
 }
 
 /** One row of the JSON import and export file. Sites are named, not referred to by id. */
@@ -132,6 +205,8 @@ export interface DeviceFileRow {
   intervalSeconds?: number;
   commandMode?: CommandMode;
   canReboot?: boolean;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface DeviceFile {
@@ -262,7 +337,8 @@ export interface MessageDto {
 
 // ---------- Phase 3: control, alerts, email ----------
 
-export type CommandAction = 'auto' | 'on' | 'off' | 'reboot';
+/** schedule and interval are sent by the console itself (schedules, reporting speed, Live view). */
+export type CommandAction = 'auto' | 'on' | 'off' | 'reboot' | 'schedule' | 'interval';
 
 /**
  * Every status comes from the server. Only `confirmed` means the device answered that it acted.
@@ -339,7 +415,8 @@ export interface RebootManyResult {
   batches: number;
 }
 
-export type AlertKind = 'limit' | 'offline';
+/** `command`: a command failed or got no answer. `update`: a firmware update failed (scope ALT-04). */
+export type AlertKind = 'limit' | 'offline' | 'rule' | 'command' | 'update';
 export type EmailStatus = 'sent' | 'failed' | 'off' | 'no_recipients' | 'not_configured';
 
 export interface AlertDto {
@@ -355,6 +432,8 @@ export interface AlertDto {
   limit?: number;
   value?: number;
   lastValue?: number;
+  /** For alerts raised by an automation rule. */
+  message?: string;
   openedAt: string;
   resolvedAt?: string;
   ackAt?: string;
@@ -403,6 +482,13 @@ export interface DeviceRuleDto extends AlertRuleShape {
 
 export interface SettingsDto {
   alertEmails: boolean;
+  /** Roles that are told about alerts, each only for the devices they reach (scope ALT-07). */
+  alertRoles: Role[];
+  organisation: OrgDto;
+  retention: RetentionPlan;
+  /** The address new devices are given, and the console's own connection. `managed`: AWS IoT Core. */
+  broker: { host: string; port: number; placeholder: boolean; connection: 'connected' | 'disconnected' | 'managed' | 'simulated'; lastMessageAt?: string };
+  pushReady: boolean;
   /** Everyone must use the authenticator-app second step. */
   requireTwoStep: boolean;
   email: { transport: 'outbox' | 'ses' | 'off'; from: string; configured: boolean; problem?: string };
@@ -423,6 +509,7 @@ export interface OutboxEmail {
 }
 
 export interface AuthOptions {
+  org: OrgDto;
   passwordResetByEmail: boolean;
 }
 
@@ -590,3 +677,95 @@ export interface SessionDto {
   device?: string;
   current: boolean;
 }
+
+// ---------------------------------------------------------------- Scope 1.7–1.10: schedules, reboots, intervals, rules
+
+export interface ScheduleInput extends ScheduleShape {
+  confirm: Confirmation;
+}
+
+export interface ScheduleListDto {
+  schedules: (ScheduleShape & { id: string; targetText: string; deviceCount: number; vendor?: string; updatedAt: string; updatedByName: string; todayText: string })[];
+  mayEdit: boolean;
+}
+
+export interface CalendarDay {
+  date: string;
+  items: { scheduleId: string; name: string; text: string; exception?: string }[];
+}
+
+export interface ScheduledRebootDto {
+  id: string;
+  targetText: string;
+  deviceId?: string;
+  siteId?: string;
+  typeKey?: string;
+  at: string;
+  reason: string;
+  status: 'pending' | 'done' | 'cancelled';
+  createdByName: string;
+  createdAt: string;
+  doneAt?: string;
+  result?: string;
+  cancelledByName?: string;
+}
+
+export interface ScheduledRebootInput {
+  deviceId?: string;
+  siteId?: string;
+  typeKey?: string;
+  at: string;
+  confirm: Confirmation;
+}
+
+export interface TypeIntervalDto {
+  typeKey: string;
+  label: string;
+  family: string;
+  plan: IntervalPlan;
+  /** True when an Admin changed it from the starting value. */
+  changed: boolean;
+  deviceCount: number;
+}
+
+export type RuleOpDto = '<' | '<=' | '>' | '>=' | '=' | '!=';
+export type RuleAction =
+  | { kind: 'command'; deviceId: string; command: 'on' | 'off'; /** Sends the opposite command after this many minutes. */ undoAfterMin?: number }
+  | { kind: 'alert'; roles: Role[]; message: string };
+
+export interface AutoRuleShape {
+  name: string;
+  enabled: boolean;
+  deviceId: string;
+  metric: string;
+  op: RuleOpDto;
+  value: number | string;
+  forSec: number;
+  action: RuleAction;
+  cooldownSec: number;
+}
+
+export interface AutoRuleDto extends AutoRuleShape {
+  id: string;
+  deviceName: string;
+  /** "Level (%) above 95 for 1 min" */
+  conditionText: string;
+  /** "Turn BOREWELL-MOTOR-01 OFF" */
+  actionText: string;
+  lastRunAt?: string;
+  updatedAt: string;
+  updatedByName: string;
+}
+
+export interface AutoRuleInput extends AutoRuleShape {
+  confirm: Confirmation;
+}
+
+export interface RuleRunDto {
+  at: string;
+  value: number | string;
+  result: 'ok' | 'skipped' | 'failed';
+  detail: string;
+}
+
+export type { ScheduleTarget };

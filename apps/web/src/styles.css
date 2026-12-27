@@ -735,3 +735,82 @@ dialog textarea.input, dialog .input { max-width: 100%; box-sizing: border-box; 
 .sess-list li small { display: block; margin-top: 2px; }
 .sess-list li:first-child { border-top: 0; }
 .sess-list small { color: var(--muted); }
+
+/* ---------- schedules and automation (scope 1.7–1.10) ---------- */
+.mode-chip b { font-weight: 700; }
+.empty-line { padding: 14px 16px; color: var(--muted); }
+.form fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
+.form fieldset.field > legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.exception-row { border-top: 1px solid var(--line); padding: 10px 0; display: grid; gap: 10px; }
+.calendar { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.calendar ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.cal-head { padding: 8px 10px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.cal-day, .cal-pad { min-height: 92px; padding: 8px 10px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.cal-today { box-shadow: inset 0 0 0 2px var(--brand); }
+.cal-name, .cal-ex { display: block; font-weight: 600; }
+.cal-ex { color: var(--brand); }
+@media (max-width: 760px) {
+  .calendar { grid-template-columns: 1fr; }
+  .cal-head, .cal-pad { display: none; }
+  .cal-day { min-height: 0; border-right: 0; }
+}
+
+/* The buttons of a dialog stay in view while its form scrolls. */
+.dialog-foot { position: sticky; bottom: 0; background: var(--surface); z-index: 1; }
+
+/* ---------- type strip and map (scope 3) ---------- */
+.type-icon { color: oklch(0.45 0.11 var(--type-hue)); }
+[data-theme='dark'] .type-icon { color: oklch(0.82 0.1 var(--type-hue)); }
+.type-strip { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 4px; }
+.type-strip button { display: inline-flex; align-items: center; gap: 7px; min-height: var(--tap); padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }
+.type-strip button:hover { background: var(--surface-2); }
+.type-strip button[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.type-strip button[aria-pressed='true'] .type-icon { color: inherit; }
+.map-row { display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
+.map-box { height: min(68vh, 640px); min-height: 380px; background: var(--wash); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); isolation: isolate; }
+.map-box.leaflet-container .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }
+.map-side { padding: 14px; border-left: 1px solid var(--line); max-height: min(78vh, 740px); overflow-y: auto; }
+.map-side .dcards { grid-template-columns: 1fr; margin-top: 8px; }
+.map-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 16px; }
+.map-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 15px; }
+.map-key li { display: inline-flex; align-items: center; gap: 6px; }
+/* The pin is 44 px to press; the dot inside it is smaller. */
+.pin { display: grid; place-items: center; background: none; border: 0; }
+.pin span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); color: #fff; font: 700 15px/1 var(--font-body, sans-serif); }
+.pin-many span { width: 36px; height: 36px; font-size: 16px; }
+.pin-online span { background: #1D7A46; }
+.pin-attention span { background: #8A5600; border-radius: 6px; }
+.pin-fault span, .pin-offline span { background: #B3261E; border-radius: 6px; }
+.pin-never span { background: #55605D; }
+.pin-on span { outline: 3px solid #0B5B57; outline-offset: 2px; }
+.pin:focus-visible { outline: 3px solid var(--brand); outline-offset: -2px; }
+.map-key .pin span { width: 20px; height: 20px; font-size: 13px; }
+@media (max-width: 1000px) {
+  .map-row { grid-template-columns: minmax(0, 1fr); }
+  .map-side { border-left: 0; border-top: 1px solid var(--line); max-height: none; }
+}
+@media (max-width: 760px) {
+  .map-box { height: 58vh; min-height: 320px; }
+  /* One row to swipe on a phone, so the devices are not pushed far down. */
+  .type-strip { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 10px; }
+}
+
+/* ---------- reports (scope 4) ---------- */
+.report-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.report-list a { display: grid; gap: 4px; height: 100%; padding: 16px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r); color: var(--text); text-decoration: none; }
+.report-list a:hover, .report-list a:focus-visible { border-color: var(--brand); }
+.report-list b { font-family: var(--font-display); font-size: 19px; color: var(--brand); }
+.report-list span { color: var(--muted); font-size: 15.5px; }
+.report-notes { margin: 14px 0 0; padding-left: 20px; color: var(--muted); font-size: 15px; }
+.report-scroll { overflow-x: auto; position: relative; }
+.ltable tfoot td { border-top: 2px solid var(--line-strong); }
+@media (max-width: 760px) { .ltable tfoot { display: block; } }
+.shell > * { min-width: 0; }
+
+/* ---------- settings and device types (scope 10) ---------- */
+.org-logo { object-fit: contain; border-radius: 6px; flex: none; }
+.check-set { border: 0; margin: 0; padding: 0; display: grid; gap: 4px; }
+.check-set legend { font-weight: 600; margin-bottom: 4px; padding: 0; }
+.type-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
+.type-list h2 { display: flex; align-items: center; gap: 8px; }
+.type-list .facts a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 6px; }

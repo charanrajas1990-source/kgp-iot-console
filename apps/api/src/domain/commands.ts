@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
-  can, connectivity, FEATURES, getType,
+  can, connectivity, expectedIntervalAt, FEATURES, getType,
   type CommandAction, type CommandDto, type ControlActionInfo, type ControlInfo, type DeviceTypeDef,
   type RebootManyInput, type RebootManyResult, type SendCommandInput,
 } from '@kgp/shared';
@@ -13,8 +13,8 @@ import type { Stores } from '../store/index.ts';
 import type { User } from '../store/users.ts';
 import { visibleDevicesWithSites } from './fleet.ts';
 import { toPrincipal } from './auth.ts';
-import { ConflictError, ForbiddenError, InputError, NotFoundError, TooManyError } from './errors.ts';
-import { verifyPassword } from './password.ts';
+import { ConflictError, ForbiddenError, InputError, NotFoundError } from './errors.ts';
+import { checkPassword, cleanReason } from './confirm.ts';
 
 export interface CommandDeps {
   stores: Stores;
@@ -22,11 +22,12 @@ export interface CommandDeps {
   publisher: CommandPublisher;
   live: LivePush;
   config: Pick<Config, 'commands'>;
+  /** Told how each command ended: raises or ends the "command failed" alert. */
+  onOutcome?: (c: Command, ok: boolean) => Promise<void>;
   log?: (msg: string) => void;
 }
 
 const rid = () => randomBytes(9).toString('base64url');
-const PASSWORD_LIMIT = { tries: 5, windowSec: 15 * 60 };
 export const REBOOT_BATCH = { size: 10, pauseMs: 2000 };
 /** A legacy command has no reply; the lock only stops a double press. */
 const LEGACY_LOCK_MS = 3000;
@@ -41,6 +42,8 @@ export function toCommandDto(c: Command): CommandDto {
 
 function actionLabel(type: DeviceTypeDef, action: CommandAction): string {
   if (action === 'reboot') return 'Reboot';
+  if (action === 'schedule') return 'Send schedule';
+  if (action === 'interval') return 'Reporting speed';
   return type.controlLabels?.[action] ?? (action === 'on' ? 'Turn on' : action === 'off' ? 'Turn off' : 'Auto');
 }
 
@@ -54,6 +57,8 @@ function actionCheck(d: DeviceWithState, type: DeviceTypeDef, action: CommandAct
     if (d.device.commandMode !== 'json') return 'Reboot needs firmware that replies to commands (JSON mode).';
     return undefined;
   }
+  if (action === 'interval') return d.device.commandMode === 'json' ? undefined : 'Changing the reporting speed needs firmware that replies to commands (JSON mode).';
+  if (action === 'schedule' && d.device.commandMode !== 'json') return 'Sending a schedule needs firmware that replies to commands (JSON mode).';
   if (!type.controllable) return 'This device reports readings only and has no remote control.';
   if (action === 'auto' && d.device.commandMode === 'legacy') {
     return 'Not available: this device’s firmware only understands ON and OFF.';
@@ -68,7 +73,7 @@ function actionCheck(d: DeviceWithState, type: DeviceTypeDef, action: CommandAct
 }
 
 function blockedReason(d: DeviceWithState, now: Date): string | undefined {
-  const conn = connectivity(d.state.lastSeenAt, d.device.expectedIntervalSec, now);
+  const conn = connectivity(d.state.lastSeenAt, expectedIntervalAt(d.device, now), now);
   if (conn === 'never') return 'This device has never reported, so it cannot be controlled yet.';
   if (conn === 'offline') return 'Controls are off while the device is offline. Commands are never queued for later.';
   return undefined;
@@ -101,29 +106,6 @@ export async function controlInfo(deps: CommandDeps, user: User, deviceId: strin
   };
 }
 
-async function checkPassword(deps: CommandDeps, user: User, password: string, audit: { action: string; deviceId?: string; deviceName?: string; reason: string }) {
-  const now = deps.clock();
-  const key = `cmdpw#${user.id}`;
-  if ((await deps.stores.ephemeral.peek(key, PASSWORD_LIMIT.windowSec, now)) >= PASSWORD_LIMIT.tries) {
-    throw new TooManyError('Too many wrong passwords. Wait 15 minutes, then try again.');
-  }
-  if (!(await verifyPassword(password, user.passwordHash))) {
-    await deps.stores.ephemeral.hit(key, PASSWORD_LIMIT.windowSec, now);
-    await deps.stores.audit.append({
-      id: rid(), at: now.toISOString(), userId: user.id, userName: user.name, action: audit.action, result: 'denied',
-      reason: audit.reason, detail: 'Wrong password', ...(audit.deviceId ? { deviceId: audit.deviceId, deviceName: audit.deviceName! } : {}),
-    });
-    throw new ForbiddenError('Your password is not correct. Nothing was sent.');
-  }
-}
-
-function cleanReason(reason: string): string {
-  const r = reason.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
-  if (r.length < 3) throw new InputError(['Write a short reason (at least 3 characters).']);
-  if (r.length > 200) throw new InputError(['Keep the reason to 200 characters or fewer.']);
-  return r;
-}
-
 /** POST /devices/:id/commands */
 export async function sendCommand(deps: CommandDeps, user: User, deviceId: string, input: SendCommandInput): Promise<CommandDto> {
   if (!FEATURES.control) throw new NotFoundError('Not available.');
@@ -139,8 +121,28 @@ export async function sendCommand(deps: CommandDeps, user: User, deviceId: strin
   return dispatch(deps, user, d, type, input.action, reason);
 }
 
+/** Who sends a command that no person pressed: a schedule, a rule, a scheduled reboot. */
+export interface SystemActor { id: string; name: string }
+
+/**
+ * Sends a command on behalf of a schedule or rule (no password: the person who set it up gave one).
+ * Same checks as a person's command: never to an offline device, one at a time. The device's mode
+ * does not change, so Manual stays Manual and Auto stays Auto.
+ */
+export async function systemDispatch(deps: CommandDeps, actor: SystemActor, deviceId: string, action: CommandAction, reason: string, params?: Record<string, unknown>, batchId?: string): Promise<CommandDto> {
+  const d = await deps.stores.devices.get(deviceId);
+  if (!d || d.device.archivedAt) throw new NotFoundError('This device no longer exists.');
+  const type = getType(d.device.typeKey);
+  if (!type) throw new NotFoundError('Unknown device type.');
+  return dispatch(deps, actor as User, d, type, action, reason, batchId, {
+    automatic: action !== 'reboot',
+    // keepMode: the device switches its output but stays in Auto.
+    params: { ...(action === 'on' || action === 'off' ? { keepMode: true } : {}), ...params },
+  });
+}
+
 /** Device-level checks, the lock, saving and publishing. Shared by single commands and reboot-many. */
-async function dispatch(deps: CommandDeps, user: User, d: DeviceWithState, type: DeviceTypeDef, action: CommandAction, reason: string, batchId?: string): Promise<CommandDto> {
+async function dispatch(deps: CommandDeps, user: Pick<User, 'id' | 'name'>, d: DeviceWithState, type: DeviceTypeDef, action: CommandAction, reason: string, batchId?: string, opts: { automatic?: boolean; params?: Record<string, unknown> } = {}): Promise<CommandDto> {
   const now = deps.clock();
   const label = actionLabel(type, action);
   const deny = async (message: string, err: Error) => {
@@ -167,19 +169,21 @@ async function dispatch(deps: CommandDeps, user: User, d: DeviceWithState, type:
   const cmd: Command = {
     id, deviceId: d.device.id, deviceName: d.device.name, deviceSlug: d.device.slug, siteId: d.device.siteId,
     action, actionLabel: label, mode, status: 'sending', reason, userId: user.id, userName: user.name,
-    createdAt: now.toISOString(), deadline, ...(batchId ? { batchId } : {}),
+    createdAt: now.toISOString(), deadline, ...(batchId ? { batchId } : {}), ...(opts.automatic ? { automatic: true } : {}),
   };
   await deps.stores.commands.put(cmd);
   deps.live.command?.(toCommandDto(cmd));
 
   const topic = (mode === 'json' ? deps.config.commands.jsonTopic : deps.config.commands.legacyTopic).replace('{slug}', d.device.slug);
   // Legacy firmware takes plain ON / OFF; everything else is JSON with an id and an expiry.
-  const payload = mode === 'json' ? JSON.stringify({ commandId: id, action, expiresAt: deadline }) : action === 'on' ? 'ON' : 'OFF';
+  const payload = mode === 'json' ? JSON.stringify({ commandId: id, action, expiresAt: deadline, ...(opts.params ?? {}) }) : action === 'on' ? 'ON' : 'OFF';
   let final: Command | null;
   try {
     await deps.publisher.publish(topic, payload);
     final = await deps.stores.commands.transition(id, ['sending'], mode === 'json' ? 'waiting' : 'sent_unconfirmed',
       mode === 'json' ? {} : { detail: 'This device’s firmware does not reply, so the console cannot confirm that it acted.' });
+    // Auto is shown as Sent (scope 1.6); old firmware never replies, so its ON and OFF count once sent.
+    if (!opts.automatic && (action === 'auto' || (mode !== 'json' && (action === 'on' || action === 'off')))) await deps.stores.devices.setMode(d.device.id, action as 'auto' | 'on' | 'off', now.toISOString());
   } catch (err) {
     final = await deps.stores.commands.transition(id, ['sending'], 'failed', { detail: `Could not be sent: ${(err as Error).message}. Nothing reached the device.` });
     await deps.stores.commands.unlock(d.device.id, id);
@@ -191,6 +195,7 @@ async function dispatch(deps: CommandDeps, user: User, d: DeviceWithState, type:
     detail: `${label}: ${statusWords(result)}${batchId ? ` (group ${batchId})` : ''}`,
   });
   deps.live.command?.(toCommandDto(result));
+  if (result.status === 'failed') await tellOutcome(deps, result, false);
   return toCommandDto(result);
 }
 
@@ -200,6 +205,11 @@ export function statusWords(c: Pick<Command, 'status' | 'detail'>): string {
     no_reply: 'No reply', replied_late: 'Device replied late', failed: 'Failed',
   };
   return c.detail && (c.status === 'failed' || c.status === 'replied_late') ? `${w[c.status]} (${c.detail})` : w[c.status];
+}
+
+/** An alert that cannot be saved must not undo a command that was sent. */
+async function tellOutcome(deps: CommandDeps, c: Command, ok: boolean): Promise<void> {
+  await deps.onOutcome?.(c, ok).catch((err: Error) => deps.log?.(`command alert failed: ${err.message}`));
 }
 
 /** Topic filter like devices/+/status → the slug from a real topic, or null. */
@@ -241,12 +251,14 @@ export async function handleStatusMessage(deps: CommandDeps, topic: string, payl
     outcome = 'late';
   }
   await deps.stores.commands.unlock(cmd.deviceId, cmd.id);
+  if (outcome !== 'failed' && !cmd.automatic && (cmd.action === 'on' || cmd.action === 'off')) await deps.stores.devices.setMode(cmd.deviceId, cmd.action, now);
   await deps.stores.audit.append({
     id: rid(), at: now, userId: cmd.userId, userName: cmd.userName, deviceId: cmd.deviceId, deviceName: cmd.deviceName,
     action: cmd.action === 'reboot' ? 'Reboot result' : 'Command result', reason: cmd.reason, result: outcome === 'failed' ? 'failed' : 'ok',
     detail: `${cmd.actionLabel}: ${statusWords(next)}`,
   });
   deps.live.command?.(toCommandDto(next));
+  await tellOutcome(deps, next, ok);
   return outcome;
 }
 
@@ -267,6 +279,7 @@ export async function sweepCommands(deps: CommandDeps): Promise<number> {
       action: c.action === 'reboot' ? 'Reboot result' : 'Command result', reason: c.reason, result: 'failed', detail: `${c.actionLabel}: No reply`,
     });
     deps.live.command?.(toCommandDto(next));
+    await tellOutcome(deps, next, false);
   }
   return n;
 }

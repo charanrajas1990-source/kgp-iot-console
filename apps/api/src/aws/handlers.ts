@@ -2,16 +2,19 @@
  * The logic of the AWS Lambda handlers, separated from the AWS wiring so tests can run it against the
  * local database. Entry points: api.ts, ws.ts, ingest.ts, scheduled.ts in this folder.
  */
-import { evaluateReading, sweepOffline, type AlertDeps } from '../domain/alerts.ts';
+import { commandOutcome, evaluateReading, sweepOffline, type AlertDeps } from '../domain/alerts.ts';
 import { liveDeviceIds } from '../domain/fleet.ts';
 import { redeemWsTicket } from '../domain/auth.ts';
+import { evaluateRules, runAutomationTick, type AutomationDeps } from '../domain/automation.ts';
 import { handleStatusMessage, sweepCommands, type CommandDeps } from '../domain/commands.ts';
 import { ingestTelemetry, type IngestHealth } from '../domain/ingest.ts';
+import { runRetention } from '../domain/retention.ts';
 import { runRollup } from '../domain/rollup.ts';
 import { topicMatches } from '../mqtt/topic.ts';
 import type { Config } from '../config.ts';
 import type { CommandPublisher } from '../mqtt/publisher.ts';
 import type { Channel } from '../notify/notifier.ts';
+import type { PushChannel } from '../notify/push.ts';
 import type { Stores } from '../store/index.ts';
 import type { ApiGatewayLivePush, WsSender } from './live-push.ts';
 
@@ -21,13 +24,15 @@ export interface HandlerDeps {
   push: Pick<ApiGatewayLivePush, 'reading' | 'command' | 'alert' | 'settle'>;
   publisher: CommandPublisher;
   email: Channel;
+  webPush?: PushChannel;
   health?: IngestHealth;
   clock: () => Date;
   log: (msg: string) => void;
 }
 
-const commandDeps = (d: HandlerDeps): CommandDeps => ({ stores: d.stores, clock: d.clock, publisher: d.publisher, live: d.push, config: d.config, log: d.log });
-const alertDeps = (d: HandlerDeps): AlertDeps => ({ stores: d.stores, clock: d.clock, live: d.push, email: d.email, config: d.config, log: d.log });
+const commandDeps = (d: HandlerDeps): CommandDeps => ({ stores: d.stores, clock: d.clock, publisher: d.publisher, live: d.push, config: d.config, log: d.log, onOutcome: (c, ok) => commandOutcome(alertDeps(d), c, ok) });
+const alertDeps = (d: HandlerDeps): AlertDeps => ({ stores: d.stores, clock: d.clock, live: d.push, email: d.email, ...(d.webPush ? { push: d.webPush } : {}), config: d.config, log: d.log });
+const automationDeps = (d: HandlerDeps): AutomationDeps => ({ ...commandDeps(d), ...alertDeps(d), config: d.config });
 
 // ---------------------------------------------------------------- IoT rule → ingest
 
@@ -56,7 +61,10 @@ export async function handleIotMessage(d: HandlerDeps, ev: IotRuleEvent): Promis
     const a = alertDeps(d);
     const out = await ingestTelemetry({
       stores: d.stores, live: d.push, clock: d.clock, ...(d.health ? { health: d.health } : {}),
-      onReading: (device, values, at) => evaluateReading(a, device, values, at),
+      onReading: async (device, values, at) => {
+        await evaluateReading(a, device, values, at);
+        await evaluateRules(automationDeps(d), device, values, at);
+      },
     }, { topic: ev.topic, payload, receivedAt });
     return 'result' in out ? out.result : 'rejected';
   } finally {
@@ -78,6 +86,7 @@ export async function runScheduledWindow(d: HandlerDeps, opts: { windowMs: numbe
     try { await fn(); } catch (err) { d.log(`${name} failed: ${(err as Error).message}`); }
   };
   await safe('rollup', () => runRollup(d.stores, d.clock()));
+  await safe('data keeping', () => runRetention(d));
   let commandChecks = 0;
   let offlineChecks = 0;
   let lastOffline = -Infinity;
@@ -87,6 +96,7 @@ export async function runScheduledWindow(d: HandlerDeps, opts: { windowMs: numbe
     if (d.clock().getTime() - lastOffline >= 30_000) {
       lastOffline = d.clock().getTime();
       await safe('offline alerts', () => sweepOffline(alertDeps(d)));
+      await safe('schedules', () => runAutomationTick(automationDeps(d)));
       offlineChecks++;
     }
     await d.push.settle();

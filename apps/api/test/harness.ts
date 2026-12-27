@@ -115,7 +115,7 @@ export class Client {
     const text = await res.text();
     let json: any = undefined;
     try { json = JSON.parse(text); } catch { json = text; }
-    return { status: res.status, json, headers: res.headers };
+    return { status: res.status, json, text, headers: res.headers };
   }
   async login(email: string, password: string) {
     const r = await this.req('POST', '/api/auth/login', { email, password });
@@ -146,7 +146,7 @@ export async function signedIn(h: Pick<Harness, 'stores' | 'apiUrl'>, role: Role
   const now = new Date();
   await h.stores.ephemeral.putSession({
     tokenHash: sha256(raw), userId: u.id, csrfToken: csrf, createdAt: now.toISOString(), lastUsedAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + 3600_000).toISOString(),
+    expiresAt: new Date(now.getTime() + 12 * 3600_000).toISOString(),
   });
   const c = new Client(h.apiUrl);
   c.cookie = `kgp_session=${raw}`;

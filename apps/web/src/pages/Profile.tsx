@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import QRCode from 'qrcode';
 import { formatDateTime, type Me, type SessionDto } from '@kgp/shared';
 import { FormErrors } from '../components/Dialog.tsx';
+import { PushPanel } from '../components/PushPanel.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { useAuth, useMe } from '../lib/auth.tsx';
 import { t } from '../lib/strings.ts';
@@ -146,6 +147,8 @@ export function Profile() {
             : <button className="btn btn-primary" type="button" onClick={() => setSettingUp(true)}>{t('twoStepSetUp')}</button>)}
         </section>
       </div>
+
+      <PushPanel />
 
       <section className="panel" style={{ marginTop: 16 }} aria-labelledby="sess-title">
         <div className="panel-head"><h2 id="sess-title">{t('sessionsTitle')}</h2>

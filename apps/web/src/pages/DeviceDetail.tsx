@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { can, formatAgo, formatDateTime, formatTime, telemetryTopic, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
+import { can, formatAgo, formatDateTime, formatTime, secondsText, telemetryTopic, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
 import { HistoryChart } from '../components/HistoryChart.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Instrument } from '../components/instruments/Instruments.tsx';
 import { StateTag } from '../components/StateTag.tsx';
+import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { ControlPanel } from '../components/ControlPanel.tsx';
 import { DeviceAlerts } from '../components/DeviceAlerts.tsx';
 import { api, ApiError, download } from '../lib/api.ts';
 import { useMe } from '../lib/auth.tsx';
-import { formatValue, rangeText, shown } from '../lib/device.ts';
+import { formatValue, modeWord, rangeText, shown } from '../lib/device.ts';
 import { useLive, useNow } from '../lib/live.ts';
 import { useOffline } from '../lib/offline.ts';
 import { t } from '../lib/strings.ts';
 
-type RangeKey = '24h' | '7d' | '30d' | 'custom';
-const SPANS: Record<Exclude<RangeKey, 'custom'>, number> = { '24h': 24 * 3600_000, '7d': 7 * 86400_000, '30d': 30 * 86400_000 };
+type RangeKey = '1h' | '24h' | '7d' | '30d' | 'custom';
+const SPANS: Record<Exclude<RangeKey, 'custom'>, number> = { '1h': 3600_000, '24h': 24 * 3600_000, '7d': 7 * 86400_000, '30d': 30 * 86400_000 };
 
 /** yyyy-mm-ddThh:mm in IST, for datetime-local inputs. */
 const toIstInput = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 16);
@@ -71,12 +72,13 @@ export function DeviceDetail() {
             <span>{device.siteName}</span>
             <span>{device.network === 'WiFi' ? t('annWifi') : t('annLte')}</span>
             {device.vendor && <span>{device.vendor}</span>}
+            {type.controllable && <span className="mode-chip">{t('colMode')}: <b>{modeWord(device.mode)}</b></span>}
             {device.simulated && <span className="tag tag-sim">{t('simulated')}</span>}
           </div>
           <div className="topic-line" style={{ marginTop: 6 }}>{t('topic')} {telemetryTopic(device.slug).split('/').map((part, i) => <span key={i}>{i > 0 && <>/<wbr /></>}{part}</span>)}</div>
         </div>
         <div className="dev-status" aria-live="polite">
-          <DeviceActions id={device.id} />
+          <DeviceActions id={device.id} slug={device.slug} vendor={device.vendor} />
           <StateTag s={s} />
           <span className="seen num">
             {s.lastSeenAt ? <>{t('lastSeen', { ago: formatAgo(s.lastSeenAt, now) })} <span className="hide-sm">{t('lastSeenAt', { time: formatTime(s.lastSeenAt) })}</span></> : t('stNever')}
@@ -120,18 +122,97 @@ export function DeviceDetail() {
         </section>
       </div>
 
+      <Timing device={device} controllable={type.controllable} online={s.conn === 'online'} />
       {me.features.control && <ControlPanel deviceId={device.id} deviceName={device.name} typeLabel={type.label} conn={s.conn} />}
       {me.features.alerts && <DeviceAlerts deviceId={device.id} siteId={device.siteId} />}
       <History deviceId={device.id} typeKey={device.typeKey} limit={device.limit} now={now} />
+      <DeviceInfo device={device} typeLabel={type.label} />
     </>
   );
 }
 
-/** QR label for everyone; Edit for those who may manage devices. */
-function DeviceActions({ id }: { id: string }) {
+/** The schedule it follows, Live view, and a reboot at a chosen time (scope 1.7–1.9). */
+function Timing({ device, controllable, online }: { device: FleetDevice; controllable: boolean; online: boolean }) {
   const me = useMe();
+  const { offline } = useOffline();
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [at, setAt] = useState('');
+  const [picking, setPicking] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const acts = can(me, 'control') && !offline;
+  if (!me.features.schedules || (!controllable && !acts)) return null;
+  const liveView = async () => {
+    setBusy(true); setErr(''); setMsg('');
+    try { await api('POST', `/devices/${device.id}/live-view`, { minutes: 5 }); setMsg(t('liveViewAsked')); } catch (e) { setErr(e instanceof ApiError ? e.message : t('loadFailed')); } finally { setBusy(false); }
+  };
+  return (
+    <section className="panel" style={{ marginTop: 16 }} aria-labelledby="timing-title">
+      <div className="panel-head"><h2 id="timing-title">{t('devSchedTitle')}</h2><Link className="btn" to="/schedules">{t('devSchedAll')}</Link></div>
+      <div className="panel-body" style={{ display: 'grid', gap: 10 }}>
+        {controllable && <p>{device.scheduleText ? t('devSchedFollows', { text: device.scheduleText }) : t('devSchedNone')}{device.scheduleText && device.mode !== 'auto' && <> {t('devSchedManual')}</>}</p>}
+        {device.liveViewUntil && Date.parse(device.liveViewUntil) > Date.now() && <p className="info-box">{t('liveViewOn', { time: formatTime(device.liveViewUntil) })}</p>}
+        {acts && (
+          <div className="toolbar">
+            <button className="btn" type="button" disabled={busy || !online} onClick={() => void liveView()}>{t('liveViewBtn')}</button>
+            <button className="btn" type="button" onClick={() => setPicking(!picking)} aria-expanded={picking}>{t('rebootScheduleGroup')}</button>
+          </div>
+        )}
+        {picking && (
+          <form className="toolbar" onSubmit={(e) => { e.preventDefault(); if (at) setAsking(true); }}>
+            <div className="field"><label htmlFor="dt-at">{t('rebootAt')}</label><input id="dt-at" className="input" type="datetime-local" required value={at} onChange={(e) => setAt(e.target.value)} /></div>
+            <button className="btn btn-primary" type="submit" style={{ alignSelf: 'end' }}>{t('rebootScheduleBtn')}</button>
+          </form>
+        )}
+        <div role="status">{msg}</div>
+        {err && <p className="error-box" role="alert">{err}</p>}
+      </div>
+      <ConfirmDialog open={asking} title={`${t('rebootScheduleBtn')}: ${device.name}`} action={t('rebootScheduleBtn')} body={<p>{formatDateTime(fromIstInput(at || '2026-01-01T00:00'))}</p>}
+        onClose={() => setAsking(false)}
+        onConfirm={async (confirm: Confirmation) => {
+          await api('POST', '/reboots/scheduled', { deviceId: device.id, at: fromIstInput(at).toISOString(), confirm });
+          setAsking(false); setPicking(false); setMsg(t('rebootScheduledOk'));
+        }} />
+    </section>
+  );
+}
+
+/** Scope 1.5, "Device information": ID, type, vendor, SIM operator and signal, firmware, date added. */
+function DeviceInfo({ device, typeLabel }: { device: FleetDevice; typeLabel: string }) {
+  const i = device.info;
+  return (
+    <section className="panel" style={{ marginTop: 16 }} aria-labelledby="info-title">
+      <div className="panel-head"><h2 id="info-title">{t('infoTitle')}</h2><p>{t('infoSub')}</p></div>
+      <div className="panel-body">
+        <dl className="facts">
+          <dt>{t('fSlug')}</dt><dd className="mono">{device.slug}</dd>
+          <dt>{t('fType')}</dt><dd>{typeLabel}</dd>
+          <dt>{t('fVendor')}</dt><dd>{device.vendor ?? '—'}</dd>
+          <dt>{t('fNetwork')}</dt><dd>{device.network === 'WiFi' ? t('annWifi') : t('annLte')}</dd>
+          {device.network === 'LTE' && <><dt>{t('infoSim')}</dt><dd>{i?.simOperator ?? t('infoNotSent')}</dd></>}
+          <dt>{t('infoSignal')}</dt><dd className="num">{i?.signal !== undefined ? `${i.signal} dBm (${signalWord(i.signal)})` : t('infoNotSent')}</dd>
+          <dt>{t('colFirmware')}</dt><dd className="mono">{i?.firmware ?? t('infoNotSent')}</dd>
+          <dt>{t('infoSpeed')}</dt><dd className="num">{device.plan ? `${secondsText(device.plan.liveSec)}${device.plan.liveFrom ? ` (${t('ivWindow', { from: device.plan.liveFrom, to: device.plan.liveTo ?? '' })}), ${secondsText(device.plan.idleSec)}` : ''}` : secondsText(device.expectedIntervalSec)}</dd>
+          <dt>{t('infoAdded')}</dt><dd>{device.createdAt ? formatDateTime(device.createdAt) : '—'}</dd>
+          <dt>{t('infoPosition')}</dt><dd className="num">{device.lat !== undefined ? `${device.lat.toFixed(5)}, ${device.lng!.toFixed(5)}` : t('infoNoPosition')}</dd>
+        </dl>
+      </div>
+    </section>
+  );
+}
+
+const signalWord = (dbm: number) => (dbm >= -70 ? t('signalGood') : dbm >= -85 ? t('signalFair') : t('signalWeak'));
+
+/** QR label for everyone; starter code for the Admin and the device's vendor; Edit for those who may manage devices. */
+function DeviceActions({ id, slug, vendor }: { id: string; slug: string; vendor?: string | undefined }) {
+  const me = useMe();
+  const [err, setErr] = useState('');
+  const starter = me.role === 'Admin' || (me.role === 'Vendor' && Boolean(vendor) && me.vendor?.trim().toLowerCase() === vendor?.trim().toLowerCase());
   return (
     <div className="toolbar no-print" style={{ justifyContent: 'flex-end', marginBottom: 6 }}>
+      {starter && <button className="btn btn-quiet" onClick={() => { setErr(''); download(`/devices/${id}/starter-code`, `${slug}.ino`).catch((e: unknown) => setErr(e instanceof ApiError ? e.message : t('downloadFailed'))); }}><Icon name="download" /> {t('starterCode')}</button>}
+      {err && <span className="error-box" role="alert">{err}</span>}
       {me.features.qrCodes && <Link className="btn btn-quiet" to={`/devices/${id}/qr`}><Icon name="qr" /> {t('qrButton')}</Link>}
       {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-quiet" to={`/manage/devices/${id}/edit`}>{t('editDevice')}</Link>}
     </div>
@@ -207,9 +288,9 @@ function History({ deviceId, typeKey, limit, now }: { deviceId: string; typeKey:
             </select>
           </div>
           <div className="seg" role="group" aria-label="Period">
-            {(['24h', '7d', '30d', 'custom'] as RangeKey[]).map((k) => (
+            {(['1h', '24h', '7d', '30d', 'custom'] as RangeKey[]).map((k) => (
               <button key={k} type="button" aria-pressed={range === k} onClick={() => setRange(k)}>
-                {k === '24h' ? t('range24h') : k === '7d' ? t('range7d') : k === '30d' ? t('range30d') : t('rangeCustom')}
+                {k === '1h' ? t('range1h') : k === '24h' ? t('range24h') : k === '7d' ? t('range7d') : k === '30d' ? t('range30d') : t('rangeCustom')}
               </button>
             ))}
           </div>

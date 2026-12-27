@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { SIM, shot } from './helpers.ts';
+import { SIM, shot, testUser } from './helpers.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -33,7 +33,12 @@ test('devices: add a device, see it listed, then archive it', async ({ page }, i
   await page.getByText('LTE', { exact: true }).click();
   await shot(page, info, 'p2-device-form');
   await page.getByRole('button', { name: 'Add device' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Device added' })).toBeVisible();
+  // Adding asks for the password and a reason (client scope 1.2).
+  const confirm = page.getByRole('alertdialog');
+  await confirm.getByLabel('Reason').fill('New tank at Undi');
+  await confirm.getByLabel('Your password').fill(testUser().password);
+  await confirm.getByRole('button', { name: 'Add device' }).click();
+  await expect(page.getByRole('status').filter({ hasText: `${name} added` })).toBeVisible();
   await page.getByLabel('Search').fill(name);
   await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
 

@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import {
-  can, getType, SLUG_PATTERN, slugFromName,
-  type DeviceAdmin, type DeviceFile, type DeviceFileRow, type DeviceInput, type ImportResult, type ImportRowResult,
+  can, DEVICE_TYPE_KEYS, getType, SLUG_PATTERN, slugFromName, starterCode, starterFileName,
+  intervalPlanProblems, type Confirmation, type DeviceAdmin, type DeviceFile, type DeviceFileRow, type DeviceInput, type ImportResult, type ImportRowResult,
 } from '@kgp/shared';
-import type { Device, DeviceWithState, Site } from '../store/devices.ts';
+import type { Device, DeviceState, DeviceWithState, Site } from '../store/devices.ts';
 import { SlugTakenError } from '../store/devices.ts';
 import type { Stores } from '../store/index.ts';
 import type { AuthedUser } from './auth.ts';
+import { checkPassword, cleanReason, confirmingUser } from './confirm.ts';
 import { ConflictError, ForbiddenError, InputError, NotFoundError } from './errors.ts';
 import { deviceCache } from './ingest.ts';
 
@@ -22,11 +23,17 @@ const SAFE_TEXT = /^[^\u0000-\u001f\u007f<>]+$/;
 export const INTERVAL_LIMITS = { min: 5, max: 86_400 };
 export const MAX_IMPORT_ROWS = 500;
 
-export function toDeviceAdmin(d: Device, siteName: string, lastSeenAt?: string): DeviceAdmin {
+export function toDeviceAdmin(d: Device, siteName: string, state?: Partial<DeviceState>): DeviceAdmin {
+  const lastSeenAt = state?.lastSeenAt;
   return {
+    ...(d.lat !== undefined && d.lng !== undefined ? { lat: d.lat, lng: d.lng } : {}),
+    ...(state?.mode ? { mode: state.mode } : {}), ...(state?.info ? { info: state.info } : {}),
+    // A device that never sent anything has no history and, being offline, can have had no commands.
+    deletable: !lastSeenAt,
     id: d.id, slug: d.slug, name: d.name, typeKey: d.typeKey, siteId: d.siteId, siteName, network: d.network,
     ...(d.vendor ? { vendor: d.vendor } : {}), expectedIntervalSec: d.expectedIntervalSec, commandMode: d.commandMode,
     capabilities: { reboot: d.capabilities.reboot }, simulated: d.simulated, createdAt: d.createdAt,
+    ...(d.idleIntervalSec !== undefined ? { idleIntervalSec: d.idleIntervalSec } : {}), ...(d.liveFrom && d.liveTo ? { liveFrom: d.liveFrom, liveTo: d.liveTo } : {}),
     ...(d.archivedAt ? { archivedAt: d.archivedAt } : {}), ...(lastSeenAt ? { lastSeenAt } : {}),
   };
 }
@@ -52,16 +59,33 @@ export function deviceProblems(input: DeviceInput, sites: Site[]): string[] {
     errors.push(`The reporting interval must be a whole number of seconds from ${INTERVAL_LIMITS.min} to ${INTERVAL_LIMITS.max}.`);
   }
   if (input.commandMode !== 'legacy' && input.commandMode !== 'json') errors.push('Choose how the device takes commands.');
+  const hasLat = input.lat !== undefined && input.lat !== null;
+  const hasLng = input.lng !== undefined && input.lng !== null;
+  if (hasLat !== hasLng) errors.push('Enter both latitude and longitude, or neither.');
+  else if (hasLat && (!Number.isFinite(input.lat) || input.lat! < -90 || input.lat! > 90 || !Number.isFinite(input.lng) || input.lng! < -180 || input.lng! > 180)) {
+    errors.push('Latitude must be from -90 to 90 and longitude from -180 to 180.');
+  }
+  if (input.idleIntervalSec != null) {
+    errors.push(...intervalPlanProblems({
+      liveSec: iv, idleSec: input.idleIntervalSec, ...(input.liveFrom ? { liveFrom: input.liveFrom } : {}), ...(input.liveTo ? { liveTo: input.liveTo } : {}),
+    }).filter((x) => !x.startsWith('The live interval')));
+    if (input.idleIntervalSec > iv && !input.liveFrom) errors.push('Give the live window: the idle interval applies outside it.');
+  }
   return errors;
+}
+
+/** The two speeds as stored: nothing extra when the device always reports at the live one. */
+function speeds(live: number, idle: number | null | undefined, from?: string | null, to?: string | null): Pick<Device, 'expectedIntervalSec' | 'idleIntervalSec' | 'liveFrom' | 'liveTo'> {
+  return { expectedIntervalSec: live, ...(idle != null && idle > live && from && to ? { idleIntervalSec: idle, liveFrom: from, liveTo: to } : {}) };
 }
 
 async function siteNames(stores: Stores): Promise<Map<string, string>> {
   return new Map((await stores.sites.list()).map((s) => [s.id, s.name]));
 }
 
-function audit(deps: DomainDeps, actor: AuthedUser, action: string, d: { id: string; name: string } | undefined, detail?: string, result: 'ok' | 'failed' | 'denied' = 'ok') {
+function audit(deps: DomainDeps, actor: AuthedUser, action: string, d: { id: string; name: string } | undefined, detail?: string, result: 'ok' | 'failed' | 'denied' = 'ok', reason?: string) {
   return deps.stores.audit.append({
-    id: rid(), at: deps.clock().toISOString(), userId: actor.id, userName: actor.name, action, result,
+    id: rid(), at: deps.clock().toISOString(), userId: actor.id, userName: actor.name, action, result, ...(reason ? { reason } : {}),
     ...(d ? { deviceId: d.id, deviceName: d.name } : {}), ...(detail ? { detail: detail.slice(0, 500) } : {}),
   });
 }
@@ -70,7 +94,7 @@ function audit(deps: DomainDeps, actor: AuthedUser, action: string, d: { id: str
 export async function listManagedDevices(deps: DomainDeps, actor: AuthedUser): Promise<DeviceAdmin[]> {
   const sites = (await deps.stores.sites.list()).filter((s) => can(actor, 'manageDevices', s.id));
   const lists = await Promise.all(sites.map((s) => deps.stores.devices.listBySite(s.id)));
-  return lists.flatMap((list, i) => list.map((d: DeviceWithState) => toDeviceAdmin(d.device, sites[i]!.name, d.state.lastSeenAt)))
+  return lists.flatMap((list, i) => list.map((d: DeviceWithState) => toDeviceAdmin(d.device, sites[i]!.name, d.state)))
     .sort((a, b) => Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)) || a.name.localeCompare(b.name));
 }
 
@@ -86,10 +110,20 @@ export async function getManagedDevice(deps: DomainDeps, actor: AuthedUser, id: 
   const d = await loadManaged(deps, actor, id);
   const names = await siteNames(deps.stores);
   const full = await deps.stores.devices.get(id);
-  return toDeviceAdmin(d, names.get(d.siteId) ?? '', full?.state.lastSeenAt);
+  return toDeviceAdmin(d, names.get(d.siteId) ?? '', full?.state);
 }
 
-export async function createDevice(deps: DomainDeps, actor: AuthedUser, input: DeviceInput, opts: { audit?: boolean } = {}): Promise<DeviceAdmin> {
+const position = (input: DeviceInput) => (input.lat !== undefined && input.lat !== null && input.lng !== undefined && input.lng !== null
+  ? { lat: Number(input.lat), lng: Number(input.lng) } : {});
+
+/** Password and reason for adding, deleting or importing (scope 1.1, 1.2). Returns the cleaned reason. */
+async function confirm(deps: DomainDeps, actor: AuthedUser, c: Confirmation | undefined, action: string, d?: { id: string; name: string }): Promise<string> {
+  const reason = cleanReason(c?.reason);
+  await checkPassword(deps, await confirmingUser(deps.stores, actor.id), c?.password, { action, reason, ...(d ? { deviceId: d.id, deviceName: d.name } : {}) }, 'Nothing was changed.');
+  return reason;
+}
+
+export async function createDevice(deps: DomainDeps, actor: AuthedUser, input: DeviceInput, opts: { audit?: boolean; confirmed?: boolean; checkOnly?: boolean } = {}): Promise<DeviceAdmin | null> {
   if (!can(actor, 'manageDevices', input.siteId)) {
     // Do not reveal whether the site exists.
     if (!can(actor, 'manageDevices')) throw new ForbiddenError('Only an Admin can add devices.');
@@ -98,12 +132,20 @@ export async function createDevice(deps: DomainDeps, actor: AuthedUser, input: D
   const sites = await deps.stores.sites.list();
   const slug = input.slug?.trim() || slugFromName(input.name ?? '');
   const errors = deviceProblems({ ...input, slug }, sites);
+  if (!errors.length && (await deps.stores.devices.idForSlug(slug))) errors.push(`The device ID "${slug}" is already used by another device (it may be archived).`);
   if (errors.length) throw new InputError(errors);
+  // The form checks its fields before asking for the password.
+  if (opts.checkOnly) return null;
+  const reason = opts.confirmed ? undefined : await confirm(deps, actor, input.confirm, 'Device added');
+  // Without its own idle speed, a new device takes the one an Admin set for its type.
+  const plan = input.idleIntervalSec === undefined ? (await deps.stores.settings.get()).typeIntervals?.[input.typeKey] : undefined;
   const device: Device = {
     id: `dev_${randomBytes(8).toString('hex')}`, slug, name: input.name.trim(), typeKey: input.typeKey, siteId: input.siteId,
     network: input.network, ...(input.vendor?.trim() ? { vendor: input.vendor.trim() } : {}),
-    expectedIntervalSec: input.expectedIntervalSec, commandMode: input.commandMode,
+    ...speeds(input.expectedIntervalSec, plan?.idleSec ?? input.idleIntervalSec, plan?.liveFrom ?? input.liveFrom, plan?.liveTo ?? input.liveTo),
+    ...(input.idleIntervalSec != null ? { intervalCustom: true } : {}), commandMode: input.commandMode,
     capabilities: { reboot: Boolean(input.capabilities?.reboot), ota: false }, simulated: false, createdAt: deps.clock().toISOString(),
+    ...position(input),
   };
   try {
     await deps.stores.devices.create(device);
@@ -114,7 +156,7 @@ export async function createDevice(deps: DomainDeps, actor: AuthedUser, input: D
   // Messages on this topic now belong to the device.
   await deps.stores.discovered.remove(slug);
   deviceCache.clear();
-  if (opts.audit !== false) await audit(deps, actor, 'Device added', device, `${getType(device.typeKey)?.label ?? device.typeKey}, topic devices/${slug}/telemetry`);
+  if (opts.audit !== false) await audit(deps, actor, 'Device added', device, `${getType(device.typeKey)?.label ?? device.typeKey}, topic devices/${slug}/telemetry`, 'ok', reason);
   return toDeviceAdmin(device, sites.find((s) => s.id === device.siteId)!.name);
 }
 
@@ -127,20 +169,53 @@ export async function updateDevice(deps: DomainDeps, actor: AuthedUser, id: stri
   const sites = await deps.stores.sites.list();
   const errors = deviceProblems({ ...input, slug: prev.slug }, sites);
   if (errors.length) throw new InputError(errors);
-  const { vendor: _v, ...rest } = prev;
+  const { vendor: _v, lat: _la, lng: _ln, idleIntervalSec: _i, liveFrom: _f, liveTo: _t, ...rest } = prev;
+  // A form that does not send the idle speed leaves it as it was.
+  const speed = input.idleIntervalSec === undefined
+    ? speeds(input.expectedIntervalSec, prev.idleIntervalSec, prev.liveFrom, prev.liveTo)
+    : speeds(input.expectedIntervalSec, input.idleIntervalSec, input.liveFrom, input.liveTo);
+  const speedChanged = speed.expectedIntervalSec !== prev.expectedIntervalSec || speed.idleIntervalSec !== prev.idleIntervalSec || speed.liveFrom !== prev.liveFrom || speed.liveTo !== prev.liveTo;
   const next: Device = {
-    ...rest, name: input.name.trim(), typeKey: input.typeKey, siteId: input.siteId, network: input.network,
+    ...rest, ...position(input), name: input.name.trim(), typeKey: input.typeKey, siteId: input.siteId, network: input.network,
     ...(input.vendor?.trim() ? { vendor: input.vendor.trim() } : {}),
-    expectedIntervalSec: input.expectedIntervalSec, commandMode: input.commandMode,
+    ...speed, ...(speedChanged ? { intervalCustom: true } : {}), commandMode: input.commandMode,
     capabilities: { ...prev.capabilities, reboot: Boolean(input.capabilities?.reboot) },
   };
   await deps.stores.devices.update(prev, next);
   deviceCache.clear();
-  const changed = (['name', 'typeKey', 'siteId', 'network', 'vendor', 'expectedIntervalSec', 'commandMode'] as const)
+  const changed = (['name', 'typeKey', 'siteId', 'network', 'vendor', 'expectedIntervalSec', 'idleIntervalSec', 'liveFrom', 'liveTo', 'commandMode', 'lat', 'lng'] as const)
     .filter((k) => prev[k] !== next[k]).concat(prev.capabilities.reboot !== next.capabilities.reboot ? ['reboot' as never] : []);
   await audit(deps, actor, 'Device edited', next, changed.length ? `Changed: ${changed.join(', ')}` : 'No changes');
   const full = await deps.stores.devices.get(id);
-  return toDeviceAdmin(next, sites.find((s) => s.id === next.siteId)!.name, full?.state.lastSeenAt);
+  return toDeviceAdmin(next, sites.find((s) => s.id === next.siteId)!.name, full?.state);
+}
+
+/**
+ * Deletes a device that never sent data and never had a command (DEV-07). A device with history
+ * can only be archived, so no record is lost. Its ID becomes free for a corrected entry.
+ */
+export async function deleteDevice(deps: DomainDeps, actor: AuthedUser, id: string, c: Confirmation | undefined): Promise<void> {
+  const d = await loadManaged(deps, actor, id);
+  const full = await deps.stores.devices.get(id);
+  const refuse = 'This device has sent data or had commands, so it cannot be deleted. Archive it instead; its history stays.';
+  if (full?.state.lastSeenAt || (await deps.stores.commands.forDevice(id, 1)).length) throw new ConflictError(refuse);
+  const reason = await confirm(deps, actor, c, 'Device deleted', d);
+  if (!(await deps.stores.devices.delete(d))) throw new ConflictError(refuse);
+  deviceCache.clear();
+  await audit(deps, actor, 'Device deleted', d, `ID ${d.slug} is free again`, 'ok', reason);
+}
+
+/** The starter code file for one device (DEV-04/05). */
+export async function deviceStarterCode(deps: DomainDeps & { starter: { mqttHost: string; mqttPort: number }; topics: { command: string; status: string } }, actor: AuthedUser, id: string): Promise<{ fileName: string; text: string }> {
+  const d = await deps.stores.devices.getMeta(id);
+  if (!d || !can(actor, 'view', d)) throw new NotFoundError('This device does not exist, or you do not have access to it.');
+  if (actor.role !== 'Admin' && actor.role !== 'Vendor') throw new ForbiddenError('Only an Admin or the device\'s vendor can download its starter code.');
+  const text = starterCode(
+    { name: d.name, slug: d.slug, typeKey: d.typeKey, network: d.network, intervalSec: d.expectedIntervalSec },
+    { mqttHost: deps.starter.mqttHost, mqttPort: deps.starter.mqttPort, telemetryTopic: 'devices/{slug}/telemetry', commandTopic: deps.topics.command, statusTopic: deps.topics.status },
+  );
+  await audit(deps, actor, 'Starter code downloaded', d);
+  return { fileName: starterFileName(d), text };
 }
 
 /**
@@ -157,15 +232,24 @@ export async function setArchived(deps: DomainDeps, actor: AuthedUser, id: strin
   deviceCache.clear();
   await audit(deps, actor, archived ? 'Device archived' : 'Device restored', next);
   const names = await siteNames(deps.stores);
-  return toDeviceAdmin(next, names.get(next.siteId) ?? '');
+  return toDeviceAdmin(next, names.get(next.siteId) ?? '', (await deps.stores.devices.get(id))?.state);
 }
 
-// ---------- JSON import and export ----------
+// ---------- Import and export (the browser reads Excel and CSV files into these rows) ----------
+
+/** A type in a file may be its key ("street_light") or its name ("Street Light"). */
+function typeFromCell(cell: string): string {
+  const c = cell.trim();
+  if (getType(c)) return c;
+  const lower = c.toLowerCase();
+  return DEVICE_TYPE_KEYS.find((k) => getType(k)!.label.toLowerCase() === lower) ?? c;
+}
 
 export function deviceFileRow(d: DeviceAdmin): DeviceFileRow {
   return {
     name: d.name, slug: d.slug, type: d.typeKey, site: d.siteName, network: d.network,
     ...(d.vendor ? { vendor: d.vendor } : {}), intervalSeconds: d.expectedIntervalSec, commandMode: d.commandMode, canReboot: d.capabilities.reboot,
+    ...(d.lat !== undefined ? { latitude: d.lat, longitude: d.lng } : {}),
   };
 }
 
@@ -179,7 +263,7 @@ export function importTemplate(): DeviceFile {
   return {
     format: 'kgp-console-devices', version: 1,
     devices: [
-      { name: 'EXAMPLE-OVERHEAD-TANK', slug: 'example-overhead-tank', type: 'tank', site: 'Bhimavaram', network: 'WiFi', vendor: '', intervalSeconds: 15, commandMode: 'legacy', canReboot: false },
+      { name: 'EXAMPLE-OVERHEAD-TANK', slug: 'example-overhead-tank', type: 'tank', site: 'Bhimavaram', network: 'WiFi', vendor: '', intervalSeconds: 60, commandMode: 'json', canReboot: true, latitude: 16.5449, longitude: 81.5212 },
     ],
   };
 }
@@ -188,7 +272,7 @@ export function importTemplate(): DeviceFile {
  * Checks every row first. With `dryRun` nothing is saved. Otherwise only a file with no errors is
  * imported, one device at a time; the result says exactly which rows were created.
  */
-export async function importDevices(deps: DomainDeps, actor: AuthedUser, file: DeviceFile, dryRun: boolean): Promise<ImportResult> {
+export async function importDevices(deps: DomainDeps, actor: AuthedUser, file: DeviceFile, dryRun: boolean, c?: Confirmation): Promise<ImportResult> {
   if (!can(actor, 'manageDevices')) throw new ForbiddenError('Only an Admin can import devices.');
   if (file.devices.length > MAX_IMPORT_ROWS) throw new InputError([`A file can hold at most ${MAX_IMPORT_ROWS} devices. Split it into smaller files.`]);
   const sites = (await deps.stores.sites.list()).filter((s) => can(actor, 'manageDevices', s.id));
@@ -197,10 +281,12 @@ export async function importDevices(deps: DomainDeps, actor: AuthedUser, file: D
   const rows: (ImportRowResult & { input?: DeviceInput })[] = [];
   for (const [i, r] of file.devices.entries()) {
     const site = byName.get(String(r.site ?? '').trim().toLowerCase());
+    const typeKey = typeFromCell(String(r.type ?? ''));
     const input: DeviceInput = {
-      name: String(r.name ?? ''), slug: (r.slug?.trim() || slugFromName(String(r.name ?? ''))), typeKey: String(r.type ?? ''),
+      name: String(r.name ?? ''), slug: (r.slug?.trim() || slugFromName(String(r.name ?? ''))), typeKey,
       siteId: site?.id ?? '', network: r.network, ...(r.vendor ? { vendor: String(r.vendor) } : {}),
-      expectedIntervalSec: r.intervalSeconds ?? 15, commandMode: r.commandMode ?? 'legacy', capabilities: { reboot: Boolean(r.canReboot) },
+      expectedIntervalSec: r.intervalSeconds ?? 60, commandMode: r.commandMode ?? 'json', capabilities: { reboot: r.canReboot ?? true },
+      ...(r.latitude !== undefined || r.longitude !== undefined ? { lat: r.latitude, lng: r.longitude } : {}),
     };
     const errors = deviceProblems(input, sites).map((e) => (e === 'Choose a site.' ? `Unknown site "${String(r.site ?? '').slice(0, 60)}". Add the site first, or fix the spelling.` : e));
     if (errors.length === 0 && input.slug) {
@@ -214,10 +300,11 @@ export async function importDevices(deps: DomainDeps, actor: AuthedUser, file: D
   const clean = rows.map(({ input: _i, ...r }) => r);
   if (dryRun || valid !== rows.length) return { dryRun: true, total: rows.length, valid, created: 0, rows: clean };
 
+  const reason = await confirm(deps, actor, c, 'Devices imported');
   let created = 0;
   for (const r of rows) {
     try {
-      await createDevice(deps, actor, r.input!, { audit: false });
+      await createDevice(deps, actor, r.input!, { audit: false, confirmed: true });
       r.status = 'created';
       created++;
     } catch (err) {
@@ -227,7 +314,7 @@ export async function importDevices(deps: DomainDeps, actor: AuthedUser, file: D
   }
   await deps.stores.audit.append({
     id: rid(), at: deps.clock().toISOString(), userId: actor.id, userName: actor.name, action: 'Devices imported',
-    result: created === rows.length ? 'ok' : 'failed', detail: `${created} of ${rows.length} created`,
+    result: created === rows.length ? 'ok' : 'failed', detail: `${created} of ${rows.length} created`, reason,
   });
   return { dryRun: false, total: rows.length, valid, created, rows: rows.map(({ input: _i, ...r }) => r) };
 }

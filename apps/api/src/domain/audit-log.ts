@@ -40,7 +40,7 @@ export async function queryAudit(deps: DomainDeps, actor: AuthedUser, f: AuditFi
  * Which entries this person may read (scope section 6.1): an Admin all of them; a Vendor the actions
  * of its company's users and anything about its company's devices; an Operator only their own actions.
  */
-async function auditScope(deps: DomainDeps, actor: AuthedUser): Promise<(e: AuditEntry) => boolean> {
+export async function auditScope(deps: DomainDeps, actor: AuthedUser): Promise<(e: AuditEntry) => boolean> {
   if (seesEverything(actor)) return () => true;
   if (actor.role === 'Vendor') {
     const [ids, users] = await Promise.all([visibleDeviceIds(deps.stores, actor), deps.stores.users.list()]);

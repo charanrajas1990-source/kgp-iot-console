@@ -104,7 +104,7 @@ const list: DeviceTypeDef[] = [
     metrics: [n('ph', 'pH Level', '', 1, [0, 14]), n('tds', 'TDS', 'ppm', 0, [0, 800]), n('turbidity', 'Turbidity', 'NTU', 1, [0, 10]), n('temp', 'Temperature', '°C', 1, [0, 50])],
   },
   {
-    key: 'air_quality', label: 'Air Quality Tester', icon: 'wind', primary: 'aqi', controllable: false,
+    key: 'air_quality', label: 'Air Quality Tester', icon: 'lungs', primary: 'aqi', controllable: false,
     limit: { metric: 'aqi', high: 150 }, instrument: 'value',
     metrics: [n('aqi', 'AQI', '', 0, [0, 400]), n('pm25', 'PM2.5', 'µg/m³'), n('pm10', 'PM10', 'µg/m³'), n('co2', 'CO₂', 'ppm'),
       n('co', 'CO', 'ppm', 1), n('no2', 'NO₂', 'ppb'), n('so2', 'SO₂', 'ppb'), n('o3', 'Ozone (O₃)', 'ppb'),

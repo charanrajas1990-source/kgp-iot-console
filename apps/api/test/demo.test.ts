@@ -4,6 +4,7 @@
  * the demo on one database and switch between them, as Vercel does.
  */
 import { SAMPLE_DEVICES, SAMPLE_SITES } from '@kgp/shared/sample-fleet';
+import { guarded } from './sealed.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 import { DEMO_ACCOUNTS, buildDemoApp, demoConfig, startDemo, type DemoApp, type LocalDemo } from '../src/demo/runtime.ts';
@@ -24,13 +25,13 @@ afterAll(async () => { await b?.settle(); await b?.app.close(); await a?.stop();
 
 type Copy = DemoApp;
 async function signIn(email: string, at: Copy = a) {
-  const r = await at.app.inject({ method: 'POST', url: '/api/auth/login', headers: { host: HOST, origin: `https://${HOST}` }, payload: { email, password: PASSWORD } });
+  const r = await at.app.inject({ method: 'POST', url: '/api/auth/login', ...(await guarded(at.app, 'POST', '/api/auth/login', { email, password: PASSWORD }, { host: HOST, origin: `https://${HOST}` })) });
   expect(r.statusCode, r.body).toBe(200);
   const cookie = r.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
   const me = await at.app.inject({ method: 'GET', url: '/api/auth/me', headers: { host: HOST, cookie } });
   const csrf = me.json().csrfToken as string;
   const req = async (copy: Copy, method: 'GET' | 'POST', url: string, payload?: unknown, origin = `https://${HOST}`) => {
-    const res = await copy.app.inject({ method, url, headers: { host: HOST, cookie, 'x-csrf-token': csrf, origin }, ...(payload !== undefined ? { payload: payload as object } : {}) });
+    const res = await copy.app.inject({ method, url, ...(await guarded(copy.app, method, url, payload, { host: HOST, cookie, 'x-csrf-token': csrf, origin })) });
     await copy.settle();
     return res;
   };
@@ -157,7 +158,7 @@ describe('demo copies that share nothing (Vercel without a shared database)', ()
   });
 
   it('refuses a changed, forged or other-password cookie', async () => {
-    const r = await x.app.inject({ method: 'POST', url: '/api/auth/login', headers: { host: HOST, origin: `https://${HOST}` }, payload: { email: DEMO_ACCOUNTS[2]!.email, password: PASSWORD } });
+    const r = await x.app.inject({ method: 'POST', url: '/api/auth/login', ...(await guarded(x.app, 'POST', '/api/auth/login', { email: DEMO_ACCOUNTS[2]!.email, password: PASSWORD }, { host: HOST, origin: `https://${HOST}` })) });
     const c = r.cookies[0]!;
     const [v, body, sig] = c.value.split('.');
     const payload = JSON.parse(Buffer.from(body!, 'base64url').toString()) as Record<string, string>;

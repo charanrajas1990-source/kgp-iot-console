@@ -19,7 +19,15 @@ export interface SampleDevice {
 
 export const SAMPLE_SITE_NAMES = ['Bhimavaram', 'Palakollu', 'Tadepalligudem', 'Undi', 'Narsapur'];
 
-export const SAMPLE_SITES = SAMPLE_SITE_NAMES.map((name, i) => ({ id: `site_${name.toLowerCase()}`, name, order: i + 1 }));
+/** Approximate town centres, from public maps. Simulated devices are placed around them. */
+const SAMPLE_SITE_POSITIONS: Record<string, { lat: number; lng: number }> = {
+  Bhimavaram: { lat: 16.5449, lng: 81.5212 },
+  Palakollu: { lat: 16.5167, lng: 81.7333 },
+  Tadepalligudem: { lat: 16.8138, lng: 81.5212 },
+  Undi: { lat: 16.5996, lng: 81.4637 },
+  Narsapur: { lat: 16.4345, lng: 81.6966 },
+};
+export const SAMPLE_SITES = SAMPLE_SITE_NAMES.map((name, i) => ({ id: `site_${name.toLowerCase()}`, name, order: i + 1, ...SAMPLE_SITE_POSITIONS[name] }));
 
 export const SAMPLE_RAW: SampleDevice[] = [
   { type: 'street_light', name: 'GUNUPUDI-STREET-LIGHT', site: 'Bhimavaram', vendor: 'Signify', network: 'WiFi', startsOffline: false, outputOn: false, values: {voltage: 269, current: 0, load: 0, energy: 79.04, pf: 0, temp: 39.1} },
@@ -65,6 +73,11 @@ export const SAMPLE_DEVICES = SAMPLE_RAW.map((d) => {
   return {
     id: sampleDeviceId(slug), slug, name: d.name, typeKey: d.type, siteId: `site_${d.site.toLowerCase()}`,
     network: d.network, vendor: d.vendor,
+    // Scattered within about 1.5 km of the town centre, the same place every time.
+    ...(SAMPLE_SITE_POSITIONS[d.site] ? {
+      lat: Math.round((SAMPLE_SITE_POSITIONS[d.site]!.lat + (hash01(`${slug}#lat`) - 0.5) * 0.028) * 1e5) / 1e5,
+      lng: Math.round((SAMPLE_SITE_POSITIONS[d.site]!.lng + (hash01(`${slug}#lng`) - 0.5) * 0.028) * 1e5) / 1e5,
+    } : {}),
   };
 });
 
@@ -168,4 +181,15 @@ export function simulatedEnergy(slug: string, metric: string, at: number): numbe
     return Math.round(((peak * 12) / Math.PI) * (1 - Math.cos((Math.PI * (h - 6)) / 12)) * 10) / 10;
   }
   return undefined;
+}
+
+/** What a simulated device says about itself (firmware, SIM, signal). Development and demo only. */
+export function simulatedInfo(slug: string, network: 'WiFi' | 'LTE', now = Date.now()): { fw: string; rssi: number; sim?: string } {
+  const h = hash01(`${slug}#info`);
+  const wobble = Math.round(Math.sin(now / 600_000 + h * 6) * 4);
+  return {
+    fw: h < 0.7 ? '1.0.0' : '0.9.4',
+    rssi: Math.round(-58 - h * 30) + wobble,
+    ...(network === 'LTE' ? { sim: h < 0.5 ? 'Simulated SIM A' : 'Simulated SIM B' } : {}),
+  };
 }

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { can, DEVICE_TYPES, formatAgo, getType, type FleetResponse } from '@kgp/shared';
+import { can, DEVICE_TYPES, getType, type FleetResponse } from '@kgp/shared';
 import { RebootMany } from '../components/RebootMany.tsx';
 import { useMe } from '../lib/auth.tsx';
 import { NetworkDiagram, type NetworkSite } from '../components/NetworkDiagram.tsx';
 import { Icon, StateSymbol } from '../components/Icon.tsx';
 import { TypeIcon } from '../components/TypeIcon.tsx';
-import { StateTag } from '../components/StateTag.tsx';
+import { DeviceCard } from '../components/DeviceCard.tsx';
 import { api, ApiError } from '../lib/api.ts';
-import { formatValue, rank, shown, type Shown } from '../lib/device.ts';
+import { rank, shown, type Shown } from '../lib/device.ts';
 import { useLive, useNow } from '../lib/live.ts';
 import { t } from '../lib/strings.ts';
 
@@ -31,6 +31,7 @@ export function Overview() {
   const status = params.get('status') ?? '';
   const network = params.get('network') ?? '';
   const attention = params.get('attention') === '1';
+  const mode = params.get('mode') ?? '';
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
   const [q, setQ] = useState(params.get('q') ?? '');
   const dq = useDebounced(q, 250);
@@ -59,9 +60,10 @@ export function Overview() {
     if (status) p.set('status', status);
     if (network) p.set('network', network);
     if (attention) p.set('attention', '1');
+    if (mode) p.set('mode', mode);
     if (dq) p.set('q', dq);
     return p.toString();
-  }, [site, type, status, network, attention, dq, page]);
+  }, [site, type, status, network, attention, mode, dq, page]);
 
   useEffect(() => {
     let alive = true;
@@ -77,18 +79,16 @@ export function Overview() {
   const counts = {
     total: all.length,
     online: all.filter((s) => s.conn === 'online').length,
-    offline: all.filter((s) => s.conn === 'offline').length,
-    never: all.filter((s) => s.conn === 'never').length,
-    breach: all.filter((s) => s.breach).length,
     wifi: all.filter((s) => s.device.network === 'WiFi').length,
     lte: all.filter((s) => s.device.network === 'LTE').length,
   };
   const needs = all.filter((s) => rank(s) < 3).length;
   const rows = (fleet?.devices ?? []).map((d) => shown(d, live.entries.get(d.id), now)).sort((a, b) => rank(a) - rank(b) || a.device.name.localeCompare(b.device.name));
   const pages = fleet ? Math.max(1, Math.ceil(fleet.total / fleet.pageSize)) : 1;
-  const anyFilter = Boolean(site || type || status || network || attention || dq);
+  const anyFilter = Boolean(site || type || status || network || attention || mode || dq);
 
   const presentTypes = useMemo(() => [...new Set(all.map((s) => s.device.typeKey))].sort((a, b) => (DEVICE_TYPES[a]?.label ?? a).localeCompare(DEVICE_TYPES[b]?.label ?? b)), [all]);
+  const typeCounts = useMemo(() => all.reduce((n, x) => n.set(x.device.typeKey, (n.get(x.device.typeKey) ?? 0) + 1), new Map<string, number>()), [all]);
 
   return (
     <>
@@ -110,12 +110,12 @@ export function Overview() {
           )}
         </div>
         <div className="annunciator" role="group" aria-label="Fleet status">
-          <div className="ann"><b className="num">{counts.online}</b><span><StateSymbol tone="online" size={10} />{t('annOnline')}</span></div>
-          <div className={`ann${counts.offline ? ' is-fault' : ''}`}><b className="num">{counts.offline}</b><span><StateSymbol tone="fault" size={10} />{t('annOffline')}</span></div>
-          <div className={`ann${counts.breach ? ' is-attention' : ''}`}><b className="num">{counts.breach}</b><span><StateSymbol tone="attention" size={10} />{t('annAttention')}</span></div>
-          <div className="ann"><b className="num">{counts.never}</b><span><StateSymbol tone="never" size={10} />{t('annNever')}</span></div>
+          <div className="ann"><b className="num">{counts.total}</b><span>{t('annTotal')}</span></div>
+          <div className="ann"><b className="num">{counts.online} / {counts.total}</b><span><StateSymbol tone="online" size={10} />{t('annOnlineOf')}</span></div>
+          <div className="ann"><b className="num">{presentTypes.length}</b><span>{t('annTypes')}</span></div>
           <div className="ann"><b className="num">{counts.wifi}</b><span>{t('annWifi')}</span></div>
           <div className="ann"><b className="num">{counts.lte}</b><span>{t('annLte')}</span></div>
+          <div className={`ann${needs ? ' is-attention' : ''}`}><b className="num">{needs}</b><span><StateSymbol tone="attention" size={10} />{t('annNeeds')}</span></div>
         </div>
       </div>
 
@@ -133,6 +133,14 @@ export function Overview() {
             <div className="panel-head">
               <h2 id="devices-title">{t('devicesTitle')}</h2>
               {fleet && <p className="num">{t('devicesCount', { shown: fleet.devices.length, total: fleet.total })}</p>}
+            </div>
+            <div className="type-strip" role="group" aria-label={t('typeStrip')}>
+              <button type="button" aria-pressed={type === ''} onClick={() => setParam('type', '')}>{t('typeStripAll')} <b className="num">{counts.total}</b></button>
+              {presentTypes.map((k) => (
+                <button key={k} type="button" aria-pressed={type === k} onClick={() => setParam('type', type === k ? '' : k)}>
+                  <TypeIcon name={getType(k)?.icon} size={18} /> {getType(k)?.label ?? k} <b className="num">{typeCounts.get(k)}</b>
+                </button>
+              ))}
             </div>
             <div className="filters" role="search">
               <div className="field field-q">
@@ -161,6 +169,15 @@ export function Overview() {
                   <option value="">{t('allNetworks')}</option>
                   <option value="WiFi">{t('annWifi')}</option>
                   <option value="LTE">{t('annLte')}</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="f-mode">{t('filterMode')}</label>
+                <select id="f-mode" className="select" value={mode} onChange={(e) => setParam('mode', e.target.value)}>
+                  <option value="">{t('allModes')}</option>
+                  <option value="auto">{t('modeAuto')}</option>
+                  <option value="on">{t('modeOn')}</option>
+                  <option value="off">{t('modeOff')}</option>
                 </select>
               </div>
               <div className="field">
@@ -227,56 +244,5 @@ function DeviceCards({ rows, now }: { rows: Shown[]; now: Date }) {
         </section>
       ))}
     </div>
-  );
-}
-
-function DeviceCard({ s, now }: { s: Shown; now: Date }) {
-  const type = s.type;
-  const key = s.breach?.metric ?? type?.primary ?? '';
-  const main = formatValue(type, key, s.values[key]);
-  const mainLabel = type?.metrics.find((m) => m.key === key)?.label ?? '';
-  const more = (type?.metrics ?? []).filter((m) => m.key !== key && s.values[m.key] !== undefined).slice(0, 4);
-  const flash = s.arrivedAt && Date.now() - s.arrivedAt < 1500;
-  return (
-    <li className="dcard">
-      <div className="dcard-head">
-        <span className="dcard-icon"><TypeIcon name={type?.icon} /></span>
-        <div className="dcard-title">
-          <Link to={`/devices/${s.device.id}`} className="dcard-name">{s.device.name}</Link>
-          <span className="dcard-sub">{s.device.siteName} · {type?.label ?? s.device.typeKey}</span>
-        </div>
-      </div>
-      <div className="dcard-main">
-        <div>
-          <span className="dcard-label">{mainLabel}</span>
-          <span className="dcard-value">
-            <b key={`${s.device.id}-${s.arrivedAt ?? 0}`} className={`num${flash ? ' value-flash' : ''}`}>{main.text}</b>
-            {main.unit && <span className="unit">{main.unit}</span>}
-          </span>
-        </div>
-        <div className="dcard-state">
-          <StateTag s={s} />
-          <span className="dcard-seen"><Icon name="clock" size={15} /> {formatAgo(s.lastSeenAt, now)}</span>
-        </div>
-      </div>
-      {more.length > 0 && (
-        <dl className="dcard-grid">
-          {more.map((m) => {
-            const v = formatValue(type, m.key, s.values[m.key]);
-            return (
-              <div key={m.key}>
-                <dt>{m.label}</dt>
-                <dd className="num">{v.text}{v.unit && <span className="unit">{v.unit}</span>}</dd>
-              </div>
-            );
-          })}
-        </dl>
-      )}
-      <div className="dcard-foot">
-        <span className="chip"><Icon name={s.device.network === 'WiFi' ? 'wifi' : 'lte'} size={15} /> {s.device.network === 'WiFi' ? t('annWifi') : t('annLte')}</span>
-        {s.device.simulated && <span className="tag tag-sim">{t('simulated')}</span>}
-        <Link to={`/devices/${s.device.id}`} className="dcard-more" aria-label={`${t('cardDetails')}: ${s.device.name}`}>{t('cardDetails')} <Icon name="chevron" size={16} /></Link>
-      </div>
-    </li>
   );
 }

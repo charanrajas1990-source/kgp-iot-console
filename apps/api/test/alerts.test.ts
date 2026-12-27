@@ -38,6 +38,11 @@ describe('limit alerts', () => {
   it('opens when a reading crosses the reference limit, emails the right people, and closes when back in range', async () => {
     await reading(tank, { level: 50 }, 0);
     expect(await activeFor('d_tank')).toHaveLength(0);
+    await reading(tank, { level: 3 }, 5); // one stray reading does not raise an alert (scope ALT-02)
+    expect(await activeFor('d_tank')).toHaveLength(0);
+    await reading(tank, { level: 50 }, 8);
+    await reading(tank, { level: 13 }, 11);
+    expect(await activeFor('d_tank')).toHaveLength(0);
     await reading(tank, { level: 12 }, 15);
     const [a] = await activeFor('d_tank');
     expect(a).toMatchObject({ kind: 'limit', metric: 'level', direction: 'low', limit: 20, value: 12 });
@@ -60,6 +65,7 @@ describe('limit alerts', () => {
   });
 
   it('a message without the watched reading changes nothing', async () => {
+    await reading(tank2, { level: 10 }, -15);
     await reading(tank2, { level: 10 }, 0);
     expect(await activeFor('d_tank2')).toHaveLength(1);
     await reading(tank2, { temp: 30 }, 15);
@@ -100,6 +106,7 @@ describe('limit alerts', () => {
     const dev = await admin.client.req('GET', '/api/devices/d_tank');
     expect(dev.json.device.limit).toEqual({ metric: 'level', low: 30 });
     expect(dev.json.device.outOfRange).toEqual([{ metric: 'level', direction: 'low' }]);
+    await reading(tank, { level: 25 }, -15);
     await reading(tank, { level: 25 }, 0);
     expect(await activeFor('d_tank')).toHaveLength(1);
     r = await admin.client.req('DELETE', '/api/alert-rules/types/tank');
@@ -110,6 +117,7 @@ describe('limit alerts', () => {
 
   it('turning reading alerts off closes an open one', async () => {
     t0 = Date.now() + 9000_000;
+    await reading(tank2, { level: 5 }, -15);
     await reading(tank2, { level: 5 }, 0);
     expect(await activeFor('d_tank2')).toHaveLength(1);
     await admin.client.req('PUT', '/api/alert-rules/devices/d_tank2', { enabled: false, delaySec: 0, cooldownMin: 0, email: true, offline: { enabled: true, email: true } });
@@ -130,6 +138,7 @@ describe('limit alerts', () => {
 
   it('marks life-safety alerts and says the console is not an alarm system', async () => {
     t0 = Date.now() + 10_000_000;
+    await reading(smoke, { smokeLevel: 80 }, -15);
     await reading(smoke, { smokeLevel: 80 }, 0);
     const list = await admin.client.req('GET', '/api/alerts?status=active');
     const a = list.json.alerts.find((x: { deviceId: string }) => x.deviceId === 'd_smoke');
@@ -143,6 +152,7 @@ describe('limit alerts', () => {
   it('does not email when alert emails are turned off in Settings', async () => {
     t0 = Date.now() + 11_000_000;
     await admin.client.req('PUT', '/api/settings', { alertEmails: false });
+    await reading(tank, { level: 3 }, -15);
     await reading(tank, { level: 3 }, 0);
     const [a] = await activeFor('d_tank');
     expect((await h.stores.alerts.get(a!.id))!.email).toBe('off');
@@ -174,6 +184,7 @@ describe('offline alerts', () => {
 describe('acknowledging', () => {
   it('needs a note, records who and when, and happens once', async () => {
     t0 = Date.now() + 12_000_000;
+    await reading(tank, { level: 4 }, -15);
     await reading(tank, { level: 4 }, 0);
     const [a] = await activeFor('d_tank');
     const op = await signedIn(h, 'Operator', ['site_a']);
@@ -196,6 +207,7 @@ describe('acknowledging', () => {
   it('a Viewer cannot acknowledge, and nobody sees other sites', async () => {
     t0 = Date.now() + 13_000_000;
     await reading(smoke, { smokeLevel: 2 }, 0);
+    await reading(smoke, { smokeLevel: 90 }, 299_985);
     await reading(smoke, { smokeLevel: 90 }, 300_000);
     const [a] = await activeFor('d_smoke');
     const viewer = await signedIn(h, 'Viewer', '*');

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { DEVICE_TYPES, formatDateTime, SLUG_PATTERN, slugFromName, telemetryTopic, type DeviceAdmin, type DeviceInput, type SiteAdmin } from '@kgp/shared';
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Dialog, FormErrors } from '../../components/Dialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { api, ApiError } from '../../lib/api.ts';
@@ -10,7 +11,7 @@ import { LoadError, Loading, PageHead } from './common.tsx';
 
 const TYPES = Object.values(DEVICE_TYPES).sort((a, b) => a.label.localeCompare(b.label));
 
-type Form = { name: string; slug: string; typeKey: string; siteId: string; network: 'WiFi' | 'LTE'; vendor: string; interval: string; commandMode: 'legacy' | 'json'; reboot: boolean };
+type Form = { name: string; slug: string; typeKey: string; siteId: string; network: 'WiFi' | 'LTE'; vendor: string; interval: string; commandMode: 'legacy' | 'json'; reboot: boolean; lat: string; lng: string; idle: string; liveFrom: string; liveTo: string };
 
 export function DeviceForm() {
   const { id } = useParams();
@@ -23,8 +24,9 @@ export function DeviceForm() {
 
   const [form, setForm] = useState<Form>(() => ({
     name: params.get('name') ?? '', slug: params.get('slug') ?? '', typeKey: params.get('type') ?? '', siteId: '',
-    network: 'WiFi', vendor: '', interval: '15', commandMode: 'legacy', reboot: false,
+    network: 'WiFi', vendor: '', interval: '60', commandMode: 'json', reboot: true, lat: '', lng: '', idle: '', liveFrom: '', liveTo: '',
   }));
+  const [asking, setAsking] = useState<DeviceInput | null>(null);
   const [slugTouched, setSlugTouched] = useState(Boolean(params.get('slug')));
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -34,7 +36,7 @@ export function DeviceForm() {
   useEffect(() => {
     const d = devQ.data?.device;
     if (!d) return;
-    setForm({ name: d.name, slug: d.slug, typeKey: d.typeKey, siteId: d.siteId, network: d.network, vendor: d.vendor ?? '', interval: String(d.expectedIntervalSec), commandMode: d.commandMode, reboot: d.capabilities.reboot });
+    setForm({ name: d.name, slug: d.slug, typeKey: d.typeKey, siteId: d.siteId, network: d.network, vendor: d.vendor ?? '', interval: String(d.expectedIntervalSec), commandMode: d.commandMode, reboot: d.capabilities.reboot, lat: d.lat === undefined ? '' : String(d.lat), lng: d.lng === undefined ? '' : String(d.lng), idle: d.idleIntervalSec === undefined ? '' : String(d.idleIntervalSec), liveFrom: d.liveFrom ?? '', liveTo: d.liveTo ?? '' });
   }, [devQ.data]);
   useEffect(() => {
     const sites = sitesQ.data?.sites;
@@ -54,14 +56,18 @@ export function DeviceForm() {
       name: form.name, slug, typeKey: form.typeKey, siteId: form.siteId, network: form.network,
       ...(form.vendor.trim() ? { vendor: form.vendor } : {}), expectedIntervalSec: Number(form.interval),
       commandMode: form.commandMode, capabilities: { reboot: form.reboot },
+      ...(form.lat.trim() || form.lng.trim() ? { lat: Number(form.lat), lng: Number(form.lng) } : { lat: null, lng: null }),
+      // A new device with nothing written here takes its type's speeds.
+      ...(form.idle.trim() ? { idleIntervalSec: Number(form.idle), liveFrom: form.liveFrom || null, liveTo: form.liveTo || null } : editing ? { idleIntervalSec: null, liveFrom: null, liveTo: null } : {}),
     };
     try {
       if (editing) {
         await api('PUT', `/manage/devices/${id}`, body);
         navigate('/manage/devices', { state: { flash: t('deviceSaved') } });
       } else {
-        await api('POST', '/manage/devices', body);
-        navigate('/manage/devices', { state: { flash: t('deviceAdded') } });
+        // Fields first; then the password and a reason (scope 1.2).
+        await api('POST', '/manage/devices?check=1', body);
+        setAsking(body);
       }
     } catch (err) {
       setErrors(err instanceof ApiError ? err.all : [t('loadFailed')]);
@@ -142,10 +148,30 @@ export function DeviceForm() {
               <input id="d-int" className="input num" type="number" inputMode="numeric" min={5} max={86400} step={1} value={form.interval} onChange={(e) => set('interval', e.target.value)} aria-describedby="d-int-h" />
               <span className="hint" id="d-int-h">{t('fIntervalHint')}</span>
             </div>
+            <div className="field">
+              <label htmlFor="d-idle">{t('fIdle')}</label>
+              <input id="d-idle" className="input num" type="number" inputMode="numeric" min={5} max={86400} step={1} value={form.idle} onChange={(e) => set('idle', e.target.value)} aria-describedby="d-idle-h" />
+              <span className="hint" id="d-idle-h">{t('fIdleHint')}</span>
+            </div>
+            {form.idle.trim() !== '' && (
+              <div className="toolbar">
+                <div className="field"><label htmlFor="d-lf">{t('fLiveFrom')}</label><input id="d-lf" className="input" type="time" value={form.liveFrom} onChange={(e) => set('liveFrom', e.target.value)} /></div>
+                <div className="field"><label htmlFor="d-lt">{t('fLiveTo')}</label><input id="d-lt" className="input" type="time" value={form.liveTo} onChange={(e) => set('liveTo', e.target.value)} /></div>
+              </div>
+            )}
             <div className="field span-2">
               <label htmlFor="d-vendor">{t('fVendor')}</label>
               <input id="d-vendor" className="input" value={form.vendor} onChange={(e) => set('vendor', e.target.value)} maxLength={60} autoComplete="off" />
             </div>
+            <div className="field">
+              <label htmlFor="d-lat">{t('fLat')}</label>
+              <input id="d-lat" className="input num" inputMode="decimal" value={form.lat} onChange={(e) => set('lat', e.target.value)} aria-describedby="d-pos-h" autoComplete="off" />
+            </div>
+            <div className="field">
+              <label htmlFor="d-lng">{t('fLng')}</label>
+              <input id="d-lng" className="input num" inputMode="decimal" value={form.lng} onChange={(e) => set('lng', e.target.value)} aria-describedby="d-pos-h" autoComplete="off" />
+            </div>
+            <span className="hint span-2" id="d-pos-h" style={{ marginTop: -8 }}>{t('fPositionHint')}</span>
             {(!typeDef || typeDef.controllable) && (
               <fieldset className="choice-list span-2">
                 <legend>{t('fCommandMode')}</legend>
@@ -176,6 +202,13 @@ export function DeviceForm() {
           </div>
         </form>
       </section>
+      <ConfirmDialog open={Boolean(asking)} title={t('addConfirmTitle', { name: asking?.name ?? '' })} action={t('addDevice')}
+        body={<p style={{ margin: 0 }}>{t('addConfirmBody', { topic: telemetryTopic(asking?.slug ?? '') })}</p>}
+        onClose={() => setAsking(null)}
+        onConfirm={async (confirm) => {
+          const r = await api<{ device: DeviceAdmin }>('POST', '/manage/devices', { ...asking, confirm });
+          navigate('/manage/devices', { state: { flash: t('deviceAddedName', { name: r.device.name }) } });
+        }} />
       {device && (
         <Dialog open={confirmArchive} title={t('archiveTitle', { name: device.name })} onClose={() => setConfirmArchive(false)} role="alertdialog"
           footer={<><button className="btn" onClick={() => setConfirmArchive(false)} autoFocus>{t('cancel')}</button><button className="btn btn-danger" onClick={() => void toggleArchive()} disabled={busy}>{t('archiveDevice')}</button></>}>

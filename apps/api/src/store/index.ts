@@ -8,6 +8,8 @@ import { DeviceRepo, SiteRepo } from './devices.ts';
 import { EphemeralRepo } from './ephemeral.ts';
 import { SummaryRepo, TelemetryRepo } from './telemetry.ts';
 import { UserRepo } from './users.ts';
+import { PushRepo } from './push.ts';
+import { AutoRuleRepo, RebootScheduleRepo, ScheduleRepo } from './automation.ts';
 
 export interface Stores {
   db: Db;
@@ -24,6 +26,10 @@ export interface Stores {
   settings: SettingsRepo;
   tariffs: TariffRepo;
   invoices: InvoiceRepo;
+  schedules: ScheduleRepo;
+  reboots: RebootScheduleRepo;
+  rules: AutoRuleRepo;
+  push: PushRepo;
 }
 
 /** `credentials`: only for the hosted demo, which signs in to AWS through Vercel (see src/demo). */
@@ -44,5 +50,9 @@ export function createStores(config: Pick<Config, 'ddbEndpoint' | 'region' | 'ta
     settings: new SettingsRepo(db),
     tariffs: new TariffRepo(db),
     invoices: new InvoiceRepo(db),
+    schedules: new ScheduleRepo(db),
+    reboots: new RebootScheduleRepo(db),
+    rules: new AutoRuleRepo(db),
+    push: new PushRepo(db),
   };
 }

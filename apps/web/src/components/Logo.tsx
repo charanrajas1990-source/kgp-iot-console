@@ -1,5 +1,9 @@
+import { useOrg } from '../lib/org.ts';
+
 /** The client's mark from the reference file (rounded square, K stroke, dot), redrawn and recoloured. */
 export function LogoMark({ size = 32, inverse = false }: { size?: number; inverse?: boolean }) {
+  const { logo } = useOrg();
+  if (logo) return <img className="org-logo" src={logo} width={size} height={size} alt="" />;
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
       <rect width="32" height="32" rx="7" fill={inverse ? '#FFFFFF' : 'var(--brand)'} />

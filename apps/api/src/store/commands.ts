@@ -22,6 +22,8 @@ export interface Command {
   detail?: string;
   /** Set when several devices were rebooted together. */
   batchId?: string;
+  /** Sent by a schedule or rule: the device stays in Auto, its mode does not change. */
+  automatic?: boolean;
 }
 
 const OPEN: CommandStatus[] = ['sending', 'waiting'];
@@ -117,6 +119,22 @@ export class CommandRepo {
       ScanIndexForward: false, Limit: limit,
     }));
     return (r.Items ?? []).map(strip);
+  }
+
+  /** Every command to a device in [from, to), for reports. Newest first. */
+  async rangeForDevice(deviceId: string, from: string, to: string, cap = 20_000): Promise<Command[]> {
+    const out: Command[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const r = await this.db.doc.send(new QueryCommand({
+        TableName: this.db.t.main, IndexName: 'GSI1',
+        KeyConditionExpression: 'GSI1PK = :p AND GSI1SK BETWEEN :a AND :b', ExpressionAttributeValues: { ':p': `DEVCMD#${deviceId}`, ':a': from, ':b': to },
+        ScanIndexForward: false, ...(start ? { ExclusiveStartKey: start } : {}),
+      }));
+      out.push(...(r.Items ?? []).map(strip).filter((c) => c.createdAt < to));
+      start = r.LastEvaluatedKey;
+    } while (start && out.length < cap);
+    return out;
   }
 
   /** Open commands whose deadline has passed. */

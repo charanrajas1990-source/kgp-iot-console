@@ -135,9 +135,11 @@ export class ConsoleStack extends Stack {
     const wsOrigin = `wss://${wsApi.apiId}.execute-api.${this.region}.amazonaws.com`;
 
     const notHttp = { REQUIRE_ORIGIN_VERIFY: 'false', WS_MANAGEMENT_URL: wsStage.callbackUrl };
+    // Alerts start here too, and phone notifications are signed with a key made from this secret.
+    const alerting = { ...notHttp, ORIGIN_VERIFY_SECRET_ARN: originSecret.secretArn };
     const api = fn('api', { memory: 512, timeout: Duration.seconds(29), appLog: lambda.ApplicationLogLevel.INFO, env: { ORIGIN_VERIFY_SECRET_ARN: originSecret.secretArn, PUBLIC_WS_URL: wsStage.url, WS_MANAGEMENT_URL: wsStage.callbackUrl } });
-    const ingest = fn('ingest', { memory: 256, timeout: Duration.seconds(15), appLog: lambda.ApplicationLogLevel.WARN, env: notHttp });
-    const scheduled = fn('scheduled', { memory: 128, timeout: Duration.seconds(75), appLog: lambda.ApplicationLogLevel.INFO, env: notHttp });
+    const ingest = fn('ingest', { memory: 256, timeout: Duration.seconds(15), appLog: lambda.ApplicationLogLevel.WARN, env: alerting });
+    const scheduled = fn('scheduled', { memory: 128, timeout: Duration.seconds(75), appLog: lambda.ApplicationLogLevel.INFO, env: alerting });
     const ws = fn('ws', { memory: 256, timeout: Duration.seconds(10), appLog: lambda.ApplicationLogLevel.WARN, env: notHttp });
 
     // ------------------------------------------------------------------ permissions (least privilege)
@@ -154,16 +156,17 @@ export class ConsoleStack extends Stack {
     }
     telemetry.grantReadWriteData(ingest);
     telemetry.grantReadData(api);
-    telemetry.grantReadData(scheduled);
+    // Writes are only the daily deletion of readings past their keeping period.
+    telemetry.grantReadWriteData(scheduled);
     summaries.grantReadWriteData(scheduled);
     summaries.grantReadData(api);
     main.grantReadData(ws);
     ephemeral.grantReadWriteData(ws);
     wsApi.grantManageConnections(ws);
     ws.addToRolePolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [webOriginParamArn] }));
-    originSecret.grantRead(api);
-    // Commands: only the API, only to the command topics, never retained (enforced in code: QoS 0, retain false).
-    api.addToRolePolicy(new iam.PolicyStatement({
+    for (const f of [api, ingest, scheduled]) originSecret.grantRead(f);
+    // Commands: people's through the API, rules' from ingest, schedules' from the timer; only to the command topics, never retained (enforced in code: QoS 0, retain false).
+    for (const f of [api, ingest, scheduled]) f.addToRolePolicy(new iam.PolicyStatement({
       actions: ['iot:Publish'],
       resources: [s.commandTopicLegacy, s.commandTopicJson].map((t) => this.formatArn({ service: 'iot', resource: 'topic', resourceName: t.replace('{slug}', '*') })),
     }));

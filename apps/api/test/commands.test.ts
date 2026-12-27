@@ -72,7 +72,7 @@ describe('JSON commands with replies', () => {
     const msg = await waitFor(async () => fake.received.find((m) => m.topic === 'devices/json-motor/command'));
     const payload = JSON.parse(msg.body);
     expect(payload).toMatchObject({ commandId: r.json.command.id, action: 'on' });
-    expect(Date.parse(payload.expiresAt) - Date.parse(r.json.command.createdAt)).toBe(10_000);
+    expect(Date.parse(payload.expiresAt) - Date.parse(r.json.command.createdAt)).toBe(30_000);
     expect(msg.retain).toBe(false);
     const done = await waitFor(async () => {
       const c = await op.client.req('GET', `/api/commands/${r.json.command.id}`);
@@ -91,7 +91,7 @@ describe('JSON commands with replies', () => {
     expect(r.json.command.status).toBe('waiting');
     // Before the deadline the sweeper leaves it alone.
     expect(await sweepCommands(h.commandDeps)).toBe(0);
-    h.clock.now = new Date(Date.now() + 11_000);
+    h.clock.now = new Date(Date.now() + 31_000);
     expect(await sweepCommands(h.commandDeps)).toBe(1);
     const c = await op.client.req('GET', `/api/commands/${r.json.command.id}`);
     expect(c.json.command.status).toBe('no_reply');
@@ -122,7 +122,7 @@ describe('JSON commands with replies', () => {
     await h.publisher.publishAsync('devices/json-motor/status', JSON.stringify({ commandId: r.json.command.id, result: 'ok' }));
     await new Promise((res) => setTimeout(res, 300));
     expect((await op.client.req('GET', `/api/commands/${r.json.command.id}`)).json.command.status).toBe('waiting');
-    h.clock.now = new Date(Date.now() + 11_000);
+    h.clock.now = new Date(Date.now() + 31_000);
     await sweepCommands(h.commandDeps);
   });
 
@@ -137,7 +137,7 @@ describe('JSON commands with replies', () => {
     const info = await op.client.req('GET', '/api/devices/d_valve/control');
     expect(info.json.pending.id).toBe(first.json.command.id);
     expect(info.json.actions.every((a: { allowed: boolean }) => !a.allowed)).toBe(true);
-    h.clock.now = new Date(Date.now() + 11_000);
+    h.clock.now = new Date(Date.now() + 31_000);
     await sweepCommands(h.commandDeps);
   });
 
@@ -147,7 +147,7 @@ describe('JSON commands with replies', () => {
     const other = await signedIn(h, 'Admin', '*');
     const results = await Promise.all([send(op, 'd_valve', { action: 'on' }), send(other, 'd_valve', { action: 'off' })]);
     expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
-    h.clock.now = new Date(Date.now() + 11_000);
+    h.clock.now = new Date(Date.now() + 31_000);
     await sweepCommands(h.commandDeps);
   });
 });
@@ -212,7 +212,7 @@ describe('safety rules', () => {
 
   it('a no-reply command for a stopped device is never re-sent', async () => {
     const topics = fake.received.filter((m) => m.topic === 'devices/van-gps/command').length;
-    h.clock.now = new Date(Date.now() + 11_000);
+    h.clock.now = new Date(Date.now() + 31_000);
     await sweepCommands(h.commandDeps);
     await new Promise((res) => setTimeout(res, 200));
     expect(fake.received.filter((m) => m.topic === 'devices/van-gps/command').length).toBe(topics);

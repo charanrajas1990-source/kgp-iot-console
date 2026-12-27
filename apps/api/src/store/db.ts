@@ -1,5 +1,5 @@
 import { DynamoDBClient, type DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { BatchWriteCommand, DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { Config } from '../config.ts';
 
 export interface TableNames {
@@ -42,4 +42,17 @@ export function createDb(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tableP
 
 export function isConditionFailed(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { name?: string }).name === 'ConditionalCheckFailedException';
+}
+
+/** Deletes items by their keys, 25 per request, asking again for any the database put off. */
+export async function deleteKeys(db: Pick<Db, 'doc'>, table: string, items: Record<string, unknown>[]): Promise<void> {
+  for (let i = 0; i < items.length; i += 25) {
+    let left: Record<string, unknown>[] | undefined = items.slice(i, i + 25).map((x) => ({ DeleteRequest: { Key: { PK: x.PK, SK: x.SK } } }));
+    for (let attempt = 0; left?.length; attempt++) {
+      if (attempt > 8) throw new Error('The database kept refusing deletions');
+      const r = await db.doc.send(new BatchWriteCommand({ RequestItems: { [table]: left as never } }));
+      left = r.UnprocessedItems?.[table] as Record<string, unknown>[] | undefined;
+      if (left?.length) await new Promise((ok) => setTimeout(ok, 50 * 2 ** attempt));
+    }
+  }
 }
