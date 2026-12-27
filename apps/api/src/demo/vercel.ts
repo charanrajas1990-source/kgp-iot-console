@@ -1,7 +1,9 @@
 /**
  * Vercel function for the hosted demo (SIMULATED DATA ONLY). Bundled by infra/vercel-build.mjs.
  *
- * Two ways to run, chosen by settings:
+ * Three ways to run, chosen by settings:
+ * - DATABASE_URL set (used on the live demo): one PostgreSQL database (Supabase, Mumbai) shared by every
+ *   copy of this function, which also runs in Mumbai. The first copy fills it.
  * - DEMO_AWS_ROLE_ARN set: data lives in the demo's own DynamoDB tables (kgp-console-demo-*), shared by
  *   every copy of this function. It signs in to AWS with Vercel's short-lived OIDC token, exchanged for
  *   that role, which may only use those tables. No AWS keys are stored anywhere.
@@ -13,12 +15,18 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { waitUntil } from '@vercel/functions';
 import { awsCredentialsProvider } from '@vercel/oidc-aws-credentials-provider';
 import { createStores } from '../store/index.ts';
-import { buildDemoApp, demoConfig, startDemo, type DemoApp } from './runtime.ts';
+import { buildDemoApp, demoConfig, openSharedDemo, startDemo, type DemoApp } from './runtime.ts';
 
 let demo: Promise<DemoApp> | undefined;
 
 function start(): Promise<DemoApp> {
   demo ??= (async () => {
+    if (process.env.DATABASE_URL) {
+      const shared = await openSharedDemo(process.env, { logger: false });
+      await shared.app.ready();
+      waitUntil(shared.history);
+      return shared;
+    }
     const roleArn = process.env.DEMO_AWS_ROLE_ARN;
     if (!roleArn) {
       const local = await startDemo({ password: process.env.DEMO_PASSWORD ?? '', logger: false, historyInBackground: true });

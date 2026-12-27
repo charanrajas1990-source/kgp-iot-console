@@ -15,6 +15,7 @@ import {
   BatchGetCommand, BatchWriteCommand, DeleteCommand, GetCommand, PutCommand, QueryCommand, ScanCommand, UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import pg from 'pg';
+import { SUPABASE_CA } from './supabase-ca.ts';
 import { TABLE_DEFS } from './tables.ts';
 import type { TableNames } from './db.ts';
 
@@ -37,9 +38,10 @@ const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 export function connectPostgres(url: string, opts: { caFile?: string; max?: number } = {}): Sql {
   const u = new URL(url);
   u.searchParams.delete('sslmode');
+  const ca = opts.caFile ? readFileSync(opts.caFile, 'utf8') : /\.supabase\.(com|co)$/.test(u.hostname) ? SUPABASE_CA : undefined;
   const pool = new pg.Pool({
     connectionString: u.toString(), max: opts.max ?? 20, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000, keepAlive: true,
-    ...(LOCAL.has(u.hostname) ? {} : { ssl: { rejectUnauthorized: true, ...(opts.caFile ? { ca: readFileSync(opts.caFile, 'utf8') } : {}) } }),
+    ...(LOCAL.has(u.hostname) ? {} : { ssl: { rejectUnauthorized: true, ...(ca ? { ca } : {}) } }),
   });
   pool.on('error', () => undefined); // a dropped idle connection is replaced at the next query
   return {
@@ -382,8 +384,8 @@ export function schemaSql(t: TableNames): string {
   return out.join('\n');
 }
 export async function ensurePostgres(sql: Sql, t: TableNames): Promise<void> {
-  // One statement at a time: also fine for drivers that take only one.
-  for (const s of schemaSql(t).split('\n')) await sql.query(s);
+  // One message, so one transaction: all of it or nothing. Copies starting together wait for each other.
+  await sql.query(`SELECT pg_advisory_xact_lock(7205759403);\n${schemaSql(t)}`);
 }
 
 /** Removes records past their end time (detailed readings, sessions). PostgreSQL has no timer of its own for this. */

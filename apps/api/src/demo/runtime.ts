@@ -15,7 +15,8 @@ import type { Role } from '@kgp/shared';
  * It never connects to a real device, broker or email service, and config.ts refuses any table that is
  * not kgp-console-demo-*. Production refuses simulated devices.
  */
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { AddressInfo } from 'node:net';
 // dynalite ships no types.
 // @ts-expect-error untyped module
@@ -37,6 +38,7 @@ import { buildApp, type App } from '../http/app.ts';
 import type { CommandPublisher } from '../mqtt/publisher.ts';
 import { createNotifier } from '../notify/notifier.ts';
 import { createStores, type Stores } from '../store/index.ts';
+import { removeExpired } from '../store/postgres.ts';
 import { ensureTables } from '../store/tables.ts';
 import { EmailTakenError } from '../store/users.ts';
 import { demoSessionKey, SignedSessionRepo } from './sessions.ts';
@@ -64,7 +66,7 @@ function checkPassword(password: string) {
  * missing and sets the demo password on every demo account. With `historyInBackground` it returns as
  * soon as devices and accounts are in, and `history` finishes later (newest days first).
  */
-export async function seedDemo(stores: Stores, config: Config, password: string, opts: { now?: number; hourlyHistoryDays?: number; olderDayStepMin?: number; historyInBackground?: boolean } = {}): Promise<{ history: Promise<void> }> {
+export async function seedDemo(stores: Stores, config: Config, password: string, opts: { now?: number; hourlyHistoryDays?: number; olderDayStepMin?: number; historyInBackground?: boolean; history?: boolean } = {}): Promise<{ history: Promise<void> }> {
   checkPassword(password);
   const now = opts.now ?? Date.now();
   await seedSampleFleet(stores, config);
@@ -79,6 +81,7 @@ export async function seedDemo(stores: Stores, config: Config, password: string,
       await stores.users.setPassword(id, hash, false, at);
     }
   }
+  if (opts.history === false) return { history: Promise.resolve() };
   const history = seedSampleHistory(stores, config, { now, hourlyDays: opts.hourlyHistoryDays ?? 7, olderDayStepMin: opts.olderDayStepMin ?? 60 })
     .then(() => stores.audit.append({ id: randomBytes(9).toString('base64url'), at, action: 'Demo data written', result: 'ok', detail: 'Simulated devices, history and demo accounts.' }));
   if (!opts.historyInBackground) await history;
@@ -197,6 +200,8 @@ export class DemoSimulation {
     if (await this.state.lease('automation', 15_000)) await runAutomationTick(automationDeps);
     if (await this.state.lease('rollup', 60_000)) await runRollup(stores, new Date(now));
     if (await this.state.lease('retention', 3600_000)) await runRetention({ stores, clock, config: alertDeps.config as Config });
+    const { sql, t } = stores.db;
+    if (sql && await this.state.lease('expired', 600_000)) await removeExpired(sql, t, new Date(now));
     await this.live.settle();
   }
 }
@@ -204,25 +209,26 @@ export class DemoSimulation {
 export interface DemoApp { app: App; stores: Stores; config: Config; simulation: DemoSimulation; live: SharedLiveLog; settle(): Promise<void> }
 
 /** The API for one copy of the demo, on a demo database that seedDemo has filled. */
-export async function buildDemoApp(o: { config: Config; stores: Stores; clock?: () => Date; logger?: boolean; sessionKey?: Buffer; simulateOnRequest?: boolean }): Promise<DemoApp> {
+export async function buildDemoApp(o: { config: Config; stores: Stores; clock?: () => Date; logger?: boolean; sessionKey?: Buffer; secretSeed?: Buffer; simulateOnRequest?: boolean }): Promise<DemoApp> {
   const { config, stores } = o;
   // Copies that do not share a database (in-memory) must still accept each other's sign-ins.
   if (o.sessionKey) stores.ephemeral = new SignedSessionRepo(stores.db, o.sessionKey);
   if (!config.demo || !config.tablePrefix.startsWith(DEMO_TABLE_PREFIX)) throw new Error('The demo app needs APP_ENV=demo and the demo tables.');
   const clock = o.clock ?? (() => new Date());
+  const secretSeed = o.secretSeed ?? o.sessionKey;
   const quiet = () => { /* demo: nothing to log */ };
   const fleet = createFleet();
   const state = new DemoState(stores.db, clock);
   const live = new SharedLiveLog(stores.db, clock);
   const health = new IngestHealth();
   const publisher = new DemoPublisher(new Map(fleet.map((d) => [d.slug, d])), state, clock, stores);
-  const notifier = createNotifier(config, stores, clock, o.sessionKey);
+  const notifier = createNotifier(config, stores, clock, secretSeed);
   const commandDeps: CommandDeps = { stores, clock, publisher, live, config, log: quiet };
   const alertDeps: AlertDeps = { stores, clock, live, email: notifier.email, ...(notifier.push ? { push: notifier.push } : {}), config, log: quiet };
   commandDeps.onOutcome = (c, ok) => commandOutcome(alertDeps, c, ok);
   const simulation = new DemoSimulation(fleet, state, live, { stores, clock, health, commandDeps, alertDeps }, config.defaultIntervalSec * 1000, 1000, publisher.speeds);
   const app = await buildApp({
-    config, stores, hub: live, clock, health, publisher, notifier, ...(o.sessionKey ? { secretSeed: o.sessionKey } : {}),
+    config, stores, hub: live, clock, health, publisher, notifier, ...(secretSeed ? { secretSeed } : {}),
     // On hosts that only run while a request is open (Vercel), each request moves the simulation first.
     // An always-running server (serve.ts) moves it on a timer instead, so requests do not wait for it.
     ...(o.simulateOnRequest === false ? {} : { beforeRequest: () => simulation.catchUp() }),
@@ -235,6 +241,39 @@ export async function buildDemoApp(o: { config: Config; stores: Stores; clock?: 
 /** Demo settings: always APP_ENV=demo on the demo tables. */
 export function demoConfig(env: NodeJS.ProcessEnv, extra: Record<string, string> = {}): Config {
   return loadConfig({ ...env, APP_ENV: 'demo', DDB_TABLE_PREFIX: DEMO_TABLE_PREFIX, ...extra });
+}
+
+/**
+ * The demo on its own shared PostgreSQL database (Supabase), which every copy of the function uses. The
+ * first copy to start makes the tables and fills them; the others wait for it. `history` ends when the
+ * simulated history is in. Changing DEMO_PASSWORD sets the new password on the demo accounts.
+ */
+export async function openSharedDemo(env: NodeJS.ProcessEnv, opts: { clock?: () => Date; logger?: boolean } = {}): Promise<DemoApp & { history: Promise<void> }> {
+  const password = env.DEMO_PASSWORD ?? '';
+  checkPassword(password);
+  // A free database holds 500 MB: one message a minute per device, and a week of detail.
+  const config = demoConfig({ DEFAULT_INTERVAL_SEC: '60', RAW_RETENTION_DAYS: '7', MESSAGE_LOG_DAYS: '1', DATABASE_POOL: '5', ...env });
+  if (!config.postgres) throw new Error('DATABASE_URL is missing.');
+  const stores = createStores(config);
+  const clock = opts.clock ?? (() => new Date());
+  const state = new DemoState(stores.db, clock);
+  const key = demoSessionKey(password);
+  const mark = createHmac('sha256', key).update('seed v1').digest('base64url');
+  let history = Promise.resolve();
+  const seeded = async () => { try { return await state.seedMark(); } catch (err) { if ((err as { code?: string }).code === '42P01') return undefined; throw err; } };
+  if ((await seeded()) !== mark) {
+    await ensureTables(stores.db);
+    if (await state.lease('seed', 50_000)) {
+      const first = (await state.seedMark()) === undefined;
+      const s = await seedDemo(stores, config, password, { now: clock().getTime(), historyInBackground: true, history: first });
+      await state.setSeedMark(mark);
+      history = s.history;
+    } else {
+      for (let i = 0; i < 40 && (await state.seedMark()) !== mark; i++) await sleep(1000);
+    }
+  }
+  const demo = await buildDemoApp({ config, stores, secretSeed: key, clock, ...(opts.logger === false ? { logger: false } : {}) });
+  return { ...demo, history };
 }
 
 export interface LocalDemo extends DemoApp { endpoint: string; historyReady: Promise<void>; stop(): Promise<void> }

@@ -23,6 +23,8 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must start with postgresql://').optional(),
   /** The database provider's certificate file, when it is not signed by a public authority (Supabase gives one). */
   DATABASE_CA_FILE: z.string().optional(),
+  /** How long the raw message log is kept. */
+  MESSAGE_LOG_DAYS: z.coerce.number().int().min(1).max(7).default(7),
   DATABASE_POOL: z.coerce.number().int().min(1).max(200).default(20),
   DDB_TABLE_PREFIX: z.string().min(1).default('kgp-console-local-'),
   MQTT_URL: z.string().default('mqtt://localhost:1883'),
@@ -71,7 +73,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     // Its database is either the in-process emulator or the demo's own AWS tables, never production's.
     if (e.DDB_ENDPOINT && !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.DDB_ENDPOINT)) throw new Error('APP_ENV=demo uses the in-process database (http://127.0.0.1:<port>) or AWS, nothing else.');
     if (!e.DDB_TABLE_PREFIX.startsWith('kgp-console-demo-')) throw new Error('APP_ENV=demo may only use tables named kgp-console-demo-*.');
-    if (e.DATABASE_URL) throw new Error('APP_ENV=demo does not use DATABASE_URL.');
     if (e.EMAIL_TRANSPORT && e.EMAIL_TRANSPORT !== 'off') throw new Error('APP_ENV=demo sends no email.');
     if (e.PUBLIC_WS_URL || e.ORIGIN_VERIFY) throw new Error('APP_ENV=demo does not use the AWS settings.');
   }
@@ -109,6 +110,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     region: e.AWS_REGION,
     telemetryTopicFilter: e.TELEMETRY_TOPIC_FILTER,
     defaultIntervalSec: e.DEFAULT_INTERVAL_SEC,
+    messageLogDays: e.MESSAGE_LOG_DAYS,
     rawRetentionDays: e.RAW_RETENTION_DAYS,
     sessionIdleMs: e.SESSION_IDLE_HOURS * 3600_000,
     sessionMaxMs: e.SESSION_MAX_DAYS * 24 * 3600_000,

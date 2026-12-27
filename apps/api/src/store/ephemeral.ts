@@ -40,7 +40,7 @@ export interface WsConnection {
 }
 
 export class EphemeralRepo {
-  constructor(private db: Db) {}
+  constructor(private db: Db, private messageLogDays = 7) {}
 
   /** Marks a one-time number as used. False if it was used before (scope SEC-03). */
   async useOnce(key: string, expiresAt: Date): Promise<boolean> {
@@ -216,7 +216,7 @@ export class EphemeralRepo {
   }
 
   // ---------- development email outbox ----------
-  async putOutbox(e: { id: string; at: string; to: string[]; subject: string; text: string }, keepDays = 7): Promise<void> {
+  async putOutbox(e: { id: string; at: string; to: string[]; subject: string; text: string }, keepDays = this.messageLogDays): Promise<void> {
     await this.db.doc.send(new PutCommand({
       TableName: this.db.t.ephemeral, Item: { PK: 'OUTBOX', SK: `${e.at}#${e.id}`, ...e, ttl: epoch(e.at) + keepDays * 86400 },
     }));

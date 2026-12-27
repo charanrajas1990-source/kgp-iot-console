@@ -4,7 +4,7 @@
  * rows in the demo's own ephemeral table (kgp-console-demo-ephemeral), with a TTL.
  */
 import { randomBytes } from 'node:crypto';
-import { DeleteCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import type { AlertDto, CommandDto, LiveEvent } from '@kgp/shared';
 import { isConditionFailed, type Db } from '../store/db.ts';
 import { reaches, type LiveHubLike, type LiveReading } from '../live/push.ts';
@@ -54,6 +54,15 @@ export class DemoState {
       }
     }
     return out;
+  }
+
+  /** Which password the demo accounts were last given, as a mark; undefined before the first fill. */
+  async seedMark(): Promise<string | undefined> {
+    const r = await this.db.doc.send(new GetCommand({ TableName: this.table, Key: { PK: 'DEMO#SEED', SK: 'MARK' } }));
+    return r.Item?.mark as string | undefined;
+  }
+  async setSeedMark(mark: string): Promise<void> {
+    await this.db.doc.send(new PutCommand({ TableName: this.table, Item: { PK: 'DEMO#SEED', SK: 'MARK', mark } }));
   }
 
   /** True for the one copy that gets to send this device's message for this time slot. */
