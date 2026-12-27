@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { RebootManyResult } from '@kgp/shared';
+import type { ApprovalDto, RebootManyResult } from '@kgp/shared';
 import { api, ApiError } from '../lib/api.ts';
 import { useOffline } from '../lib/offline.ts';
+import { useApprovalSent } from '../lib/approvals.ts';
 import { t } from '../lib/strings.ts';
 import { Dialog, FormErrors } from './Dialog.tsx';
 
@@ -22,6 +23,7 @@ export function RebootMany({ sites }: { sites: { id: string; name: string }[] })
 function RebootDialog({ sites, onClose, onDone }: { sites: { id: string; name: string }[]; onClose: () => void; onDone: (r: RebootManyResult) => void }) {
   const [site, setSite] = useState('');
   const [count, setCount] = useState<number | null>(null);
+  const sent = useApprovalSent();
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');
   const [password, setPassword] = useState('');
@@ -44,7 +46,8 @@ function RebootDialog({ sites, onClose, onDone }: { sites: { id: string; name: s
     if (problems.length) { setErrors(problems); return; }
     setBusy(true); setErrors([]);
     try {
-      onDone(await api<RebootManyResult>('POST', '/commands/reboot', { ...(site ? { siteId: site } : {}), confirmCount: Number(typed), reason, password }));
+      const r = await api<RebootManyResult & { approval?: ApprovalDto }>('POST', '/commands/reboot', { ...(site ? { siteId: site } : {}), confirmCount: Number(typed), reason, password });
+      if (!sent(r)) onDone(r);
     } catch (err) { setErrors(err instanceof ApiError ? err.all : [t('loadFailed')]); setPassword(''); } finally { setBusy(false); }
   };
 

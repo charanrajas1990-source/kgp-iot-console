@@ -32,6 +32,8 @@ const EnvSchema = z.object({
   COMMAND_TOPIC_LEGACY: z.string().default('devices/{slug}/telemetry/command'),
   COMMAND_TOPIC_JSON: z.string().default('devices/{slug}/command'),
   STATUS_TOPIC_FILTER: z.string().default('devices/+/status'),
+  /** `off` only on a laptop or in tests: important actions then run without a second person. */
+  APPROVALS: z.enum(['on', 'off']).default('on'),
   EMAIL_TRANSPORT: z.enum(['outbox', 'ses', 'off']).optional(),
   EMAIL_FROM: z.string().default('KGP Inovation console <alerts@example.invalid>'),
   SES_REGION: z.string().optional(),
@@ -67,6 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   if (production && e.SIMULATOR_ENABLED) {
     throw new Error('SIMULATOR_ENABLED=true is not allowed when APP_ENV=production. Simulated data is for development only.');
   }
+  if ((production || demo) && e.APPROVALS === 'off') throw new Error('APPROVALS=off is for development only.');
   const emailTransport = e.EMAIL_TRANSPORT ?? (production || demo ? 'off' : 'outbox');
   if (production && emailTransport === 'outbox') {
     throw new Error('EMAIL_TRANSPORT=outbox is for development only. Use ses or off in production.');
@@ -83,6 +86,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     demo,
     /** Outside a laptop, passwords must come encrypted and every change needs a one-time number (scope SEC-02, SEC-03). */
     strictRequests: production || demo,
+    approvals: e.APPROVALS === 'on',
     /** Demo only: the site's address changes with every Vercel deployment, so a POST from the same host is allowed. */
     allowSameHostOrigin: demo,
     port: e.PORT,

@@ -192,7 +192,7 @@ function DeviceInfo({ device, typeLabel }: { device: FleetDevice; typeLabel: str
           <dt>{t('fNetwork')}</dt><dd>{device.network === 'WiFi' ? t('annWifi') : t('annLte')}</dd>
           {device.network === 'LTE' && <><dt>{t('infoSim')}</dt><dd>{i?.simOperator ?? t('infoNotSent')}</dd></>}
           <dt>{t('infoSignal')}</dt><dd className="num">{i?.signal !== undefined ? `${i.signal} dBm (${signalWord(i.signal)})` : t('infoNotSent')}</dd>
-          <dt>{t('colFirmware')}</dt><dd className="mono">{i?.firmware ?? t('infoNotSent')}</dd>
+          <dt>{t('colFirmware')}</dt><dd className="mono">{i?.firmware ?? t('infoNotSent')}{i?.updateTo && <> <span className="tag">{t('upAvailable', { v: i.updateTo })}</span></>}</dd>
           <dt>{t('infoSpeed')}</dt><dd className="num">{device.plan ? `${secondsText(device.plan.liveSec)}${device.plan.liveFrom ? ` (${t('ivWindow', { from: device.plan.liveFrom, to: device.plan.liveTo ?? '' })}), ${secondsText(device.plan.idleSec)}` : ''}` : secondsText(device.expectedIntervalSec)}</dd>
           <dt>{t('infoAdded')}</dt><dd>{device.createdAt ? formatDateTime(device.createdAt) : '—'}</dd>
           <dt>{t('infoPosition')}</dt><dd className="num">{device.lat !== undefined ? `${device.lat.toFixed(5)}, ${device.lng!.toFixed(5)}` : t('infoNoPosition')}</dd>

@@ -4,6 +4,7 @@
  * the demo on one database and switch between them, as Vercel does.
  */
 import { SAMPLE_DEVICES, SAMPLE_SITES } from '@kgp/shared/sample-fleet';
+import { firmwareFile } from './firmware-file.ts';
 import { guarded } from './sealed.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.ts';
@@ -116,6 +117,23 @@ describe('demo console on two copies sharing one database', () => {
     expect(states).toContain('confirmed');
     expect((await admin.req(b, 'GET', '/api/manage/audit')).body).toMatch(/Demo check/);
   });
+
+  it('an update asked for by one Admin, approved by the other, reaches the simulated device', async () => {
+    const [one, two] = [await signIn('admin@demo.kgp.invalid'), await signIn('approver@demo.kgp.invalid', b)];
+    const up = await one.req(a, 'POST', '/api/firmware', { typeKey: 'motor', version: '3.0.0', notes: 'Test', fileName: 'm.ino.bin', data: firmwareFile('3.0.0').toString('base64') });
+    expect(up.statusCode, up.body).toBe(201);
+    const dev = (await one.req(a, 'GET', '/api/firmware/motor-3.0.0/devices')).json().devices.find((d: { online: boolean }) => d.online);
+    const ask = await one.req(a, 'POST', '/api/updates', { firmwareId: 'motor-3.0.0', target: { deviceIds: [dev.id] }, waitMin: 5, confirm: { password: PASSWORD, reason: 'Demo of an update' } });
+    expect(ask.statusCode, ask.body).toBe(202);
+    const yes = await two.req(b, 'POST', `/api/approvals/${ask.json().approval.id}/approve`, { password: PASSWORD });
+    expect(yes.json().approval, yes.body).toMatchObject({ outcome: 'done' });
+    let last = '';
+    for (let i = 0; i < 40 && last !== 'updated' && last !== 'failed'; i++) {
+      await sleep(1000);
+      last = (await one.req(i % 2 ? a : b, 'GET', `/api/updates/${yes.json().approval.outcomeId}`)).json().update.devices[0].stage;
+    }
+    expect(last).toBe('updated');
+  }, 60_000);
 
   it('accepts changes only from its own address', async () => {
     const admin = await signIn(DEMO_ACCOUNTS[0]!.email);

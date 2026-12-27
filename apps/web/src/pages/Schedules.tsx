@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import {
   formatDateTime, WEEKDAYS,
-  type CalendarDay, type Confirmation, type ScheduledRebootDto, type ScheduleListDto, type ScheduleShape, type ScheduleTarget, type TimeSpec,
+  type CalendarDay, type ApprovalDto, type Confirmation, type ScheduledRebootDto, type ScheduleListDto, type ScheduleShape, type ScheduleTarget, type TimeSpec,
 } from '@kgp/shared';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { Dialog, FormErrors } from '../components/Dialog.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { useMe } from '../lib/auth.tsx';
+import { useApprovalSent } from '../lib/approvals.ts';
 import { t } from '../lib/strings.ts';
 import { useLoad } from '../lib/useLoad.ts';
 import { Flash, LoadError, Loading, PageHead } from './manage/common.tsx';
@@ -199,10 +200,12 @@ function RebootSchedules({ opts, mayGroup }: { opts: AutomationOptions; mayGroup
   const [adding, setAdding] = useState<{ siteId: string; typeKey: string; at: string } | null>(null);
   const [asking, setAsking] = useState<'add' | ScheduledRebootDto | null>(null);
   const [flash, setFlash] = useState('');
+  const sent = useApprovalSent();
   const rebootTypes = opts.types.filter((x) => opts.devices.some((d) => d.typeKey === x.key && d.reboot));
   const confirm = async (c: Confirmation) => {
     if (asking === 'add' && adding) {
-      await api('POST', '/reboots/scheduled', { ...(adding.siteId ? { siteId: adding.siteId } : {}), ...(adding.typeKey ? { typeKey: adding.typeKey } : {}), at: new Date(`${adding.at}:00+05:30`).toISOString(), confirm: c });
+      const r = await api<{ approval?: ApprovalDto }>('POST', '/reboots/scheduled', { ...(adding.siteId ? { siteId: adding.siteId } : {}), ...(adding.typeKey ? { typeKey: adding.typeKey } : {}), at: new Date(`${adding.at}:00+05:30`).toISOString(), confirm: c });
+      if (sent(r)) return;
       setFlash(t('rebootScheduledOk'));
       setAdding(null);
     } else if (asking && asking !== 'add') {

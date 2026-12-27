@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   can, connectivity, expectedIntervalAt, FEATURES, getType,
-  type CommandAction, type CommandDto, type ControlActionInfo, type ControlInfo, type DeviceTypeDef,
+  type Confirmation, type CommandAction, type CommandDto, type ControlActionInfo, type ControlInfo, type DeviceTypeDef,
   type RebootManyInput, type RebootManyResult, type SendCommandInput,
 } from '@kgp/shared';
 import type { Config } from '../config.ts';
@@ -14,7 +14,7 @@ import type { User } from '../store/users.ts';
 import { visibleDevicesWithSites } from './fleet.ts';
 import { toPrincipal } from './auth.ts';
 import { ConflictError, ForbiddenError, InputError, NotFoundError } from './errors.ts';
-import { checkPassword, cleanReason } from './confirm.ts';
+import { ApprovedConfirmation, checkPassword, cleanReason, confirmed } from './confirm.ts';
 
 export interface CommandDeps {
   stores: Stores;
@@ -300,14 +300,16 @@ export async function rebootCandidates(deps: CommandDeps, user: User, siteId?: s
  * Reboot many: the person types the number of devices to confirm. Runs in batches of 10 with a
  * pause, so a whole site never restarts at once. Each device gets its own command and audit entry.
  */
-export async function rebootMany(deps: CommandDeps, user: User, input: RebootManyInput): Promise<RebootManyResult> {
+export async function rebootMany(deps: CommandDeps, user: User, input: RebootManyInput, opts: { confirm?: Confirmation; only?: string[] } = {}): Promise<RebootManyResult> {
   if (!FEATURES.reboot) throw new NotFoundError('Not available.');
   if (!can(toPrincipal(user), 'bulkCommands')) throw new ForbiddenError('Your role cannot reboot many devices at once.');
-  const reason = cleanReason(input.reason);
-  const list = await rebootCandidates(deps, user, input.siteId);
+  const c = opts.confirm ?? { password: input.password, reason: input.reason };
+  if (!(c instanceof ApprovedConfirmation)) cleanReason(c.reason);
+  // After an approval: the devices the approver saw, those of them that can be rebooted now.
+  const list = (await rebootCandidates(deps, user, input.siteId)).filter((d) => !opts.only || opts.only.includes(d.device.id));
   if (list.length === 0) throw new InputError(['No device can be rebooted right now: none is online with remote reboot set up.']);
-  if (input.confirmCount !== list.length) throw new InputError([`Type ${list.length}, the number of devices that will restart, to confirm.`]);
-  await checkPassword(deps, user, input.password, { action: 'Reboot many', reason });
+  if (!opts.only && input.confirmCount !== list.length) throw new InputError([`Type ${list.length}, the number of devices that will restart, to confirm.`]);
+  const reason = await confirmed(deps, user.id, c, { action: 'Reboot many' }, 'Nothing was sent.');
   const batchId = `rb_${rid()}`;
   await deps.stores.audit.append({
     id: rid(), at: deps.clock().toISOString(), userId: user.id, userName: user.name, action: 'Reboot many', reason, result: 'ok',

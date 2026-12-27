@@ -21,7 +21,7 @@ import type { User } from '../store/users.ts';
 import { endRuleAlert, raiseRuleAlert, type AlertDeps } from './alerts.ts';
 import { toPrincipal } from './auth.ts';
 import { statusWords, systemDispatch, type CommandDeps } from './commands.ts';
-import { checkPassword, cleanReason, confirmingUser } from './confirm.ts';
+import { confirmed } from './confirm.ts';
 import { ConflictError, ForbiddenError, InputError, NotFoundError } from './errors.ts';
 import { visibleDevicesWithSites } from './fleet.ts';
 
@@ -33,9 +33,7 @@ const hhmm = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().sli
 const SAFE_TEXT = /^[^<>\u0000-\u001f]*$/;
 
 async function confirmChange(deps: Pick<AutomationDeps, 'stores' | 'clock'>, user: User, c: Confirmation | undefined, action: string): Promise<string> {
-  const reason = cleanReason(c?.reason);
-  await checkPassword(deps, await confirmingUser(deps.stores, user.id), c?.password, { action, reason }, 'Nothing was changed.');
-  return reason;
+  return confirmed(deps, user.id, c, { action });
 }
 
 async function audit(deps: Pick<AutomationDeps, 'stores' | 'clock'>, user: { id: string; name: string }, action: string, detail: string, reason?: string, d?: { id: string; name: string }, result: 'ok' | 'denied' | 'failed' = 'ok') {

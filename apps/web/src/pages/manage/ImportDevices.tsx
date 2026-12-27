@@ -1,11 +1,12 @@
 import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
-import { DEVICE_TYPE_KEYS, getType, type DeviceFile, type DeviceFileRow, type ImportResult } from '@kgp/shared';
+import { DEVICE_TYPE_KEYS, getType, type ApprovalDto, type DeviceFile, type DeviceFileRow, type ImportResult } from '@kgp/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { FormErrors } from '../../components/Dialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { downloadTable, readTable, rowsToObjects, SheetError, type CellValue, type TableFormat } from '../../lib/sheets.ts';
+import { useApprovalSent } from '../../lib/approvals.ts';
 import { t } from '../../lib/strings.ts';
 import { PageHead } from './common.tsx';
 
@@ -49,6 +50,7 @@ export function ImportDevices() {
   const [errors, setErrors] = useState<string[]>([]);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState<'' | 'check' | 'import'>('');
+  const sent = useApprovalSent();
   const [asking, setAsking] = useState(false);
 
   const choose = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -144,7 +146,11 @@ export function ImportDevices() {
         onClose={() => setAsking(false)}
         onConfirm={async (confirm) => {
           setBusy('import');
-          try { setResult(await api<ImportResult>('POST', '/manage/devices/import', { dryRun: false, file, confirm })); setAsking(false); } finally { setBusy(''); }
+          try {
+            const r = await api<ImportResult & { approval?: ApprovalDto }>('POST', '/manage/devices/import', { dryRun: false, file, confirm });
+            if (sent(r)) return;
+            setResult(r); setAsking(false);
+          } finally { setBusy(''); }
         }} />
     </>
   );

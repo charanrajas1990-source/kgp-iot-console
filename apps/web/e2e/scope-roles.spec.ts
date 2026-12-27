@@ -3,7 +3,7 @@
  * filters and counts, My profile, and the authenticator-app second step.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { shot, totpNow } from './helpers.ts';
+import { finishAddUser, shot, totpNow } from './helpers.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -45,6 +45,7 @@ test('users: counts per role, filters, and a Worker tied to a vendor company', a
   await form.getByRole('checkbox', { name: 'Bhimavaram', exact: true }).check();
   await shot(page, info, 'scope-user-form');
   await form.getByRole('button', { name: 'Add user' }).click();
+  await finishAddUser(page, email);
   await page.getByRole('alertdialog').getByRole('button', { name: 'I have noted it' }).click();
 
   await page.getByLabel('Search').fill(email);
@@ -72,7 +73,7 @@ test('second sign-in step: set up on My profile, then asked for at sign-in', asy
   await form.getByText('Viewer', { exact: true }).click();
   await form.getByLabel('All locations, including ones added later').check();
   await form.getByRole('button', { name: 'Add user' }).click();
-  const otp = (await page.getByRole('alertdialog').locator('.otp').innerText()).trim();
+  const otp = await finishAddUser(page, email);
   await page.getByRole('alertdialog').getByRole('button', { name: 'I have noted it' }).click();
 
   const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: page.viewportSize()! });

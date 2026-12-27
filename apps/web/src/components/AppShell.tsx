@@ -10,6 +10,7 @@ import { dismissIosHint, iosHintDismissed, isInstalled, isIos } from '../lib/ins
 import { applyUpdate, onUpdateReady, updateReady } from '../lib/sw-register.ts';
 import { t } from '../lib/strings.ts';
 import { applyTheme, effectiveTheme, saveTheme, storedTheme, type ThemeChoice } from '../lib/theme.ts';
+import { Bell } from './Bell.tsx';
 import { Icon } from './Icon.tsx';
 import { LogoMark } from './Logo.tsx';
 
@@ -28,6 +29,8 @@ function navItems(me: Me, discoveredNew: number, activeAlerts: number): { main: 
   if (f.schedules) admin.push({ to: '/schedules', label: t('navSchedules') });
   if (f.automation && can(me, 'viewAutomation')) admin.push({ to: '/automation', label: t('navAutomation') });
   if (f.intervals && can(me, 'manageSettings')) admin.push({ to: '/settings/intervals', label: t('navIntervals') });
+  if (f.approvals && can(me, 'manageUsers')) admin.push({ to: '/approvals', label: t('navApprovals') });
+  if (f.ota && can(me, 'ota')) admin.push({ to: '/updates', label: t('navUpdates') });
   if (f.discovered && can(me, 'manageDevices')) admin.push({ to: '/manage/discovered', label: t('navDiscovered'), ...(discoveredNew ? { count: discoveredNew } : {}) });
   if (f.sites && can(me, 'manageSettings') && me.siteIds === '*') admin.push({ to: '/manage/sites', label: t('navSites') });
   if (f.users && can(me, 'manageUsers') && (me.role === 'Vendor' ? Boolean(me.vendor) : me.siteIds === '*')) admin.push({ to: '/manage/users', label: t('navUsers') });
@@ -118,17 +121,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="topbar-right">
           <span className="clock" aria-label={t('clockLabel')}>{formatTime(now)} {zoneLabel()}</span>
           <Link to="/profile" className="who" aria-label={`${t('navProfile')}: ${me.name}, ${me.role}`}>{me.name}<small>{me.role}</small></Link>
+          <Bell on={me.features.approvals} />
           {nav.main.length + nav.admin.length > 1 && (
             <button className={`btn btn-quiet menu-btn${nav.admin.length ? ' has-admin' : ''}`} aria-expanded={menuOpen} aria-controls="menu-panel" aria-label={menuOpen ? t('navClose') : t('navMenu')} onClick={() => setMenuOpen(!menuOpen)}>
               <Icon name={menuOpen ? 'close' : 'menu'} /> <span className="hide-sm">{menuOpen ? t('navClose') : t('navMenu')}</span>
               {adminCount > 0 && !menuOpen && <span className="count" aria-label={t('navMenuCount', { n: adminCount })}>{adminCount}</span>}
             </button>
           )}
-          <button className="btn btn-quiet icon-btn" onClick={toggleTheme} aria-label={isDark ? t('themeLight') : t('themeDark')} title={isDark ? t('themeLight') : t('themeDark')}>
+          <button className="btn btn-quiet icon-btn theme-top" onClick={toggleTheme} aria-label={isDark ? t('themeLight') : t('themeDark')} title={isDark ? t('themeLight') : t('themeDark')}>
             <Icon name={isDark ? 'sun' : 'moon'} />
           </button>
-          <button className="btn btn-quiet" onClick={() => void logout()} aria-label={t('signOut')}>
-            <Icon name="logout" /> <span className="hide-sm">{t('signOut')}</span>
+          <button className="btn btn-quiet" onClick={() => void logout()} aria-label={t('signOut')} title={t('signOut')}>
+            <Icon name="logout" /> <span className="hide-lg">{t('signOut')}</span>
           </button>
         </div>
       </header>
@@ -139,6 +143,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavLinks items={nav.admin} onPick={() => setMenuOpen(false)} />
           {!isInstalled() && <><h2>{t('navApp')}</h2><NavLinks items={[{ to: '/install', label: t('navInstall') }]} onPick={() => setMenuOpen(false)} /></>}
         </nav>
+        <button className="btn theme-menu" onClick={toggleTheme}><Icon name={isDark ? 'sun' : 'moon'} /> {isDark ? t('themeLight') : t('themeDark')}</button>
       </div>
       <div role="status" aria-live="polite">
         {me.simulated && (

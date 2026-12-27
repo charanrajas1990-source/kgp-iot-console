@@ -24,11 +24,13 @@ import { SAMPLE_SITES, hash01, simulatedInfo } from '@kgp/shared/sample-fleet';
 import { createFleet, slotValues, type SimDevice } from '@kgp/simulator/fleet';
 import { loadConfig, type Config } from '../config.ts';
 import { seedSampleFleet, seedSampleHistory } from '../dev/sample-data.ts';
-import { commandOutcome, evaluateReading, sweepOffline, type AlertDeps } from '../domain/alerts.ts';
+import { commandOutcome, updateOutcome, evaluateReading, sweepOffline, type AlertDeps } from '../domain/alerts.ts';
 import { evaluateRules, runAutomationTick, type AutomationDeps } from '../domain/automation.ts';
-import { handleStatusMessage, sweepCommands, type CommandDeps } from '../domain/commands.ts';
+import { sweepCommands, type CommandDeps } from '../domain/commands.ts';
 import { IngestHealth, ingestTelemetry } from '../domain/ingest.ts';
 import { hashPassword, passwordProblem } from '../domain/password.ts';
+import { expireApprovals } from '../domain/approvals.ts';
+import { deviceStatus, downloadFirmware, runUpdates, type UpdateDeps } from '../domain/updates.ts';
 import { runRetention } from '../domain/retention.ts';
 import { runRollup } from '../domain/rollup.ts';
 import { buildApp, type App } from '../http/app.ts';
@@ -48,6 +50,8 @@ export const DEMO_ACCOUNTS: { email: string; name: string; role: Role; siteIds: 
   { email: 'viewer@demo.kgp.invalid', name: 'Demo Viewer', role: 'Viewer', siteIds: '*' },
   // A contractor that looks after the street lights, in every town.
   { email: 'vendor@demo.kgp.invalid', name: 'Demo Vendor', role: 'Vendor', siteIds: [], vendor: 'Signify' },
+  // Important actions need a second Admin's yes: this is that person.
+  { email: 'approver@demo.kgp.invalid', name: 'Demo Approver', role: 'Admin', siteIds: '*' },
 ];
 
 function checkPassword(password: string) {
@@ -67,7 +71,7 @@ export async function seedDemo(stores: Stores, config: Config, password: string,
   const at = new Date(now).toISOString();
   const hash = await hashPassword(password);
   for (const a of DEMO_ACCOUNTS) {
-    const id = `usr_demo_${a.role.toLowerCase()}`;
+    const id = `usr_demo_${a.email.split('@')[0]}`;
     try {
       await stores.users.create({ id, email: a.email, name: a.name, role: a.role, siteIds: a.siteIds, ...(a.vendor ? { vendor: a.vendor } : {}), passwordHash: hash, mustChangePassword: false, createdAt: at, alertEmails: false });
     } catch (err) {
@@ -89,7 +93,7 @@ export async function seedDemo(stores: Stores, config: Config, password: string,
 class DemoPublisher implements CommandPublisher {
   /** Reporting speeds the console asked for, kept while this copy runs. */
   readonly speeds = new Map<string, { ms: number; until?: number }>();
-  constructor(private fleet: Map<string, SimDevice>, private state: DemoState, private clock: () => Date) {}
+  constructor(private fleet: Map<string, SimDevice>, private state: DemoState, private clock: () => Date, private stores: Stores) {}
 
   async publish(topic: string, payload: string): Promise<void> {
     const d = this.fleet.get(topic.split('/')[1] ?? '');
@@ -98,10 +102,11 @@ class DemoPublisher implements CommandPublisher {
       if (payload === 'ON' || payload === 'OFF') await this.state.setOutput(d.slug, payload === 'ON');
       return;
     }
-    let cmd: { commandId?: string; action?: string; expiresAt?: string; seconds?: number; forSec?: number };
+    let cmd: { commandId?: string; action?: string; expiresAt?: string; seconds?: number; forSec?: number; url?: string; version?: string };
     try { cmd = JSON.parse(payload) as typeof cmd; } catch { return; /* malformed: ignored, like real firmware */ }
     if (!cmd.commandId) return;
     const now = this.clock().getTime();
+    if (cmd.action === 'ota') { await this.update(d, cmd.commandId, cmd.url ?? '', cmd.version ?? '', now); return; }
     const expired = cmd.expiresAt ? Date.parse(cmd.expiresAt) < now : true;
     if (!expired && cmd.action === 'interval' && Number(cmd.seconds) >= 5) this.speeds.set(d.slug, { ms: Number(cmd.seconds) * 1000, ...(cmd.forSec ? { until: now + Number(cmd.forSec) * 1000 } : {}) });
     let on = (await this.state.outputs()).get(d.slug) ?? d.outputOn;
@@ -110,6 +115,18 @@ class DemoPublisher implements CommandPublisher {
       await this.state.setOutput(d.slug, on);
     }
     await this.state.queueReply(now + 1200, `devices/${d.slug}/status`, JSON.stringify({ commandId: cmd.commandId, result: expired ? 'expired' : 'ok', output: on ? 'on' : 'off' }));
+  }
+
+  /** An update, as the starter code does it: fetch the file from the given address, report progress, restart on the new version. */
+  private async update(d: SimDevice, commandId: string, url: string, version: string, now: number): Promise<void> {
+    const say = (after: number, m: Record<string, unknown>) => this.state.queueReply(now + after, `devices/${d.slug}/status`, JSON.stringify({ commandId, ...m }));
+    const [, job, device, secret] = /\/api\/fw\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(url) ?? [];
+    const got = job && device && secret ? await downloadFirmware({ stores: this.stores, clock: this.clock }, job, device, secret) : null;
+    if (!got) { await say(1000, { stage: 'failed', result: 'download_failed' }); return; }
+    await say(1000, { stage: 'starting', result: 'ok' });
+    for (const [i, progress] of [20, 45, 70, 100].entries()) await say(2500 + i * 1500, { stage: 'downloading', progress });
+    await say(8500, { stage: 'installing' });
+    await this.state.setFirmware(d.slug, version, now + 12_000);
   }
 }
 
@@ -152,10 +169,12 @@ export class DemoSimulation {
   private async run(): Promise<void> {
     const { stores, clock, health, alertDeps, commandDeps } = this.deps;
     const automationDeps: AutomationDeps = { ...commandDeps, ...alertDeps, config: { ...commandDeps.config, ...alertDeps.config } };
+    const updateDeps: UpdateDeps = { ...commandDeps, config: automationDeps.config, onUpdateOutcome: (d, version, ok) => updateOutcome(alertDeps, d, version, ok) };
     const now = clock().getTime();
     this.lastRun = now;
-    for (const r of await this.state.takeDueReplies()) await handleStatusMessage(commandDeps, r.topic, r.payload);
+    for (const r of await this.state.takeDueReplies()) await deviceStatus(updateDeps, r.topic, r.payload);
     const outputs = await this.state.outputs();
+    const updated = await this.state.firmware(now);
     const due = this.fleet.filter((d) => d.mode !== 'offline' && (this.lastSlot.get(d.slug) ?? -1) < this.slotOf(d.slug, now));
     await mapLimit(due, 8, async (d) => {
       // After a quiet spell only the latest slot is sent: the device "reconnects", there is no backfill.
@@ -169,9 +188,11 @@ export class DemoSimulation {
           await evaluateReading(alertDeps, device, v, receivedAt);
           await evaluateRules(automationDeps, device, v, receivedAt);
         },
-      }, { topic: `devices/${d.slug}/telemetry`, payload: JSON.stringify({ device: d.name, values, ts: Math.floor(slot / 1000), info: simulatedInfo(d.slug, d.network, slot) }), receivedAt: new Date(now) });
+      }, { topic: `devices/${d.slug}/telemetry`, payload: JSON.stringify({ device: d.name, values, ts: Math.floor(slot / 1000), info: simulatedInfo(d.slug, d.network, slot, updated.get(d.slug)) }), receivedAt: new Date(now) });
     });
     await sweepCommands(commandDeps);
+    if (await this.state.lease('updates', 2_000)) await runUpdates(updateDeps);
+    if (await this.state.lease('approvals', 60_000)) await expireApprovals(alertDeps);
     if (await this.state.lease('offline', 30_000)) await sweepOffline(alertDeps);
     if (await this.state.lease('automation', 15_000)) await runAutomationTick(automationDeps);
     if (await this.state.lease('rollup', 60_000)) await runRollup(stores, new Date(now));
@@ -194,7 +215,7 @@ export async function buildDemoApp(o: { config: Config; stores: Stores; clock?: 
   const state = new DemoState(stores.db, clock);
   const live = new SharedLiveLog(stores.db, clock);
   const health = new IngestHealth();
-  const publisher = new DemoPublisher(new Map(fleet.map((d) => [d.slug, d])), state, clock);
+  const publisher = new DemoPublisher(new Map(fleet.map((d) => [d.slug, d])), state, clock, stores);
   const notifier = createNotifier(config, stores, clock, o.sessionKey);
   const commandDeps: CommandDeps = { stores, clock, publisher, live, config, log: quiet };
   const alertDeps: AlertDeps = { stores, clock, live, email: notifier.email, ...(notifier.push ? { push: notifier.push } : {}), config, log: quiet };

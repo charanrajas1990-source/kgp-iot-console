@@ -8,6 +8,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { acknowledge, commandOutcome, listAlerts, listRules, resetRule, saveRule, type AlertDeps } from '../../domain/alerts.ts';
 import { controlInfo, rebootCandidates, rebootMany, sendCommand, toCommandDto, type CommandDeps } from '../../domain/commands.ts';
+import { submit, type ApprovalDeps } from '../../domain/approvals.ts';
 import { NotFoundError } from '../../domain/errors.ts';
 import { saveLogo, saveSettings, settingsDto, type SettingsDeps } from '../../domain/settings.ts';
 import { emailProblem } from '../../notify/notifier.ts';
@@ -23,7 +24,7 @@ const ruleBody = z.object({
   offline: z.object({ enabled: z.boolean(), email: z.boolean() }),
 });
 
-export const controlRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app) => {
+export const controlRoutes = (deps: AppDeps, approvals: ApprovalDeps): FastifyPluginAsyncZod => async (app) => {
   const commandDeps: CommandDeps = { stores: deps.stores, clock: deps.clock, publisher: deps.publisher, live: deps.hub, config: deps.config, log: (m) => app.log.warn(m) };
   const alertDeps: AlertDeps = { stores: deps.stores, clock: deps.clock, live: deps.hub, email: deps.notifier.email, ...(deps.notifier.push ? { push: deps.notifier.push } : {}), config: deps.config, log: (m) => app.log.warn(m) };
   commandDeps.onOutcome = (c, ok) => commandOutcome(alertDeps, c, ok);
@@ -64,6 +65,8 @@ export const controlRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (ap
       schema: { body: z.object({ siteId: id.optional(), confirmCount: z.number().int(), password: z.string().min(1).max(200), reason: z.string().max(400) }) },
     }, async (req, reply) => {
       const { user } = requireRole(req, 'bulkCommands');
+      const { password, reason, ...input } = req.body;
+      if (deps.config.approvals) return reply.status(202).send({ approval: await submit(approvals, user, { kind: 'bulk.reboot', input }, { password, reason }) });
       return reply.status(202).send(await rebootMany(commandDeps, user, req.body));
     });
   }

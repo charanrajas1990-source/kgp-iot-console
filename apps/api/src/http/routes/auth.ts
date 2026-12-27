@@ -18,7 +18,7 @@ export function meFor(deps: AppDeps, user: User, session: Session, settings: Set
     csrfToken: session.csrfToken,
     features: { ...FEATURES, email: FEATURES.email && deps.notifier.email.configured, devOutbox: !deps.config.production && deps.config.email.transport === 'outbox' },
     environment: deps.config.env, simulated: deps.config.simulatorEnabled,
-    org: orgOf(settings), ...(deps.notifier.push ? { pushKey: deps.notifier.push.publicKey } : {}),
+    approvals: deps.config.approvals, org: orgOf(settings), ...(deps.notifier.push ? { pushKey: deps.notifier.push.publicKey } : {}),
   };
 }
 

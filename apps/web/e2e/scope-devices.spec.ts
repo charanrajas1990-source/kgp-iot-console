@@ -4,16 +4,10 @@
  * starter code download.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { shot, testUser } from './helpers.ts';
+import { approve, confirmWith, shot } from './helpers.ts';
 
 test.describe.configure({ mode: 'serial' });
 
-async function confirmWith(page: Page, reason: string, button: string) {
-  const d = page.getByRole('alertdialog');
-  await d.getByLabel('Reason').fill(reason);
-  await d.getByLabel('Your password').fill(testUser().password);
-  await d.getByRole('button', { name: button }).click();
-}
 
 test('add a device with a map position, then delete it while it has no data', async ({ page }, info) => {
   const name = `E2E-BIN-${info.project.name.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
@@ -28,15 +22,18 @@ test('add a device with a map position, then delete it while it has no data', as
   await expect(page.getByRole('alertdialog')).toContainText('Its readings must arrive on');
   await shot(page, info, 'scope-add-confirm');
   await confirmWith(page, 'New bin at the bus stand', 'Add device');
-  await expect(page.getByRole('status').filter({ hasText: `${name} added` })).toBeVisible();
-
+  await approve(page);
+  await page.goto('/manage/devices');
   await page.getByLabel('Search').fill(name);
   const row = page.getByRole('row').filter({ hasText: name });
   await expect(row).toContainText('Waiting for first data');
   await row.getByRole('button', { name: `Delete: ${name}` }).click();
   await expect(page.getByRole('alertdialog')).toContainText('becomes free');
   await confirmWith(page, 'Wrong ID typed', 'Delete');
-  await expect(page.getByRole('status').filter({ hasText: `${name} deleted` })).toBeVisible();
+  await approve(page);
+  await page.goto('/manage/devices');
+  await page.getByLabel('Search').fill(name);
+  await expect(page.getByText('No devices match')).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0);
 });
 
@@ -58,7 +55,8 @@ test('import from CSV: errors are listed and downloadable, a clean file imports 
   await expect(page.getByText('All 2 rows are correct.')).toBeVisible();
   await page.getByRole('button', { name: 'Import 2 devices' }).click();
   await confirmWith(page, 'Bulk add for the review', 'Import 2 devices');
-  await expect(page.getByText('2 of 2 devices imported.')).toBeVisible();
+  await approve(page);
+  await expect(page.getByText('2 devices were added.')).toBeVisible();
 });
 
 test('templates and exports download as Excel and CSV', async ({ page }) => {

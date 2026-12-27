@@ -26,6 +26,11 @@ const Schedules = lazy(() => import('./pages/Schedules.tsx').then((m) => ({ defa
 const Automation = lazy(() => import('./pages/Automation.tsx').then((m) => ({ default: m.Automation })));
 const DeviceTypes = lazy(() => import('./pages/DeviceTypes.tsx').then((m) => ({ default: m.DeviceTypes })));
 const Intervals = lazy(() => import('./pages/Intervals.tsx').then((m) => ({ default: m.Intervals })));
+const Updates = lazy(() => import('./pages/Updates.tsx').then((m) => ({ default: m.Updates })));
+const PushUpdate = lazy(() => import('./pages/Updates.tsx').then((m) => ({ default: m.PushUpdate })));
+const UpdateDetail = lazy(() => import('./pages/Updates.tsx').then((m) => ({ default: m.UpdateDetail })));
+const Approvals = lazy(() => import('./pages/Approvals.tsx').then((m) => ({ default: m.Approvals })));
+const ApprovalDetail = lazy(() => import('./pages/Approvals.tsx').then((m) => ({ default: m.ApprovalDetail })));
 const Audit = lazy(() => import('./pages/manage/Audit.tsx').then((m) => ({ default: m.Audit })));
 const DeviceForm = lazy(() => import('./pages/manage/DeviceForm.tsx').then((m) => ({ default: m.DeviceForm })));
 const ManageDevices = lazy(() => import('./pages/manage/Devices.tsx').then((m) => ({ default: m.ManageDevices })));
@@ -127,6 +132,11 @@ export function App() {
           <Route path="/automation" element={<Gate><Allowed feature="automation" action="viewAutomation"><Automation /></Allowed></Gate>} />
           <Route path="/settings/intervals" element={<Gate><Allowed feature="intervals" action="manageSettings"><Intervals /></Allowed></Gate>} />
           <Route path="/settings/types" element={<Gate><Allowed feature="settings" action="manageSettings"><DeviceTypes /></Allowed></Gate>} />
+          <Route path="/updates" element={<Gate><Allowed feature="ota" action="ota"><Updates /></Allowed></Gate>} />
+          <Route path="/updates/new/:id" element={<Gate><Allowed feature="ota" action="ota"><PushUpdate /></Allowed></Gate>} />
+          <Route path="/updates/:id" element={<Gate><Allowed feature="ota" action="ota"><UpdateDetail /></Allowed></Gate>} />
+          <Route path="/approvals" element={<Gate><Allowed feature="approvals" action="view"><Approvals /></Allowed></Gate>} />
+          <Route path="/approvals/:id" element={<Gate><Allowed feature="approvals" action="view"><ApprovalDetail /></Allowed></Gate>} />
           <Route path="/install" element={<Gate><Install /></Gate>} />
           <Route path="/settings" element={<Gate><Allowed feature="settings" action="manageSettings"><Settings /></Allowed></Gate>} />
           <Route path="/dev/outbox" element={<Gate><Allowed feature="devOutbox" action="manageSettings"><DevOutbox /></Allowed></Gate>} />

@@ -23,6 +23,8 @@ export interface Me {
   environment: 'local' | 'test' | 'production' | 'demo';
   simulated: boolean;
   org: OrgDto;
+  /** Important actions wait for a second person (scope 8). Off only on a laptop, for tests. */
+  approvals: boolean;
   /** The server's public key for phone notifications; missing when they are not available. */
   pushKey?: string;
 }
@@ -96,6 +98,8 @@ export type DeviceMode = 'auto' | 'on' | 'off';
 /** Sent by the device with its readings, under "info" (firmware version, SIM operator, signal). */
 export interface DeviceInfo {
   firmware?: string;
+  /** A newer version for this type is in the firmware library (scope OTA-10). */
+  updateTo?: string;
   simOperator?: string;
   /** Signal strength in dBm. */
   signal?: number;
@@ -150,7 +154,7 @@ export interface DeviceAdmin {
   vendor?: string;
   expectedIntervalSec: number;
   commandMode: CommandMode;
-  capabilities: { reboot: boolean };
+  capabilities: { reboot: boolean; ota?: boolean };
   simulated: boolean;
   createdAt: string;
   archivedAt?: string;
@@ -182,7 +186,7 @@ export interface DeviceInput {
   vendor?: string;
   expectedIntervalSec: number;
   commandMode: CommandMode;
-  capabilities: { reboot: boolean };
+  capabilities: { reboot: boolean; ota?: boolean };
   /** null clears the position. */
   lat?: number | null;
   lng?: number | null;
@@ -268,6 +272,8 @@ export interface UserInput {
   deviceIds?: string[];
   vendor?: string;
   alertEmails?: boolean;
+  /** Needed when adding a person or changing a role. */
+  confirm?: Confirmation;
 }
 
 /** What the "Add user" form may offer this person: an Admin any role; a Vendor only its own company. */

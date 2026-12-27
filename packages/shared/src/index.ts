@@ -13,3 +13,5 @@ export * from './starter-code.ts';
 export * from './schedule.ts';
 export * from './reports.ts';
 export * from './seal.ts';
+export * from './updates.ts';
+export * from './approvals.ts';

@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { DEVICE_TYPES, formatDateTime, SLUG_PATTERN, slugFromName, telemetryTopic, type DeviceAdmin, type DeviceInput, type SiteAdmin } from '@kgp/shared';
+import { DEVICE_TYPES, formatDateTime, SLUG_PATTERN, slugFromName, telemetryTopic, type ApprovalDto, type DeviceAdmin, type DeviceInput, type SiteAdmin } from '@kgp/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Dialog, FormErrors } from '../../components/Dialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { api, ApiError } from '../../lib/api.ts';
+import { useApprovalSent } from '../../lib/approvals.ts';
 import { t } from '../../lib/strings.ts';
 import { useLoad } from '../../lib/useLoad.ts';
 import { LoadError, Loading, PageHead } from './common.tsx';
 
 const TYPES = Object.values(DEVICE_TYPES).sort((a, b) => a.label.localeCompare(b.label));
 
-type Form = { name: string; slug: string; typeKey: string; siteId: string; network: 'WiFi' | 'LTE'; vendor: string; interval: string; commandMode: 'legacy' | 'json'; reboot: boolean; lat: string; lng: string; idle: string; liveFrom: string; liveTo: string };
+type Form = { name: string; slug: string; typeKey: string; siteId: string; network: 'WiFi' | 'LTE'; vendor: string; interval: string; commandMode: 'legacy' | 'json'; reboot: boolean; ota: boolean; lat: string; lng: string; idle: string; liveFrom: string; liveTo: string };
 
 export function DeviceForm() {
   const { id } = useParams();
@@ -24,8 +25,9 @@ export function DeviceForm() {
 
   const [form, setForm] = useState<Form>(() => ({
     name: params.get('name') ?? '', slug: params.get('slug') ?? '', typeKey: params.get('type') ?? '', siteId: '',
-    network: 'WiFi', vendor: '', interval: '60', commandMode: 'json', reboot: true, lat: '', lng: '', idle: '', liveFrom: '', liveTo: '',
+    network: 'WiFi', vendor: '', interval: '60', commandMode: 'json', reboot: true, ota: true, lat: '', lng: '', idle: '', liveFrom: '', liveTo: '',
   }));
+  const sent = useApprovalSent();
   const [asking, setAsking] = useState<DeviceInput | null>(null);
   const [slugTouched, setSlugTouched] = useState(Boolean(params.get('slug')));
   const [errors, setErrors] = useState<string[]>([]);
@@ -36,7 +38,7 @@ export function DeviceForm() {
   useEffect(() => {
     const d = devQ.data?.device;
     if (!d) return;
-    setForm({ name: d.name, slug: d.slug, typeKey: d.typeKey, siteId: d.siteId, network: d.network, vendor: d.vendor ?? '', interval: String(d.expectedIntervalSec), commandMode: d.commandMode, reboot: d.capabilities.reboot, lat: d.lat === undefined ? '' : String(d.lat), lng: d.lng === undefined ? '' : String(d.lng), idle: d.idleIntervalSec === undefined ? '' : String(d.idleIntervalSec), liveFrom: d.liveFrom ?? '', liveTo: d.liveTo ?? '' });
+    setForm({ name: d.name, slug: d.slug, typeKey: d.typeKey, siteId: d.siteId, network: d.network, vendor: d.vendor ?? '', interval: String(d.expectedIntervalSec), commandMode: d.commandMode, reboot: d.capabilities.reboot, ota: Boolean(d.capabilities.ota), lat: d.lat === undefined ? '' : String(d.lat), lng: d.lng === undefined ? '' : String(d.lng), idle: d.idleIntervalSec === undefined ? '' : String(d.idleIntervalSec), liveFrom: d.liveFrom ?? '', liveTo: d.liveTo ?? '' });
   }, [devQ.data]);
   useEffect(() => {
     const sites = sitesQ.data?.sites;
@@ -55,7 +57,7 @@ export function DeviceForm() {
     const body: DeviceInput = {
       name: form.name, slug, typeKey: form.typeKey, siteId: form.siteId, network: form.network,
       ...(form.vendor.trim() ? { vendor: form.vendor } : {}), expectedIntervalSec: Number(form.interval),
-      commandMode: form.commandMode, capabilities: { reboot: form.reboot },
+      commandMode: form.commandMode, capabilities: { reboot: form.reboot, ota: form.commandMode === 'json' && form.ota },
       ...(form.lat.trim() || form.lng.trim() ? { lat: Number(form.lat), lng: Number(form.lng) } : { lat: null, lng: null }),
       // A new device with nothing written here takes its type's speeds.
       ...(form.idle.trim() ? { idleIntervalSec: Number(form.idle), liveFrom: form.liveFrom || null, liveTo: form.liveTo || null } : editing ? { idleIntervalSec: null, liveFrom: null, liveTo: null } : {}),
@@ -190,6 +192,12 @@ export function DeviceForm() {
                 <p className="hint muted" style={{ fontSize: 14.5 }}>{t('fControlLater')}</p>
               </fieldset>
             )}
+            {form.commandMode === 'json' && (
+              <label className="choice span-2">
+                <input type="checkbox" checked={form.ota} onChange={(e) => set('ota', e.target.checked)} />
+                <b>{t('fOta')}</b><small>{t('fOtaHint')}</small>
+              </label>
+            )}
           </div>
           <div className="form-actions">
             <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? t('saving') : editing ? t('save') : t('addDevice')}</button>
@@ -206,7 +214,8 @@ export function DeviceForm() {
         body={<p style={{ margin: 0 }}>{t('addConfirmBody', { topic: telemetryTopic(asking?.slug ?? '') })}</p>}
         onClose={() => setAsking(null)}
         onConfirm={async (confirm) => {
-          const r = await api<{ device: DeviceAdmin }>('POST', '/manage/devices', { ...asking, confirm });
+          const r = await api<{ device: DeviceAdmin; approval?: ApprovalDto }>('POST', '/manage/devices', { ...asking, confirm });
+          if (sent(r)) return;
           navigate('/manage/devices', { state: { flash: t('deviceAddedName', { name: r.device.name }) } });
         }} />
       {device && (

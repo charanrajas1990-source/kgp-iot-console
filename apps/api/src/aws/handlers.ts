@@ -2,12 +2,14 @@
  * The logic of the AWS Lambda handlers, separated from the AWS wiring so tests can run it against the
  * local database. Entry points: api.ts, ws.ts, ingest.ts, scheduled.ts in this folder.
  */
-import { commandOutcome, evaluateReading, sweepOffline, type AlertDeps } from '../domain/alerts.ts';
+import { commandOutcome, updateOutcome, evaluateReading, sweepOffline, type AlertDeps } from '../domain/alerts.ts';
 import { liveDeviceIds } from '../domain/fleet.ts';
 import { redeemWsTicket } from '../domain/auth.ts';
 import { evaluateRules, runAutomationTick, type AutomationDeps } from '../domain/automation.ts';
-import { handleStatusMessage, sweepCommands, type CommandDeps } from '../domain/commands.ts';
+import { sweepCommands, type CommandDeps } from '../domain/commands.ts';
 import { ingestTelemetry, type IngestHealth } from '../domain/ingest.ts';
+import { expireApprovals } from '../domain/approvals.ts';
+import { deviceStatus, runUpdates, type UpdateDeps } from '../domain/updates.ts';
 import { runRetention } from '../domain/retention.ts';
 import { runRollup } from '../domain/rollup.ts';
 import { topicMatches } from '../mqtt/topic.ts';
@@ -32,6 +34,7 @@ export interface HandlerDeps {
 
 const commandDeps = (d: HandlerDeps): CommandDeps => ({ stores: d.stores, clock: d.clock, publisher: d.publisher, live: d.push, config: d.config, log: d.log, onOutcome: (c, ok) => commandOutcome(alertDeps(d), c, ok) });
 const alertDeps = (d: HandlerDeps): AlertDeps => ({ stores: d.stores, clock: d.clock, live: d.push, email: d.email, ...(d.webPush ? { push: d.webPush } : {}), config: d.config, log: d.log });
+const updateDeps = (d: HandlerDeps): UpdateDeps => ({ ...commandDeps(d), config: d.config, onUpdateOutcome: (x, version, ok) => updateOutcome(alertDeps(d), x, version, ok) });
 const automationDeps = (d: HandlerDeps): AutomationDeps => ({ ...commandDeps(d), ...alertDeps(d), config: d.config });
 
 // ---------------------------------------------------------------- IoT rule → ingest
@@ -56,7 +59,7 @@ export async function handleIotMessage(d: HandlerDeps, ev: IotRuleEvent): Promis
   const receivedAt = Number.isFinite(ev.receivedAt) ? new Date(ev.receivedAt) : d.clock();
   try {
     if (topicMatches(d.config.commands.statusFilter, ev.topic)) {
-      return await handleStatusMessage(commandDeps(d), ev.topic, payload);
+      return await deviceStatus(updateDeps(d), ev.topic, payload);
     }
     const a = alertDeps(d);
     const out = await ingestTelemetry({
@@ -86,12 +89,14 @@ export async function runScheduledWindow(d: HandlerDeps, opts: { windowMs: numbe
     try { await fn(); } catch (err) { d.log(`${name} failed: ${(err as Error).message}`); }
   };
   await safe('rollup', () => runRollup(d.stores, d.clock()));
+  await safe('approvals', () => expireApprovals(alertDeps(d)));
   await safe('data keeping', () => runRetention(d));
   let commandChecks = 0;
   let offlineChecks = 0;
   let lastOffline = -Infinity;
   while (d.clock().getTime() - start < opts.windowMs) {
     await safe('command timeouts', () => sweepCommands(commandDeps(d)));
+    if (commandChecks % 3 === 0) await safe('firmware updates', () => runUpdates(updateDeps(d)));
     commandChecks++;
     if (d.clock().getTime() - lastOffline >= 30_000) {
       lastOffline = d.clock().getTime();

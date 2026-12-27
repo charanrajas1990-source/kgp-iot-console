@@ -26,6 +26,15 @@ export class DemoState {
     await this.db.doc.send(new PutCommand({ TableName: this.table, Item: { PK: 'DEMO#OUT', SK: slug, on, ttl: ttlAt(this.clock().getTime() + 7 * 86400_000) } }));
   }
 
+  /** The version a simulated device runs after an update, from the moment it has "restarted". */
+  async firmware(now: number): Promise<Map<string, string>> {
+    const r = await this.db.doc.send(new QueryCommand({ TableName: this.table, KeyConditionExpression: 'PK = :p', ExpressionAttributeValues: { ':p': 'DEMO#FW' } }));
+    return new Map((r.Items ?? []).filter((i) => Number(i.from) <= now).map((i) => [i.SK as string, i.version as string]));
+  }
+  async setFirmware(slug: string, version: string, from: number): Promise<void> {
+    await this.db.doc.send(new PutCommand({ TableName: this.table, Item: { PK: 'DEMO#FW', SK: slug, version, from, ttl: ttlAt(from + 365 * 86400_000) } }));
+  }
+
   /** A device's answer to a command, delivered by whichever copy handles a request after `dueMs`. */
   async queueReply(dueMs: number, topic: string, payload: string): Promise<void> {
     await this.db.doc.send(new PutCommand({ TableName: this.table, Item: { PK: 'DEMO#REPLY', SK: `${new Date(dueMs).toISOString()}#${rid()}`, topic, payload, ttl: ttlAt(dueMs + 3600_000) } }));

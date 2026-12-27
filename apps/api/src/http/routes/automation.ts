@@ -6,6 +6,7 @@ import {
   automationOptions, autoRuleRuns, cancelScheduledReboot, deleteAutoRule, deleteSchedule, listAutoRules, listScheduledReboots, listSchedules,
   listTypeIntervals, saveAutoRule, saveSchedule, saveTypeInterval, scheduleCalendar, scheduleReboot, startLiveView, type AutomationDeps,
 } from '../../domain/automation.ts';
+import { submit, type ApprovalDeps } from '../../domain/approvals.ts';
 import { requireAuth, requireRole, type AppDeps } from '../app.ts';
 
 const id = z.string().min(1).max(64).regex(/^[\w-]+$/);
@@ -40,7 +41,7 @@ const rule = z.object({
   confirm,
 });
 
-export const automationRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app) => {
+export const automationRoutes = (deps: AppDeps, approvals: ApprovalDeps): FastifyPluginAsyncZod => async (app) => {
   const d: AutomationDeps = {
     stores: deps.stores, clock: deps.clock, publisher: deps.publisher, live: deps.hub, email: deps.notifier.email, config: deps.config, log: (m) => app.log.warn(m),
   };
@@ -60,7 +61,12 @@ export const automationRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async 
     app.get('/reboots/scheduled', async (req) => ({ reboots: await listScheduledReboots(d, requireAuth(req).user) }));
     app.post('/reboots/scheduled', {
       schema: { body: z.object({ deviceId: id.optional(), siteId: id.optional(), typeKey: id.optional(), at: z.string().max(40), confirm }) },
-    }, async (req, reply) => reply.status(201).send({ reboot: await scheduleReboot(d, requireRole(req, 'reboot').user, req.body) }));
+    }, async (req, reply) => {
+      const { user } = requireRole(req, 'reboot');
+      const { confirm: c, deviceId, ...input } = req.body;
+      if (deps.config.approvals && !deviceId) return reply.status(202).send({ approval: await submit(approvals, user, { kind: 'bulk.schedule', input }, c) });
+      return reply.status(201).send({ reboot: await scheduleReboot(d, user, req.body) });
+    });
     app.post('/reboots/scheduled/:id/cancel', { schema: { params, body: confirmBody } }, async (req) => {
       await cancelScheduledReboot(d, requireRole(req, 'reboot').user, req.params.id, req.body.confirm);
       return { ok: true };

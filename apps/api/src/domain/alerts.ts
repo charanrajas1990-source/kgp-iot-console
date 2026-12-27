@@ -93,6 +93,7 @@ async function siteNames(stores: Stores): Promise<Map<string, string>> {
 }
 
 /** Plain sentence for an alert, used in emails and the audit log. */
+export const problemOf = (a: AlertDto) => problemText(a as Parameters<typeof problemText>[0]);
 export function problemText(a: Pick<Alert, 'kind' | 'typeKey' | 'metric' | 'direction' | 'limit' | 'value' | 'message'>): string {
   if (a.kind === 'offline') return 'Stopped reporting (offline)';
   if (a.kind === 'rule') return a.message ?? 'Automation rule';
@@ -220,16 +221,22 @@ export async function evaluateReading(deps: AlertDeps, device: Device, values: R
  * The person who pressed the button sees the result at once; this tells everyone else who should know.
  */
 export async function commandOutcome(deps: AlertDeps, c: Command, ok: boolean): Promise<void> {
-  const st = await deps.stores.alerts.state(c.deviceId, 'command');
+  await failureAlert(deps, 'command', c.deviceId, ok, `Command "${c.actionLabel}" ${c.status === 'no_reply' ? 'got no answer' : `failed${c.detail ? `: ${c.detail}` : ''}`}`);
+}
+
+/** The same for a firmware update of one device. */
+export async function updateOutcome(deps: AlertDeps, d: { deviceId: string; detail?: string }, version: string, ok: boolean): Promise<void> {
+  await failureAlert(deps, 'update', d.deviceId, ok, `Update to ${version} failed${d.detail ? `: ${d.detail}` : ''}`);
+}
+
+async function failureAlert(deps: AlertDeps, kind: 'command' | 'update', deviceId: string, ok: boolean, message: string): Promise<void> {
+  const st = await deps.stores.alerts.state(deviceId, kind);
   const at = deps.clock().toISOString();
   if (ok) { if (st.activeAlertId) await closeAlert(deps, st.activeAlertId, at); return; }
   if (st.activeAlertId) return;
-  const d = await deps.stores.devices.getMeta(c.deviceId);
+  const d = await deps.stores.devices.getMeta(deviceId);
   if (!d || d.archivedAt) return;
-  await openAlert(deps, {
-    id: `al_${rid()}`, kind: 'command', deviceId: d.id, deviceName: d.name, siteId: d.siteId, typeKey: d.typeKey, openedAt: at, email: 'off',
-    message: `Command "${c.actionLabel}" ${c.status === 'no_reply' ? 'got no answer' : `failed${c.detail ? `: ${c.detail}` : ''}`}`.slice(0, 300),
-  }, true);
+  await openAlert(deps, { id: `al_${rid()}`, kind, deviceId: d.id, deviceName: d.name, siteId: d.siteId, typeKey: d.typeKey, openedAt: at, email: 'off', message: message.slice(0, 300) }, true);
 }
 
 /** Opens and closes offline alerts. Runs every 30 seconds locally (EventBridge each minute in AWS). */

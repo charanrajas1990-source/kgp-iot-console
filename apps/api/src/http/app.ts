@@ -18,6 +18,10 @@ import type { Session } from '../store/ephemeral.ts';
 import type { Stores } from '../store/index.ts';
 import type { User } from '../store/users.ts';
 import { PasswordSeal, REQUEST_WINDOW_MS, SealError } from './seal.ts';
+import { commandOutcome, updateOutcome } from '../domain/alerts.ts';
+import type { ApprovalDeps } from '../domain/approvals.ts';
+import { approvalRoutes } from './routes/approvals.ts';
+import { updateRoutes } from './routes/updates.ts';
 import { authRoutes } from './routes/auth.ts';
 import { automationRoutes } from './routes/automation.ts';
 import { controlRoutes } from './routes/control.ts';
@@ -161,6 +165,8 @@ export async function buildApp(deps: AppDeps) {
       }
     }
     const changes = req.method !== 'GET' && req.method !== 'HEAD';
+    // A device's firmware download: the address itself is the key, checked by the route.
+    if (path.startsWith('/api/fw/') && req.method === 'GET') return;
     if (publicRoutes.has(path)) {
       const refused = changes ? await oneTime(req) : undefined;
       if (refused) return reply.status(400).send({ code: 'REPLAY', message: refused });
@@ -189,9 +195,18 @@ export async function buildApp(deps: AppDeps) {
   await app.register(authRoutes(deps), { prefix: '/api' });
   await app.register(fleetRoutes(deps), { prefix: '/api' });
   await app.register(liveRoutes(deps), { prefix: '/api' });
-  await app.register(manageRoutes(deps), { prefix: '/api' });
-  await app.register(controlRoutes(deps), { prefix: '/api' });
-  await app.register(automationRoutes(deps), { prefix: '/api' });
+  // Everything the approval step may have to run later, in one place.
+  const approvalDeps: ApprovalDeps = {
+    stores: deps.stores, clock: deps.clock, publisher: deps.publisher, live: deps.hub, hub: deps.hub, email: deps.notifier.email, ...(deps.notifier.push ? { push: deps.notifier.push } : {}),
+    config: deps.config, log: (m) => app.log.warn(m),
+  };
+  approvalDeps.onOutcome = (c, ok) => commandOutcome(approvalDeps, c, ok);
+  approvalDeps.onUpdateOutcome = (d, version, ok) => updateOutcome(approvalDeps, d, version, ok);
+  await app.register(manageRoutes(deps, approvalDeps), { prefix: '/api' });
+  await app.register(updateRoutes(deps, approvalDeps), { prefix: '/api' });
+  await app.register(approvalRoutes(approvalDeps), { prefix: '/api' });
+  await app.register(controlRoutes(deps, approvalDeps), { prefix: '/api' });
+  await app.register(automationRoutes(deps, approvalDeps), { prefix: '/api' });
   await app.register(businessRoutes(deps), { prefix: '/api' });
 
   return app;

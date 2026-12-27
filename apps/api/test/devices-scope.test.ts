@@ -100,7 +100,7 @@ describe('starter code', () => {
     expect(r.headers.get('content-disposition')).toMatch(/market-smart-dustbin-04\.ino/);
     const code = r.text;
     expect(code).toContain('const char* DEVICE_ID   = "market-smart-dustbin-04";');
-    expect(code).toContain('devices/market-smart-dustbin-04/telemetry');
+    expect(code).toContain('devices/{id}/telemetry');
     expect(code).toContain('TINY_GSM_MODEM');
     expect(code).not.toContain('WIFI_PASSWORD');
     expect(code).toContain('values["fill"]');

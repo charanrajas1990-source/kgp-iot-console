@@ -1,10 +1,10 @@
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { expect, type Page, type TestInfo } from '@playwright/test';
+import { expect, request, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 
 /** Created by `pnpm --filter @kgp/api e2e-user` (development only). */
-export function testUser(): { email: string; password: string } {
+export function testUser(): { email: string; password: string; approver: { email: string; password: string } } {
   return JSON.parse(readFileSync(fileURLToPath(new URL('../../../.data/e2e-user.json', import.meta.url)), 'utf8'));
 }
 
@@ -46,4 +46,52 @@ export function totpNow(secret: string, offset = 0): string {
   const h = createHmac('sha1', Buffer.from(bytes)).update(msg).digest();
   const o = h[h.length - 1]! & 15;
   return String((((h[o]! & 127) << 24) | (h[o + 1]! << 16) | (h[o + 2]! << 8) | h[o + 3]!) % 1_000_000).padStart(6, '0');
+}
+
+/** Fills the password-and-reason dialog. */
+export async function confirmWith(page: Page, reason: string, button: string) {
+  const d = page.getByRole('alertdialog');
+  await d.getByLabel('Reason').fill(reason);
+  await d.getByLabel('Your password').fill(testUser().password);
+  await d.getByRole('button', { name: button }).click();
+}
+
+const approverState = '../../.data/e2e-state-approver.json';
+/** Signs the second Admin in once per run; later calls reuse the session. */
+export async function signInApprover(baseURL: string) {
+  const ctx = await request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL } });
+  const r = await ctx.post('/api/auth/login', { data: testUser().approver });
+  expect(r.ok(), await r.text()).toBe(true);
+  await ctx.storageState({ path: approverState });
+  await ctx.dispose();
+}
+export const approver = { state: approverState };
+async function asApprover<T>(page: Page, fn: (c: APIRequestContext, csrf: string) => Promise<T>): Promise<T> {
+  const baseURL = new URL(page.url()).origin;
+  const ctx = await request.newContext({ baseURL, storageState: approverState, extraHTTPHeaders: { origin: baseURL } });
+  try { return await fn(ctx, (await (await ctx.get('/api/auth/me')).json()).csrfToken); } finally { await ctx.dispose(); }
+}
+
+/** The page shows a request that waits: the second Admin approves it, and the page shows that. */
+export async function approve(page: Page) {
+  await expect(page).toHaveURL(/\/approvals\/apr_/);
+  await expect(page.getByText('Sent for approval. Nothing has happened yet.')).toBeVisible();
+  const id = new URL(page.url()).pathname.split('/').pop();
+  await asApprover(page, async (c, csrf) => {
+    const r = await c.post(`/api/approvals/${id}/approve`, { data: { password: testUser().approver.password }, headers: { 'x-csrf-token': csrf } });
+    expect(r.ok(), await r.text()).toBe(true);
+  });
+  await page.reload();
+  await expect(page.getByText('Approved by Test Approver')).toBeVisible();
+}
+
+/** After "Add user" in the form: reason, password, approval; then the one-time password. Ends on the Users page. */
+export async function finishAddUser(page: Page, email: string): Promise<string> {
+  await confirmWith(page, 'New colleague', 'Add user');
+  await approve(page);
+  await page.getByRole('main').getByRole('link', { name: 'Users', exact: true }).click();
+  await page.getByRole('row').filter({ hasText: email }).getByRole('button', { name: /^Reset password/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Reset password' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('One-time password');
+  return (await page.getByRole('alertdialog').locator('.otp').innerText()).trim();
 }

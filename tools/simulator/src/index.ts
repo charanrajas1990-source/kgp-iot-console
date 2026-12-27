@@ -14,13 +14,14 @@
  * firmware), JSON {commandId, action, expiresAt} on devices/{slug}/command with a reply on
  * devices/{slug}/status. Ignored entirely in mode "ignore-commands".
  */
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import mqtt from 'mqtt';
 import { telemetryTopic } from '@kgp/shared';
 import { SAMPLE_RAW } from '@kgp/shared/sample-fleet';
-import { createFleet, payloadFor, step, type Mode } from './fleet.ts';
+import { createFleet, payloadFor, step, type Mode, type SimDevice } from './fleet.ts';
 
 export * from './fleet.ts';
 
@@ -61,8 +62,9 @@ async function main() {
       return; // legacy firmware sends no reply
     }
     try {
-      const cmd = JSON.parse(body) as { commandId?: string; action?: string; expiresAt?: string; seconds?: number; forSec?: number };
+      const cmd = JSON.parse(body) as { commandId?: string; action?: string; expiresAt?: string; seconds?: number; forSec?: number; url?: string; version?: string; sha256?: string };
       if (!cmd.commandId) return;
+      if (cmd.action === 'ota') { void update(d, cmd as UpdateCommand); return; }
       const expired = cmd.expiresAt ? Date.parse(cmd.expiresAt) < Date.now() : true;
       if (!expired) {
         if (cmd.action === 'on') d.outputOn = true;
@@ -74,6 +76,34 @@ async function main() {
       client.publish(`devices/${d.slug}/status`, JSON.stringify({ commandId: cmd.commandId, result: expired ? 'expired' : 'ok', output: d.outputOn ? 'on' : 'off' }), { qos: 0 });
     } catch { /* ignore malformed commands, like real firmware would */ }
   });
+
+  interface UpdateCommand { commandId: string; url: string; version: string; sha256: string }
+  /** What the starter code does: download with progress, check, restart, then report the new version. */
+  async function update(d: SimDevice, cmd: UpdateCommand) {
+    const say = (m: Record<string, unknown>) => client.publish(`devices/${d.slug}/status`, JSON.stringify({ commandId: cmd.commandId, ...m }), { qos: 0 });
+    const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+    say({ stage: 'starting', result: 'ok' });
+    try {
+      const res = await fetch(cmd.url);
+      if (!res.ok || !res.body) { say({ stage: 'failed', result: `download failed ${res.status}` }); return; }
+      const size = Number(res.headers.get('content-length')) || 1;
+      const hash = createHash('sha256');
+      let got = 0;
+      let told = -1;
+      for await (const part of res.body) {
+        hash.update(part);
+        got += part.length;
+        const p = Math.min(100, Math.floor((got / size) * 4) * 25);
+        if (p !== told) { told = p; say({ stage: 'downloading', progress: p }); await pause(500); }
+      }
+      if (hash.digest('hex') !== cmd.sha256) { say({ stage: 'failed', result: 'file damaged' }); return; }
+      say({ stage: 'installing' });
+      const was = d.mode;
+      await pause(1500);
+      // "alert" devices stand for a unit that does not start on the new version and goes back to the old one.
+      if (was !== 'alert') d.firmware = cmd.version;
+    } catch (e) { say({ stage: 'failed', result: `download failed ${(e as Error).message}`.slice(0, 60) }); }
+  }
 
   // Each device publishes on its own schedule, offset randomly so messages spread out.
   for (const d of fleet) {

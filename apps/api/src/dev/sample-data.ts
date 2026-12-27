@@ -31,7 +31,7 @@ const jsonDemo = new Set(SAMPLE_DEVICES.filter((d) => {
   return true;
 }).map((d) => d.slug));
 const modeFor = (slug: string) => (jsonDemo.has(slug)
-  ? { commandMode: 'json' as const, capabilities: { reboot: true, ota: false } }
+  ? { commandMode: 'json' as const, capabilities: { reboot: true, ota: true } }
   : { commandMode: 'legacy' as const, capabilities: { reboot: false, ota: false } });
 
 /** Adds the sample sites and simulated devices. Safe to run again. */
@@ -49,7 +49,7 @@ export async function seedSampleFleet(stores: Stores, config: Config): Promise<{
       if (!(err instanceof SlugTakenError)) throw err;
       // Older seeds made every device legacy. Move the demo devices over, but only if nobody edited them.
       const prev = (await stores.devices.get(d.id))?.device;
-      if (prev && prev.simulated && jsonDemo.has(d.slug) && prev.commandMode === 'legacy' && !prev.capabilities.reboot) {
+      if (prev && prev.simulated && jsonDemo.has(d.slug) && ((prev.commandMode === 'legacy' && !prev.capabilities.reboot) || (prev.commandMode === 'json' && !prev.capabilities.ota))) {
         await stores.devices.update(prev, { ...prev, ...modeFor(d.slug) });
         updated++;
       }

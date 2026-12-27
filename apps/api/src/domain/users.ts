@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { can, ROLES, sameVendor, type OneTimePassword, type Role, type UserDto, type UserFormOptions, type UserInput } from '@kgp/shared';
+import { can, ROLES, sameVendor, type Confirmation, type OneTimePassword, type Role, type UserDto, type UserFormOptions, type UserInput } from '@kgp/shared';
 import type { LiveHubLike } from '../live/push.ts';
 import { EmailTakenError, LastAdminError, type User } from '../store/users.ts';
 import type { AuthedUser } from './auth.ts';
 import type { DomainDeps } from './devices.ts';
+import { confirmed } from './confirm.ts';
 import { ConflictError, ForbiddenError, InputError, NotFoundError } from './errors.ts';
 import { generateOneTimePassword, hashPassword } from './password.ts';
 
@@ -91,10 +92,10 @@ async function validate(deps: DomainDeps, actor: AuthedUser, input: Omit<UserInp
   return { siteIds, deviceIds, ...(vendor ? { vendor } : {}), ...(phone ? { phone } : {}), errors };
 }
 
-function audit(deps: DomainDeps, actor: AuthedUser, action: string, target: User, detail?: string, result: 'ok' | 'denied' = 'ok') {
+function audit(deps: DomainDeps, actor: AuthedUser, action: string, target: User, detail?: string, result: 'ok' | 'denied' = 'ok', reason?: string) {
   return deps.stores.audit.append({
     id: rid(), at: deps.clock().toISOString(), userId: actor.id, userName: actor.name, action, result,
-    detail: `${target.name} <${target.email}>${detail ? `: ${detail}` : ''}`.slice(0, 500),
+    detail: `${target.name} <${target.email}>${detail ? `: ${detail}` : ''}`.slice(0, 500), ...(reason ? { reason } : {}),
   });
 }
 
@@ -110,10 +111,12 @@ export async function listUsers(deps: DomainDeps, actor: AuthedUser): Promise<Us
     .sort((a, b) => Number(a.disabled) - Number(b.disabled) || a.name.localeCompare(b.name));
 }
 
-export async function createUser(deps: UserDeps, actor: AuthedUser, input: UserInput): Promise<OneTimePassword> {
+export async function createUser(deps: UserDeps, actor: AuthedUser, input: UserInput, c?: Confirmation): Promise<OneTimePassword> {
   requireUserManager(actor);
   const { siteIds, deviceIds, vendor, phone, errors } = await validate(deps, actor, input);
+  if (await deps.stores.users.getByEmail(input.email.trim().toLowerCase())) errors.push('A user with this email already exists.');
   if (errors.length) throw new InputError(errors);
+  const reason = c ? await confirmed(deps, actor.id, c, { action: 'User added' }) : undefined;
   const oneTimePassword = generateOneTimePassword();
   const user: User = {
     id: `usr_${randomBytes(9).toString('base64url')}`, email: input.email.trim().toLowerCase(), name: input.name.trim(), role: input.role,
@@ -127,7 +130,7 @@ export async function createUser(deps: UserDeps, actor: AuthedUser, input: UserI
     if (err instanceof EmailTakenError) throw new InputError(['A user with this email already exists.']);
     throw err;
   }
-  await audit(deps, actor, 'User added', user, `role ${user.role}${vendor ? `, ${vendor}` : ''}`);
+  await audit(deps, actor, 'User added', user, `role ${user.role}${vendor ? `, ${vendor}` : ''}`, 'ok', reason);
   return { user: toUserDto(user), oneTimePassword };
 }
 
@@ -141,12 +144,16 @@ async function loadTarget(deps: DomainDeps, actor: AuthedUser, id: string): Prom
  * Changes name, role and sites. Removing Admin from the last active Admin is refused by the
  * database counter. Role or site changes sign the user out so the new rights apply immediately.
  */
-export async function updateUser(deps: UserDeps, actor: AuthedUser, id: string, input: Omit<UserInput, 'email'>): Promise<UserDto> {
+export async function updateUser(deps: UserDeps, actor: AuthedUser, id: string, input: Omit<UserInput, 'email'>, c?: Confirmation, roleNeedsApproval = false): Promise<UserDto> {
   requireUserManager(actor);
   const prev = await loadTarget(deps, actor, id);
   const { siteIds, deviceIds, vendor, phone, errors } = await validate(deps, actor, input);
   if (errors.length) throw new InputError(errors);
   if (id === actor.id && input.role !== prev.role) throw new ConflictError('You cannot change your own role. Ask another Admin.');
+  const roleChanges = input.role !== prev.role;
+  if (roleChanges && !c && roleNeedsApproval) throw new ConflictError('This person’s role has just changed. Reload the page and try again.');
+  if (roleChanges && isActiveAdmin(prev) && (await deps.stores.users.list()).filter(isActiveAdmin).length < 2) throw new ConflictError(new LastAdminError().message);
+  const reason = roleChanges && c ? await confirmed(deps, actor.id, c, { action: 'User edited' }) : undefined;
   const { vendor: _v, phone: _p, deviceIds: _d, ...base } = prev;
   const next: User = {
     ...base, name: input.name.trim(), role: input.role, siteIds, ...(deviceIds.length ? { deviceIds } : {}), ...(vendor ? { vendor } : {}), ...(phone ? { phone } : {}),
@@ -172,7 +179,7 @@ export async function updateUser(deps: UserDeps, actor: AuthedUser, id: string, 
   if (rightsChanged && id !== actor.id) await signOutEverywhere(deps, id);
   const changes = [prev.name !== next.name && 'name', prev.role !== next.role && `role ${prev.role} → ${next.role}`, !same(prev.siteIds, next.siteIds) && 'locations',
     !same(prev.deviceIds, next.deviceIds) && 'devices', (prev.vendor ?? '') !== (next.vendor ?? '') && `vendor ${next.vendor ?? 'none'}`, (prev.phone ?? '') !== (next.phone ?? '') && 'phone', (prev.alertEmails ?? true) !== (next.alertEmails ?? true) && `alert emails ${next.alertEmails === false ? 'off' : 'on'}`].filter(Boolean);
-  await audit(deps, actor, 'User edited', next, changes.length ? changes.join(', ') : 'no changes');
+  await audit(deps, actor, 'User edited', next, changes.length ? changes.join(', ') : 'no changes', 'ok', reason);
   return toUserDto(next);
 }
 

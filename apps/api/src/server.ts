@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { loadConfig } from './config.ts';
-import { commandOutcome, evaluateReading, sweepOffline, type AlertDeps } from './domain/alerts.ts';
+import { commandOutcome, updateOutcome, evaluateReading, sweepOffline, type AlertDeps } from './domain/alerts.ts';
 import { evaluateRules, runAutomationTick, type AutomationDeps } from './domain/automation.ts';
-import { handleStatusMessage, sweepCommands, type CommandDeps } from './domain/commands.ts';
+import { sweepCommands, type CommandDeps } from './domain/commands.ts';
+import { expireApprovals } from './domain/approvals.ts';
+import { deviceStatus, runUpdates, type UpdateDeps } from './domain/updates.ts';
 import { IngestHealth } from './domain/ingest.ts';
 import { runRetention } from './domain/retention.ts';
 import { runRollup } from './domain/rollup.ts';
@@ -34,6 +36,7 @@ const commandDeps: CommandDeps = { stores, clock, publisher, live: hub, config, 
 const alertDeps: AlertDeps = { stores, clock, live: hub, email: notifier.email, ...(notifier.push ? { push: notifier.push } : {}), config, log: warn };
 commandDeps.onOutcome = (c, ok) => commandOutcome(alertDeps, c, ok);
 const automationDeps: AutomationDeps = { ...commandDeps, ...alertDeps, config };
+const updateDeps: UpdateDeps = { ...commandDeps, config, onUpdateOutcome: (d, version, ok) => updateOutcome(alertDeps, d, version, ok) };
 
 if (config.startLocalBridge) {
   await startLocalBridge(config.mqttUrl, config.telemetryTopicFilter, {
@@ -42,7 +45,7 @@ if (config.startLocalBridge) {
       await evaluateReading(alertDeps, device, values, receivedAt);
       await evaluateRules(automationDeps, device, values, receivedAt);
     },
-  }, log, [{ filter: config.commands.statusFilter, handle: (topic, payload) => handleStatusMessage(commandDeps, topic, payload) }]);
+  }, log, [{ filter: config.commands.statusFilter, handle: (topic, payload) => deviceStatus(updateDeps, topic, payload) }]);
 }
 
 /** Runs `fn` every `ms`, never two at once, logging failures. Local stand-in for EventBridge schedules. */
@@ -58,6 +61,8 @@ function every(ms: number, name: string, fn: () => Promise<unknown>) {
 }
 every(60_000, 'rollup', () => runRollup(stores, clock()));
 every(1_000, 'command timeouts', () => sweepCommands(commandDeps));
+every(2_000, 'firmware updates', () => runUpdates(updateDeps));
+every(60_000, 'approvals', () => expireApprovals(alertDeps));
 every(30_000, 'offline alerts', () => sweepOffline(alertDeps));
 every(3600_000, 'data keeping', () => runRetention({ stores, clock, config }));
 every(15_000, 'schedules', () => runAutomationTick(automationDeps));

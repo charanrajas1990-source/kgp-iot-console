@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { formatDateTime, ROLES, sameVendor, type OneTimePassword, type Role, type UserDto, type UserFormOptions } from '@kgp/shared';
+import { formatDateTime, ROLES, sameVendor, type ApprovalDto, type Confirmation, type OneTimePassword, type Role, type UserDto, type UserFormOptions } from '@kgp/shared';
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Dialog, FormErrors } from '../../components/Dialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useMe } from '../../lib/auth.tsx';
+import { useApprovalSent } from '../../lib/approvals.ts';
 import { t } from '../../lib/strings.ts';
 import { useLoad } from '../../lib/useLoad.ts';
 import { Flash, LoadError, Loading, PageHead } from './common.tsx';
@@ -23,6 +25,8 @@ export function Users() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const sent = useApprovalSent();
   const [otp, setOtp] = useState<OneTimePassword | null>(null);
   const [confirm, setConfirm] = useState<{ kind: 'off' | 'reset' | 'twostep'; user: UserDto } | null>(null);
   const [flash, setFlash] = useState('');
@@ -44,31 +48,42 @@ export function Users() {
       : { name: '', email: '', phone: '', role: isAdmin ? 'Viewer' : 'Operator', vendor: opts?.fixedVendor ?? '', all: false, sites: [], devices: [], alertEmails: true });
   };
 
+  const bodyOf = (d: Draft) => {
+    const scoped = d.role === 'Operator' || d.role === 'Viewer';
+    return {
+      name: d.name, phone: d.phone, role: d.role,
+      siteIds: d.role === 'Admin' || (scoped && d.all) ? '*' : scoped ? d.sites : [],
+      deviceIds: scoped ? d.devices : [],
+      ...(d.role === 'Vendor' || d.role === 'Operator' ? { vendor: d.vendor } : {}),
+      alertEmails: d.alertEmails,
+    };
+  };
+  /** A new person or another role needs a password and a reason, and a second person's yes. */
+  const store = async (d: Draft, confirm?: Confirmation) => {
+    if (d.id) {
+      const r = await api<{ approval?: ApprovalDto }>('PUT', `/manage/users/${d.id}`, { ...bodyOf(d), ...(confirm ? { confirm } : {}) });
+      if (sent(r)) return;
+      setFlash(t('userSaved'));
+    } else {
+      const r = await api<OneTimePassword & { approval?: ApprovalDto }>('POST', '/manage/users', { ...bodyOf(d), email: d.email, confirm });
+      if (sent(r)) return;
+      setOtp(r);
+      setFlash(t('userAdded'));
+    }
+    setAsking(false); setDraft(null);
+    usersQ.reload();
+  };
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!draft) return;
+    if (!draft.id || users.find((u) => u.id === draft.id)?.role !== draft.role) {
+      const missing = [...(draft.name.trim() ? [] : [t('userNameMissing')]), ...(draft.id || /^\S+@\S+\.\S+$/.test(draft.email.trim()) ? [] : [t('userEmailMissing')])];
+      setErrors(missing);
+      if (!missing.length) setAsking(true);
+      return;
+    }
     setBusy(true); setErrors([]);
-    const scoped = draft.role === 'Operator' || draft.role === 'Viewer';
-    const body = {
-      name: draft.name, phone: draft.phone, role: draft.role,
-      siteIds: draft.role === 'Admin' || (scoped && draft.all) ? '*' : scoped ? draft.sites : [],
-      deviceIds: scoped ? draft.devices : [],
-      ...(draft.role === 'Vendor' || draft.role === 'Operator' ? { vendor: draft.vendor } : {}),
-      alertEmails: draft.alertEmails,
-    };
-    try {
-      if (draft.id) {
-        await api('PUT', `/manage/users/${draft.id}`, body);
-        setFlash(t('userSaved'));
-      } else {
-        setOtp(await api<OneTimePassword>('POST', '/manage/users', { ...body, email: draft.email }));
-        setFlash(t('userAdded'));
-      }
-      setDraft(null);
-      usersQ.reload();
-    } catch (err) {
-      setErrors(err instanceof ApiError ? err.all : [t('loadFailed')]);
-    } finally { setBusy(false); }
+    try { await store(draft); } catch (err) { setErrors(err instanceof ApiError ? err.all : [t('loadFailed')]); } finally { setBusy(false); }
   };
 
   const act = async () => {
@@ -259,6 +274,9 @@ export function Users() {
           </form>
         )}
       </Dialog>
+
+      <ConfirmDialog open={asking && Boolean(draft)} title={draft?.id ? t('userRoleConfirm', { name: draft.name, role: roleName(draft.role) }) : t('userAddConfirm', { name: draft?.name ?? '' })} action={draft?.id ? t('save') : t('addUser')}
+        body={me.approvals ? <p style={{ margin: 0 }}>{t('apprWill')}</p> : undefined} onClose={() => setAsking(false)} onConfirm={(c) => store(draft!, c)} />
 
       <Dialog open={Boolean(confirm)} role="alertdialog" onClose={() => setConfirm(null)}
         title={confirm ? (confirm.kind === 'reset' ? t('resetTitle', { name: confirm.user.name }) : confirm.kind === 'twostep' ? t('resetTwoStepTitle', { name: confirm.user.name }) : t('turnOffTitle', { name: confirm.user.name })) : ''}

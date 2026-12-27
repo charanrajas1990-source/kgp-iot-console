@@ -10,8 +10,9 @@ import { LiveHub } from '../src/live/push.ts';
 import { startLocalBridge } from '../src/mqtt/bridge.ts';
 import { MqttCommandPublisher } from '../src/mqtt/publisher.ts';
 import { createNotifier, type Notifier } from '../src/notify/notifier.ts';
-import { evaluateReading, ruleCache, type AlertDeps } from '../src/domain/alerts.ts';
-import { handleStatusMessage, type CommandDeps } from '../src/domain/commands.ts';
+import { updateOutcome, evaluateReading, ruleCache, type AlertDeps } from '../src/domain/alerts.ts';
+import type { CommandDeps } from '../src/domain/commands.ts';
+import { deviceStatus, type UpdateDeps } from '../src/domain/updates.ts';
 import { createStores, type Stores } from '../src/store/index.ts';
 import { ensureTables } from '../src/store/tables.ts';
 import type { Role } from '@kgp/shared';
@@ -32,6 +33,7 @@ export interface Harness {
   publisher: MqttClient;
   notifier: Notifier;
   commandDeps: CommandDeps;
+  updateDeps: UpdateDeps;
   alertDeps: AlertDeps;
   stop(): Promise<void>;
 }
@@ -42,6 +44,8 @@ export async function startHarness(opts: { bridge?: boolean; env?: Record<string
   const config = loadConfig({
     APP_ENV: 'test', DDB_ENDPOINT: `http://127.0.0.1:${ddbPort}`, DDB_TABLE_PREFIX: `t${randomBytes(3).toString('hex')}-`,
     MQTT_URL: `mqtt://127.0.0.1:${mqttPort}`, WEB_ORIGIN: 'http://localhost:5173', SIMULATOR_ENABLED: 'true',
+    // Approvals have their own tests; here an Admin's action happens at once unless a test turns them on.
+    APPROVALS: 'off',
     ...(opts.env ?? {}),
   });
   const stores = createStores(config);
@@ -58,13 +62,14 @@ export async function startHarness(opts: { bridge?: boolean; env?: Record<string
   await app.listen({ port: apiPort, host: '127.0.0.1' });
   const commandDeps: CommandDeps = { stores, clock: clockFn, publisher: commandPublisher, live: hub, config };
   const alertDeps: AlertDeps = { stores, clock: clockFn, live: hub, email: notifier.email, config };
+  const updateDeps: UpdateDeps = { ...commandDeps, config, onUpdateOutcome: (d, version, ok) => updateOutcome(alertDeps, d, version, ok) };
   const bridge = opts.bridge === false ? undefined : await startLocalBridge(config.mqttUrl, config.telemetryTopicFilter, {
     stores, live: hub, clock: clockFn, health,
     onReading: (device, values, receivedAt) => evaluateReading(alertDeps, device, values, receivedAt),
-  }, () => {}, [{ filter: config.commands.statusFilter, handle: (topic, payload) => handleStatusMessage(commandDeps, topic, payload) }]);
+  }, () => {}, [{ filter: config.commands.statusFilter, handle: (topic, payload) => deviceStatus(updateDeps, topic, payload) }]);
   const publisher = await mqtt.connectAsync(config.mqttUrl, { clientId: `test-pub-${randomBytes(3).toString('hex')}` });
   return {
-    app, stores, hub, health, clock, mqttUrl: config.mqttUrl, apiUrl: `http://127.0.0.1:${apiPort}`, publisher, notifier, commandDeps, alertDeps,
+    app, stores, hub, health, clock, mqttUrl: config.mqttUrl, apiUrl: `http://127.0.0.1:${apiPort}`, publisher, notifier, commandDeps, updateDeps, alertDeps,
     async stop() {
       await publisher.endAsync();
       await commandPublisher.close();

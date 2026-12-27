@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { DEVICE_TYPES, formatAgo, formatDateTime, getType, type DeviceAdmin, type DeviceFile } from '@kgp/shared';
+import { DEVICE_TYPES, formatAgo, formatDateTime, getType, type ApprovalDto, type DeviceAdmin, type DeviceFile } from '@kgp/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { downloadTable, type TableFormat } from '../../lib/sheets.ts';
 import { useNow } from '../../lib/live.ts';
+import { useApprovalSent } from '../../lib/approvals.ts';
 import { t } from '../../lib/strings.ts';
 import { useLoad } from '../../lib/useLoad.ts';
 import { modeWord } from '../../lib/device.ts';
@@ -30,6 +31,7 @@ export function ManageDevices() {
   const [exportError, setExportError] = useState('');
   const [deleting, setDeleting] = useState<DeviceAdmin | null>(null);
   const [done, setDone] = useState('');
+  const sent = useApprovalSent();
 
   const all = data?.devices ?? [];
   const sites = useMemo(() => [...new Map(all.map((d) => [d.siteId, d.siteName])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [all]);
@@ -139,7 +141,7 @@ export function ManageDevices() {
                     <td data-label={t('colSite')}>{d.siteName}</td>
                     <td data-label={t('colNetwork')}>{d.network === 'WiFi' ? t('annWifi') : t('annLte')}</td>
                     <td data-label={t('colMode')}>{getType(d.typeKey)?.controllable ? modeWord(d.mode) : <span className="muted">—</span>}</td>
-                    <td data-label={t('colFirmware')} className="mono">{d.info?.firmware ?? <span className="muted">—</span>}</td>
+                    <td data-label={t('colFirmware')} className="mono">{d.info?.firmware ?? <span className="muted">—</span>}{d.info?.updateTo && <small>{t('upAvailable', { v: d.info.updateTo })}</small>}</td>
                     <td data-label={t('colInterval')} className="n">{t('seconds', { n: d.expectedIntervalSec })}</td>
                     <td data-label={t('colCommands')}>{getType(d.typeKey)?.controllable === false ? <span className="muted">{t('monitoringShort')}</span> : d.commandMode === 'json' ? t('cmdJson') : t('cmdLegacy')}</td>
                     <td data-label={t('colStatus')}>
@@ -169,7 +171,7 @@ export function ManageDevices() {
         body={<p style={{ margin: 0 }}>{t('deleteBody', { id: deleting?.slug ?? '' })}</p>}
         onClose={() => setDeleting(null)}
         onConfirm={async (c) => {
-          await api('POST', `/manage/devices/${deleting!.id}/delete`, c);
+          if (sent(await api<{ approval?: ApprovalDto }>('POST', `/manage/devices/${deleting!.id}/delete`, c))) return;
           setDone(t('deleteDone', { name: deleting!.name }));
           setDeleting(null);
           reload();

@@ -278,9 +278,16 @@ async function commands({ deps, actor, rows, start, end }: Ctx): Promise<Made> {
 
 // ---------------------------------------------------------------- firmware and inventory
 
-async function firmware({ rows }: Ctx): Promise<Made> {
+async function firmware({ rows, deps, start, end }: Ctx): Promise<Made> {
   const versions = new Map<string, number>();
   for (const { d } of rows) { const k = `${typeLabel(d.device.typeKey)}|${d.state.info?.firmware ?? 'Not reported'}`; versions.set(k, (versions.get(k) ?? 0) + 1); }
+  // Only the chosen devices this person reaches, in the chosen days.
+  const mine = new Set(rows.map((r) => r.d.device.id));
+  const words: Record<string, string> = { updated: 'Updated', failed: 'Failed', cancelled: 'Stopped', held: 'Waiting for the test batch' };
+  const history: ReportCell[][] = [];
+  for (const j of (await deps.stores.updates.jobs(500)).filter((x) => x.createdAt >= start.toISOString() && x.createdAt < end.toISOString())) {
+    for (const u of await deps.stores.updates.devices(j.id)) if (mine.has(u.deviceId)) history.push([u.startedAt ?? j.createdAt, u.deviceName, u.fromVersion ?? null, j.version, words[u.stage] ?? 'Running', u.detail ?? null, j.createdByName, j.reason]);
+  }
   return {
     sections: [
       {
@@ -291,6 +298,11 @@ async function firmware({ rows }: Ctx): Promise<Made> {
       {
         title: 'Devices per version', columns: [{ label: 'Type', kind: 'text' }, { label: 'Version', kind: 'text' }, { label: 'Devices', kind: 'number' }],
         rows: [...versions].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => [...k.split('|'), n]),
+      },
+      {
+        title: 'Update history',
+        columns: [{ label: 'Started', kind: 'time' }, { label: 'Device', kind: 'text' }, { label: 'From', kind: 'text' }, { label: 'To', kind: 'text' }, { label: 'Result', kind: 'text' }, { label: 'Detail', kind: 'text' }, { label: 'Asked by', kind: 'text' }, { label: 'Reason', kind: 'text' }],
+        rows: history,
       },
     ],
     notes: ['The version is what the device itself reported last. An empty version means it has not reported one.'],

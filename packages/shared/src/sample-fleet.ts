@@ -184,11 +184,11 @@ export function simulatedEnergy(slug: string, metric: string, at: number): numbe
 }
 
 /** What a simulated device says about itself (firmware, SIM, signal). Development and demo only. */
-export function simulatedInfo(slug: string, network: 'WiFi' | 'LTE', now = Date.now()): { fw: string; rssi: number; sim?: string } {
+export function simulatedInfo(slug: string, network: 'WiFi' | 'LTE', now = Date.now(), updatedTo?: string): { fw: string; rssi: number; sim?: string } {
   const h = hash01(`${slug}#info`);
   const wobble = Math.round(Math.sin(now / 600_000 + h * 6) * 4);
   return {
-    fw: h < 0.7 ? '1.0.0' : '0.9.4',
+    fw: updatedTo ?? (h < 0.7 ? '1.0.0' : '0.9.4'),
     rssi: Math.round(-58 - h * 30) + wobble,
     ...(network === 'LTE' ? { sim: h < 0.5 ? 'Simulated SIM A' : 'Simulated SIM B' } : {}),
   };

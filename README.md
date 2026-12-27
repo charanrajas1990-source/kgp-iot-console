@@ -123,7 +123,7 @@ A **demo with simulated devices only**, for showing the console without the clie
 not the production setup. Every screen shows "SIMULATED DATA". `APP_ENV=demo` refuses real devices,
 email, AWS console settings and any database table not named `kgp-console-demo-*`.
 
-Accounts: `admin@`, `operator@` (two sites only) and `viewer@demo.kgp.invalid`, all with the password
+Accounts: `admin@`, `approver@` (a second Admin, who agrees to important actions), `vendor@`, `operator@` (two sites only) and `viewer@demo.kgp.invalid`, all with the password
 in `DEMO_PASSWORD` (12+ characters; kept in `.env.demo` locally, never committed).
 
 ### On one free server (recommended): Render

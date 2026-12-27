@@ -10,7 +10,7 @@ async function init() {
   const rt = await awsRuntime();
   const app = await buildApp({ config: rt.config, stores: rt.stores, hub: rt.push, clock: rt.clock, health: rt.health, publisher: rt.publisher, notifier: rt.notifier });
   await app.ready();
-  return { proxy: awsLambdaFastify(app, { decorateRequest: false }) as Proxy, settle: () => rt.push.settle() };
+  return { proxy: awsLambdaFastify(app, { decorateRequest: false, binaryMimeTypes: ['application/octet-stream', 'image/png', 'image/jpeg', 'image/webp'] }) as Proxy, settle: () => rt.push.settle() };
 }
 
 export const handler = async (event: Parameters<Proxy>[0], context: Parameters<Proxy>[1]) => {

@@ -13,6 +13,7 @@ import {
 import { listDiscovered, setDiscoveredStatus } from '../../domain/discovered.ts';
 import { createSite, deleteSite, listSitesAdmin, updateSite } from '../../domain/sites.ts';
 import { createUser, listUsers, resetPassword, resetTwoStep, setUserDisabled, updateUser, userFormOptions } from '../../domain/users.ts';
+import { submit, type ApprovalDeps } from '../../domain/approvals.ts';
 import { requireRole, type AppDeps } from '../app.ts';
 
 const id = z.string().min(1).max(64);
@@ -27,7 +28,7 @@ const deviceInput = z.object({
   vendor: text(200).optional(),
   expectedIntervalSec: z.number().int(),
   commandMode: z.enum(['legacy', 'json']),
-  capabilities: z.object({ reboot: z.boolean() }),
+  capabilities: z.object({ reboot: z.boolean(), ota: z.boolean().optional() }),
   lat: z.number().nullable().optional(),
   lng: z.number().nullable().optional(),
   idleIntervalSec: z.number().int().nullable().optional(),
@@ -59,7 +60,7 @@ const deviceFile = z.object({
 
 const siteIds = z.union([z.literal('*'), z.array(text(64)).max(200)]);
 
-export const manageRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app) => {
+export const manageRoutes = (deps: AppDeps, approvals: ApprovalDeps): FastifyPluginAsyncZod => async (app) => {
   const userDeps = { ...deps, hub: deps.hub };
 
   // ---------- devices ----------
@@ -79,12 +80,14 @@ export const manageRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app
       reply.header('content-disposition', 'attachment; filename="kgp-devices-template.json"');
       return importTemplate();
     });
-    app.post('/manage/devices/import', { schema: { body: z.object({ dryRun: z.boolean(), file: deviceFile, confirm: confirmBody.optional() }) } }, async (req) => {
-      const { principal } = requireRole(req, 'manageDevices');
+    app.post('/manage/devices/import', { schema: { body: z.object({ dryRun: z.boolean(), file: deviceFile, confirm: confirmBody.optional() }) } }, async (req, reply) => {
+      const { principal, user } = requireRole(req, 'manageDevices');
+      if (deps.config.approvals && !req.body.dryRun) return reply.status(202).send({ approval: await submit(approvals, user, { kind: 'device.import', file: req.body.file }, req.body.confirm) });
       return importDevices(deps, principal, req.body.file, req.body.dryRun, req.body.confirm);
     });
-    app.post('/manage/devices/:id/delete', { schema: { params: z.object({ id }), body: confirmBody } }, async (req) => {
-      const { principal } = requireRole(req, 'manageDevices');
+    app.post('/manage/devices/:id/delete', { schema: { params: z.object({ id }), body: confirmBody } }, async (req, reply) => {
+      const { principal, user } = requireRole(req, 'manageDevices');
+      if (deps.config.approvals) return reply.status(202).send({ approval: await submit(approvals, user, { kind: 'device.delete', deviceId: req.params.id }, req.body) });
       await deleteDevice(deps, principal, req.params.id, req.body);
       return { ok: true };
     });
@@ -93,7 +96,11 @@ export const manageRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app
       return { device: await getManagedDevice(deps, principal, req.params.id) };
     });
     app.post('/manage/devices', { schema: { body: deviceInput, querystring: z.object({ check: z.enum(['1']).optional() }) } }, async (req, reply) => {
-      const { principal } = requireRole(req, 'manageDevices');
+      const { principal, user } = requireRole(req, 'manageDevices');
+      if (deps.config.approvals && req.query.check !== '1') {
+        const { confirm, ...input } = req.body;
+        return reply.status(202).send({ approval: await submit(approvals, user, { kind: 'device.add', input }, confirm) });
+      }
       const device = await createDevice(deps, principal, req.body, { checkOnly: req.query.check === '1' });
       if (!device) return { ok: true };
       return reply.status(201).send({ device });
@@ -162,18 +169,24 @@ export const manageRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app
       const { principal } = requireRole(req, 'manageUsers');
       return { users: await listUsers(deps, principal) };
     });
-    const person = { name: text(200), phone: z.string().max(30).optional(), role, siteIds, deviceIds: z.array(text(64)).max(500).optional(), vendor: z.string().max(100).optional(), alertEmails: z.boolean().optional() };
+    const person = { name: text(200), phone: z.string().max(30).optional(), role, siteIds, deviceIds: z.array(text(64)).max(500).optional(), vendor: z.string().max(100).optional(), alertEmails: z.boolean().optional(), confirm: confirmBody.optional() };
     app.get('/manage/users/options', async (req) => {
       const { principal } = requireRole(req, 'manageUsers');
       return userFormOptions(deps, principal);
     });
     app.post('/manage/users', { schema: { body: z.object({ ...person, email: text(200) }) } }, async (req, reply) => {
-      const { principal } = requireRole(req, 'manageUsers');
-      return reply.status(201).send(await createUser(userDeps, principal, req.body));
+      const { principal, user } = requireRole(req, 'manageUsers');
+      const { confirm, ...input } = req.body;
+      if (deps.config.approvals) return reply.status(202).send({ approval: await submit(approvals, user, { kind: 'user.create', input }, confirm) });
+      return reply.status(201).send(await createUser(userDeps, principal, input, confirm));
     });
-    app.put('/manage/users/:id', { schema: { params: z.object({ id }), body: z.object(person) } }, async (req) => {
-      const { principal } = requireRole(req, 'manageUsers');
-      return { user: await updateUser(userDeps, principal, req.params.id, req.body) };
+    app.put('/manage/users/:id', { schema: { params: z.object({ id }), body: z.object(person) } }, async (req, reply) => {
+      const { principal, user } = requireRole(req, 'manageUsers');
+      const { confirm, ...input } = req.body;
+      // Only a change of role needs a second person; a name or a location does not.
+      const now = deps.config.approvals ? await deps.stores.users.get(req.params.id) : null;
+      if (now && now.role !== input.role) return reply.status(202).send({ approval: await submit(approvals, user, { kind: 'user.role', userId: req.params.id, input }, confirm) });
+      return { user: await updateUser(userDeps, principal, req.params.id, input, confirm, deps.config.approvals) };
     });
     app.post('/manage/users/:id/disable', { schema: { params: z.object({ id }) } }, async (req) => {
       const { principal } = requireRole(req, 'manageUsers');

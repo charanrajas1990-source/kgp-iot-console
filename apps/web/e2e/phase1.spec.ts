@@ -86,6 +86,8 @@ test('white by default, even on a device set to dark mode', async ({ page }) => 
 
 test('dark theme', async ({ page }, info) => {
   await page.goto('/');
+  // On a phone the switch is in the menu.
+  if (page.viewportSize()!.width <= 760) await page.getByRole('button', { name: /^Menu/ }).click();
   await page.getByRole('button', { name: /dark/i }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.waitForTimeout(1200);

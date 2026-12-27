@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { SIM, shot, testUser } from './helpers.ts';
+import { approve, confirmWith, finishAddUser, SIM, shot } from './helpers.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -34,11 +34,9 @@ test('devices: add a device, see it listed, then archive it', async ({ page }, i
   await shot(page, info, 'p2-device-form');
   await page.getByRole('button', { name: 'Add device' }).click();
   // Adding asks for the password and a reason (client scope 1.2).
-  const confirm = page.getByRole('alertdialog');
-  await confirm.getByLabel('Reason').fill('New tank at Undi');
-  await confirm.getByLabel('Your password').fill(testUser().password);
-  await confirm.getByRole('button', { name: 'Add device' }).click();
-  await expect(page.getByRole('status').filter({ hasText: `${name} added` })).toBeVisible();
+  await confirmWith(page, 'New tank at Undi', 'Add device');
+  await approve(page); // and a second Admin agrees (client scope 8)
+  await page.goto('/manage/devices');
   await page.getByLabel('Search').fill(name);
   await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
 
@@ -77,9 +75,8 @@ test('users: add a Viewer who must set a password, and who sees no admin screens
   await form.getByRole('checkbox', { name: 'Palakollu', exact: true }).check();
   await shot(page, info, 'p2-user-form');
   await form.getByRole('button', { name: 'Add user' }).click();
+  const otp = await finishAddUser(page, email);
   const otpDialog = page.getByRole('alertdialog');
-  await expect(otpDialog).toContainText('One-time password');
-  const otp = (await otpDialog.locator('.otp').innerText()).trim();
   await shot(page, info, 'p2-user-otp');
   await otpDialog.getByRole('button', { name: 'I have noted it' }).click();
   await expect(page.getByRole('row').filter({ hasText: email })).toContainText('Must set a password');

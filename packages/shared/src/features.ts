@@ -28,7 +28,8 @@ export const FEATURES = {
   schedules: true,
   automation: true,
   intervals: true,
-  ota: false,
+  ota: true,
+  approvals: true,
   firmwareSketch: false,
 } as const;
 

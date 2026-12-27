@@ -1,3 +1,4 @@
+import { newestFirmware, withUpdateFlag } from './newest-firmware.ts';
 import {
   can, connectivity, deviceAllowed, devicePlan, expectedIntervalAt, getType, limitBreach, seesEverything, siteAllowed,
   type Connectivity, type FleetDevice, type FleetResponse, type Principal, type SiteDto,
@@ -21,7 +22,7 @@ export interface FleetFilters {
   pageSize: number;
 }
 
-export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, rule?: AlertRuleShape, site?: Site, schedules?: Schedule[]): FleetDevice {
+export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, rule?: AlertRuleShape, site?: Site, schedules?: Schedule[], newest?: Map<string, string>): FleetDevice {
   const type = getType(d.device.typeKey);
   const every = expectedIntervalAt(d.device, now);
   const conn = connectivity(d.state.lastSeenAt, every, now);
@@ -43,7 +44,7 @@ export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, r
     ...(d.state.lastSeenAt ? { lastSeenAt: d.state.lastSeenAt } : {}),
     values: d.state.values, outOfRange, ...(limit ? { limit: { ...limit } } : {}), simulated: d.device.simulated,
     ...(type?.controllable ? { mode: d.state.mode ?? 'auto', ...(d.state.modeAt ? { modeAt: d.state.modeAt } : {}) } : {}),
-    ...(d.state.info ? { info: d.state.info } : {}),
+    ...(d.state.info ? { info: withUpdateFlag(d.state.info, newest?.get(d.device.typeKey))! } : {}),
     ...(d.device.lat !== undefined && d.device.lng !== undefined ? { lat: d.device.lat, lng: d.device.lng }
       : site?.lat !== undefined && site.lng !== undefined ? { lat: site.lat, lng: site.lng } : {}),
     createdAt: d.device.createdAt,
@@ -82,8 +83,8 @@ export async function allowedSites(stores: Stores, p: Principal): Promise<Site[]
 
 /** Every device the user may see. */
 export async function loadVisibleDevices(stores: Stores, p: Principal, now: Date): Promise<{ sites: Site[]; devices: FleetDevice[] }> {
-  const [{ sites, devices }, rules, schedules] = await Promise.all([visibleDevicesWithSites(stores, p), ruleCache.get(stores, now.getTime()), stores.schedules.list()]);
-  return { sites, devices: devices.map((d) => toFleetDevice(d.device, d.site.name, now, effectiveRule(rules, d.device.device), d.site, schedules)) };
+  const [{ sites, devices }, rules, schedules, newest] = await Promise.all([visibleDevicesWithSites(stores, p), ruleCache.get(stores, now.getTime()), stores.schedules.list(), newestFirmware(stores)]);
+  return { sites, devices: devices.map((d) => toFleetDevice(d.device, d.site.name, now, effectiveRule(rules, d.device.device), d.site, schedules, newest)) };
 }
 
 /** Ids of every device the user reaches, or '*' for all; used to filter live messages. */

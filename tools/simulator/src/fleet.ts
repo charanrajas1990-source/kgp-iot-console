@@ -10,6 +10,8 @@ export type Mode = 'normal' | 'offline' | 'bad' | 'alert' | 'ignore-commands';
 const COUNTERS = new Set(['energy', 'runHours', 'odometer', 'totalFlow', 'totalVolume', 'generated', 'sessionEnergy', 'waterUsedToday', 'totalRainfall', 'entries', 'exits', 'revenue', 'motionEvents']);
 
 export interface SimDevice {
+  /** Set after a simulated over-the-air update. */
+  firmware?: string;
   slug: string;
   name: string;
   type: DeviceTypeDef;
@@ -95,7 +97,7 @@ export function badPayload(d: SimDevice): string {
 export function payloadFor(d: SimDevice, withTs: boolean): string {
   if (d.mode === 'bad') return badPayload(d);
   if (d.mode === 'alert') applyAlert(d);
-  return JSON.stringify({ device: d.name, values: d.values, info: simulatedInfo(d.slug, d.network), ...(withTs ? { ts: Math.floor(Date.now() / 1000) } : {}) });
+  return JSON.stringify({ device: d.name, values: d.values, info: simulatedInfo(d.slug, d.network, Date.now(), d.firmware), ...(withTs ? { ts: Math.floor(Date.now() / 1000) } : {}) });
 }
 
 /** The sample values a device started with (to undo an alert scenario). */

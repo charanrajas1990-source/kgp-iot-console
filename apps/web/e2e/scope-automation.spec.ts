@@ -1,15 +1,9 @@
 /** Client scope 1.7–1.10: schedules and calendar, scheduled reboots, automation rules, reporting speeds, Live view. */
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { shot, testUser } from './helpers.ts';
+import { approve, confirmWith, shot } from './helpers.ts';
 
 test.describe.configure({ mode: 'serial' });
 
-async function confirmWith(page: Page, reason: string, button: string) {
-  const d = page.getByRole('alertdialog');
-  await d.getByLabel('Reason').fill(reason);
-  await d.getByLabel('Your password').fill(testUser().password);
-  await d.getByRole('button', { name: button }).click();
-}
 const tag = (info: TestInfo) => `${info.project.name} ${Date.now().toString(36)}`;
 async function noSideScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -50,6 +44,8 @@ test('schedule a group reboot and cancel it', async ({ page }, info) => {
   await page.getByLabel('Date and time (IST)').fill(at);
   await page.getByRole('button', { name: 'Schedule reboot', exact: true }).click();
   await confirmWith(page, reason, 'Schedule reboot');
+  await approve(page);
+  await page.goto('/schedules');
   const row = page.getByRole('row').filter({ hasText: reason });
   await expect(row).toContainText('Waiting');
   await row.getByRole('button', { name: /Cancel reboot/ }).click();
