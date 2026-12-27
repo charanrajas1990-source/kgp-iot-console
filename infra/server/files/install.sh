@@ -2,7 +2,9 @@
 # Puts one release into use. Run by kgp-release from the unpacked release folder. If the new version does not become
 # healthy, the previous one is put back.
 set -euo pipefail
-new=$(cd "$(dirname "$0")" && pwd)
+# The real folder (-P): started through /opt/kgp/current, that link would otherwise be made to point to itself.
+new=$(cd "$(dirname "$0")" && pwd -P)
+case "$new" in */current) echo "Not a release folder: $new" >&2; exit 1;; esac
 . /etc/kgp/site.env
 umask 077
 mkdir -p /var/lib/kgp/caddy

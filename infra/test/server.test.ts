@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { App, LegacyStackSynthesizer } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
@@ -94,6 +95,14 @@ describe('the server in AWS', () => {
 describe('the server\'s own files', () => {
   it('are scripts without mistakes in their grammar', () => {
     for (const f of [...readdirSync(files).filter((x) => x.endsWith('.sh')).map((x) => files + x), `${files}../first-boot.sh`]) execFileSync('bash', ['-n', f]);
+  });
+  it('installs the same release again without linking it to itself', () => {
+    const dir = mkdtempSync(`${tmpdir()}/kgp-install-`);
+    mkdirSync(`${dir}/release-1`);
+    const head = readFileSync(`${files}install.sh`, 'utf8').split('\n. /etc/kgp/site.env')[0]!;
+    writeFileSync(`${dir}/release-1/install.sh`, `${head}\necho "$new"\n`);
+    symlinkSync(`${dir}/release-1`, `${dir}/current`);
+    expect(execFileSync('bash', [`${dir}/current/install.sh`], { encoding: 'utf8' }).trim()).toMatch(/\/release-1$/);
   });
   it('gives every program only what it needs', () => {
     for (const f of ['kgp-api', 'kgp-broker', 'kgp-caddy', 'kgp-db']) {

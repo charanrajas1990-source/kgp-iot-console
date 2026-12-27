@@ -9,7 +9,7 @@ mode=${1:-}; [ "$mode" = trial ] || [ "$mode" = move ] || { echo "trial or move?
 # This script empties the database on this server first, so never when it is the one in use.
 [ "${DATABASE:-}" != server ] || { echo "The console already uses the database on this server." >&2; exit 1; }
 grep -q '^DATABASE_URL=.*supabase\.com' /etc/kgp/server.env || { echo "The console does not use Supabase now." >&2; exit 1; }
-here=/opt/kgp/current; img=public.ecr.aws/docker/library/postgres:17-alpine
+here=$(readlink -f /opt/kgp/current); [ -s "$here/install.sh" ] || exit 1; img=public.ecr.aws/docker/library/postgres:17-alpine
 umask 077
 work=$(mktemp -d /var/lib/kgp/move-XXXXXX); chown 1000:1000 "$work"
 back() {
