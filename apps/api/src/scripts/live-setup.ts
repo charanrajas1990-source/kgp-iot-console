@@ -2,6 +2,7 @@
  * Prepares the real console's database: makes the tables and the first Admin, then puts the database
  * address on the clipboard for Vercel's DATABASE_URL setting.
  *   pnpm live-setup
+ *   pnpm live-setup 'postgresql://...:[YOUR-PASSWORD]@...'   (then only the password is asked)
  *
  * Asks for everything. The address and the password are not shown while typed and are written to no file.
  * Safe to run again: it only adds what is missing.
@@ -31,15 +32,19 @@ async function ask(question: string, secret = false): Promise<string> {
 
 async function main() {
   console.log('\nKGP Inovation console: set up the real database\n');
-  console.log('In Supabase: open the project, press Connect, choose "Transaction pooler" (port 6543) and copy the address.');
+  if (!process.argv[2]) console.log('In Supabase: open the project, press Connect, choose "Transaction pooler" (port 6543) and copy the address.');
+  // The address with YOUR-PASSWORD still in it is not secret and may be given with the command.
+  const given = process.argv[2];
+  if (given && !/YOUR-PASSWORD/i.test(given)) throw new Error('Do not put a password on the command line. Leave [YOUR-PASSWORD] in the address.');
   let url: string;
   for (;;) {
-    const pasted = await ask('Paste the address here (it stays hidden), then press Enter: ', true);
+    const pasted = given ?? await ask('Paste the address here (it stays hidden), then press Enter: ', true);
     const needsPassword = /\[?YOUR-PASSWORD\]?/i.test(pasted);
     const password = needsPassword ? await ask('Database password (it stays hidden): ', true) : undefined;
     const r = withPassword(pasted, password);
     if ('url' in r) { url = r.url; console.log(`Using ${r.shown}`); break; }
     console.log(r.problem);
+    if (given && !needsPassword) throw new Error('The address given with the command cannot be used.');
   }
   const stores = createStores(hostedConfig({ DATABASE_URL: url, WEB_ORIGIN: 'https://console.example.invalid' }));
   try {
