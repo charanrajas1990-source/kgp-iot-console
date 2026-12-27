@@ -22,11 +22,11 @@ if (backend && !/^https:\/\/[a-z0-9.-]+$/i.test(backend)) {
   process.exit(1);
 }
 // API_BACKEND_URL: the console's own server (docs/SERVER.md), https://api.… Vercel then serves the pages and passes
-// /api to it with a secret (ORIGIN_VERIFY), without which the server refuses. Remove the setting to go back.
+// /api to it with a secret (API_BACKEND_SECRET; ORIGIN_VERIFY on the server), without which the server refuses. Remove the setting to go back.
 const server = (process.env.API_BACKEND_URL ?? '').trim().replace(/\/+$/, '');
-const secret = (process.env.ORIGIN_VERIFY ?? '').trim();
+const secret = (process.env.API_BACKEND_SECRET ?? '').trim();
 if (server && (!/^https:\/\/[a-z0-9.-]+$/i.test(server) || !/^[\w-]{32,}$/.test(secret) || backend)) {
-  console.error('API_BACKEND_URL needs a plain https address with no path, ORIGIN_VERIFY next to it, and no DEMO_BACKEND_URL. The site stays as it was.');
+  console.error('API_BACKEND_URL needs a plain https address with no path, API_BACKEND_SECRET next to it, and no DEMO_BACKEND_URL. The site stays as it was.');
   process.exit(1);
 }
 const remote = backend || server;

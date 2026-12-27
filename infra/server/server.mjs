@@ -80,9 +80,10 @@ const steps = {
       aws(['ssm', 'put-parameter', '--cli-input-json', 'file:///dev/stdin'], JSON.stringify({ Name: `/${NAME}/${name}`, Value: value, Type: 'SecureString', Overwrite: true }));
       console.log(`${name} saved, encrypted, in AWS`);
     }
-    const v = spawnSync('vercel', ['env', 'add', 'ORIGIN_VERIFY', 'production', '--force', '--sensitive'], { cwd: join(infra, '..'), input: verify, encoding: 'utf8' });
-    if (v.status !== 0) stop('ORIGIN_VERIFY could not be saved at Vercel. Sign in with "vercel login" and run "secrets" again.');
-    console.log('ORIGIN_VERIFY saved at Vercel. If the server is already in use: run "release", then deploy the website again.');
+    // Another name than on the server: with ORIGIN_VERIFY the API that still runs on Vercel would refuse to start.
+    const v = spawnSync('vercel', ['env', 'add', 'API_BACKEND_SECRET', 'production', '--force', '--sensitive'], { cwd: join(infra, '..'), input: verify, encoding: 'utf8' });
+    if (v.status !== 0) stop('API_BACKEND_SECRET could not be saved at Vercel. Sign in with "vercel login" and run "secrets" again.');
+    console.log('The same value saved at Vercel as API_BACKEND_SECRET. If the server is already in use: run "release", then deploy the website again.');
   },
   async release() {
     const s = settings(); account(s);
