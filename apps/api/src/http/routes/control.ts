@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { can, FEATURES, ROLES, type Role, type SettingsInput } from '@kgp/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { acknowledge, commandOutcome, listAlerts, listRules, resetRule, saveRule, type AlertDeps } from '../../domain/alerts.ts';
+import { acknowledge, alertDetail, commandOutcome, listAlerts, listRules, resetRule, saveRule, type AlertDeps } from '../../domain/alerts.ts';
 import { controlInfo, rebootCandidates, rebootMany, sendCommand, toCommandDto, type CommandDeps } from '../../domain/commands.ts';
 import { submit, type ApprovalDeps } from '../../domain/approvals.ts';
 import { NotFoundError } from '../../domain/errors.ts';
@@ -88,6 +88,7 @@ export const controlRoutes = (deps: AppDeps, approvals: ApprovalDeps): FastifyPl
         ...(q.site ? { siteId: q.site } : {}), ...(q.device ? { deviceId: q.device } : {}),
       });
     });
+    app.get('/alerts/:id', { schema: { params: z.object({ id }) } }, async (req) => alertDetail(deps, requireAuth(req).principal, req.params.id));
     app.post('/alerts/:id/ack', { schema: { params: z.object({ id }), body: z.object({ note: z.string().max(1000) }) } }, async (req) => {
       const { user } = requireRole(req, 'acknowledgeAlerts');
       return { alert: await acknowledge(alertDeps, user, req.params.id, req.body.note) };

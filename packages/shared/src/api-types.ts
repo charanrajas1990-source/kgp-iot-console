@@ -91,6 +91,8 @@ export interface FleetDevice {
   plan?: IntervalPlan;
   /** Live view: reporting faster until then. */
   liveViewUntil?: string;
+  /** An open alert that the readings themselves do not show: a failed command or update, or a rule (scope 3.1). */
+  alert?: { id: string; kind: 'command' | 'update' | 'rule'; text: string };
 }
 
 export type DeviceMode = 'auto' | 'on' | 'off';
@@ -100,6 +102,9 @@ export interface DeviceInfo {
   firmware?: string;
   /** A newer version for this type is in the firmware library (scope OTA-10). */
   updateTo?: string;
+  /** The newest version in the library for this type, and where an update that runs now has got to (scope 1.5). */
+  latest?: string;
+  updateStage?: 'queued' | 'starting' | 'downloading' | 'installing';
   simOperator?: string;
   /** Signal strength in dBm. */
   signal?: number;
@@ -304,6 +309,9 @@ export interface AuditDto {
   reason?: string;
   result: 'ok' | 'denied' | 'failed';
   detail?: string;
+  /** The user's role then, and the address the request came from (scope 5.2). Older entries may lack them. */
+  role?: Role;
+  ip?: string;
 }
 
 export interface AuditPage {
@@ -448,6 +456,9 @@ export interface AlertDto {
   email: EmailStatus;
   lifeSafety: boolean;
 }
+
+/** One alert and the earlier ones of the same device, newest first. */
+export interface AlertDetailDto { alert: AlertDto; earlier: AlertDto[] }
 
 export interface AlertsPage {
   alerts: AlertDto[];

@@ -4,6 +4,7 @@ import swaggerUi from '@fastify/swagger-ui';
 import websocket from '@fastify/websocket';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
+import { requestAddress } from '../store/request-address.ts';
 import type { LiveEvent } from '@kgp/shared';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -96,6 +97,10 @@ export async function buildApp(deps: AppDeps) {
     req.log.error(err);
     return reply.status(500).send({ code: 'SERVER_ERROR', message: 'Something went wrong on the server. Try again; if it keeps happening, tell an Admin.' });
   });
+
+  // Every audit entry made while answering this request shows where it came from. Reading the body leaves the
+  // first context, so it is entered again before the handler.
+  for (const at of ['onRequest', 'preHandler'] as const) app.addHook(at, (req: FastifyRequest, _reply: FastifyReply, done: () => void) => requestAddress.run(clientIp(req, deps.config), done));
 
   // Security headers for API responses (CloudFront adds the page-level ones in AWS).
   app.addHook('onSend', async (_req, reply) => {

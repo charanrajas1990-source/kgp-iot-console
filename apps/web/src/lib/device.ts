@@ -11,6 +11,8 @@ export interface Shown {
   lastSeenAt: string | undefined;
   conn: Connectivity;
   breach: { metric: string; direction: 'low' | 'high' } | null;
+  /** An open alert the readings do not show: a failed command or update, or a rule. */
+  alert?: FleetDevice['alert'];
   tone: Tone;
   arrivedAt?: number;
 }
@@ -35,20 +37,23 @@ export function shown(d: FleetDevice, entry: LiveEntry | undefined, now: Date): 
   const breach = dir && type?.limit ? { metric: type.limit.metric, direction: dir } : null;
   let tone: Tone = conn === 'online' ? 'online' : conn;
   if (conn === 'offline') tone = 'fault';
+  if (d.alert && conn !== 'offline') tone = 'attention';
   if (breach) tone = type?.lifeSafety ? 'fault' : 'attention';
-  return { device: d, type, values, lastSeenAt, conn, breach, tone, ...(entry ? { arrivedAt: entry.arrivedAt } : {}) };
+  return { device: d, type, values, lastSeenAt, conn, breach, tone, ...(d.alert ? { alert: d.alert } : {}), ...(entry ? { arrivedAt: entry.arrivedAt } : {}) };
 }
 
 export function rank(s: Shown): number {
   if (s.breach) return s.tone === 'fault' ? 0 : 1;
+  if (s.alert && s.conn !== 'offline') return 1;
   if (s.conn === 'offline') return 2;
   if (s.conn === 'never') return 3;
   return 4;
 }
 
-export function stateWord(s: Pick<Shown, 'conn' | 'breach'>): string {
+export function stateWord(s: Pick<Shown, 'conn' | 'breach' | 'alert'>): string {
   if (s.breach) return s.breach.direction === 'low' ? t('stLow') : t('stHigh');
   if (s.conn === 'offline') return t('stOffline');
+  if (s.alert) return t(s.alert.kind === 'update' ? 'stUpdateFailed' : s.alert.kind === 'command' ? 'stCommandFailed' : 'stRuleAlert');
   if (s.conn === 'never') return t('stNever');
   return t('stOnline');
 }

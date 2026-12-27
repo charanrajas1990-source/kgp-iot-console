@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   can, connectivity, deviceAllowed, DEVICE_TYPES, expectedIntervalAt, formatDateTime, formatNumber, getMetric, getType, limitBreach,
-  type AlertDto, type AlertRuleShape, type Role, type AlertsPage, type DeviceRuleDto, type DeviceTypeDef, type EmailStatus, type Principal, type TypeRuleDto,
+  type AlertDetailDto, type AlertDto, type AlertRuleShape, type Role, type AlertsPage, type DeviceRuleDto, type DeviceTypeDef, type EmailStatus, type Principal, type TypeRuleDto,
 } from '@kgp/shared';
 import type { Config } from '../config.ts';
 import type { LivePush } from '../live/push.ts';
@@ -118,7 +118,7 @@ async function notify(deps: AlertDeps, alert: Alert, siteName: string, wantEmail
   const settings = await deps.stores.settings.get();
   const people = await audience(deps, alert, settings, roles);
   // The phone first: it is quick, and it does not depend on the email settings.
-  await deps.push?.send(people.map((u) => u.id), { title: alert.deviceName, body: `${problemText(alert)} · ${siteName}`, url: `/devices/${alert.deviceId}`, tag: alert.id })
+  await deps.push?.send(people.map((u) => u.id), { title: alert.deviceName, body: `${problemText(alert)} · ${siteName}`, url: `/alerts/${alert.id}`, tag: alert.id })
     .catch((err: Error) => deps.log?.(`push failed: ${err.message}`));
   if (!wantEmail || !settings.alertEmails) return 'off';
   if (!deps.email.configured) return 'not_configured';
@@ -304,6 +304,19 @@ export async function listAlerts(deps: Pick<AlertDeps, 'stores' | 'clock'>, p: P
   return {
     alerts: filtered.slice(start, start + q.pageSize).map((a) => toDto(a, names.get(a.siteId) ?? a.siteId)),
     total: filtered.length, page: q.page, pageSize: q.pageSize, counts,
+  };
+}
+
+/** One alert with what came before it on the same device (Appendix A, "Alert detail"). */
+export async function alertDetail(deps: Pick<AlertDeps, 'stores' | 'clock'>, p: Principal, id: string): Promise<AlertDetailDto> {
+  const a = await deps.stores.alerts.get(id);
+  const dev = a ? (await deps.stores.devices.getMeta(a.deviceId)) ?? { id: a.deviceId, siteId: a.siteId } : null;
+  if (!a || !dev || !can(p, 'view', dev)) throw new NotFoundError('This alert does not exist, or you do not have access to its device.');
+  const names = await siteNames(deps.stores);
+  const { alerts } = await visibleAlerts(deps, p, 90);
+  return {
+    alert: toDto(a, names.get(a.siteId) ?? a.siteId),
+    earlier: alerts.filter((x) => x.deviceId === a.deviceId && x.id !== a.id && x.openedAt <= a.openedAt).slice(0, 10).map((x) => toDto(x, names.get(x.siteId) ?? x.siteId)),
   };
 }
 

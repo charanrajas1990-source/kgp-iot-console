@@ -6,13 +6,14 @@ export function toneOf(d: FleetDevice): Tone {
   if (d.connectivity === 'offline') return 'fault';
   if (d.connectivity === 'never') return 'never';
   if (d.outOfRange.length) return getType(d.typeKey)?.lifeSafety ? 'fault' : 'attention';
+  if (d.alert) return 'attention'; // a failed command or update, or a rule
   return 'online';
 }
 export function wordOf(d: FleetDevice): string {
   if (d.connectivity === 'offline') return t('offline');
   if (d.connectivity === 'never') return t('never');
   const b = d.outOfRange[0];
-  return b ? t(b.direction) : t('online');
+  return b ? t(b.direction) : d.alert ? t('attention') : t('online');
 }
 export const MARK: Record<Tone, string> = { online: '', attention: '!', fault: '×', never: '?' };
 export const rankOf = (d: FleetDevice) => ({ fault: d.connectivity === 'online' ? 0 : 2, attention: 1, never: 3, online: 4 })[toneOf(d)];

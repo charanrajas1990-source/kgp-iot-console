@@ -80,7 +80,7 @@ export function Alerts() {
               {data.alerts.map((a) => (
                 <tr key={a.id}>
                   <td className="primary-cell"><Link to={`/devices/${a.deviceId}`}>{a.deviceName}</Link><small style={{ fontFamily: 'inherit' }}>{a.siteName}</small></td>
-                  <td data-label={t('colProblem')}>{problemText(a)}{latestText(a) && <small className="mono">{latestText(a)}</small>}</td>
+                  <td data-label={t('colProblem')}><Link to={`/alerts/${a.id}`}>{problemText(a)}</Link>{latestText(a) && <small className="mono">{latestText(a)}</small>}</td>
                   <td data-label={t('colOpened')} className="num" style={{ whiteSpace: 'nowrap' }}>{formatDateTime(a.openedAt)}</td>
                   <td data-label={t('colStatus')}><AlertStateTag a={a} /></td>
                   <td data-label={t('colAck')}>{a.ackAt ? <>{t('alertAcked', { name: a.ackByName ?? '', time: formatDateTime(a.ackAt) })}<small style={{ fontFamily: 'inherit', whiteSpace: 'normal' }}>{a.ackNote}</small></> : <span className="muted">{t('alertNotAcked')}</span>}</td>

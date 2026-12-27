@@ -213,7 +213,7 @@ describe('audit log', () => {
     expect(r.json.entries.length).toBeGreaterThan(0);
     expect(r.json.entries.every((e: any) => e.action === 'Device added' && e.userName)).toBe(true);
     expect(r.json.actions).toEqual(expect.arrayContaining(['Device added', 'User added', 'Site added', 'Devices imported', 'Password reset']));
-    expect(JSON.stringify(r.json)).not.toMatch(/"ip"/);
+    expect(JSON.stringify(r.json)).toMatch(/"ip":"127\.0\.0\.1"/); // scope 5.2: each entry shows the address it came from
     const csv = await admin.req('GET', '/api/manage/audit.csv?action=User%20added');
     expect(csv.headers.get('content-type')).toMatch(/text\/csv/);
     expect(csv.json).toMatch(/Time \(IST\)/);

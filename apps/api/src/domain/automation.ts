@@ -705,8 +705,13 @@ export async function evaluateRules(deps: AutomationDeps & AlertDeps, device: De
     if (!(await deps.stores.rules.claimRun(r.id, receivedAt, notBefore, since))) continue;
     const run = await runAction(deps, r, device, reading, receivedAt);
     await deps.stores.rules.addRun({ ruleId: r.id, at: receivedAt, value: reading, ...run });
+    await auditRun(deps, r, device, `Reading ${reading}. ${run.detail}`, run.result);
   }
 }
+
+/** Every run of a rule is in the audit log too (scope AUD-02), also when it did nothing and why. */
+const auditRun = (deps: Pick<AutomationDeps, 'stores' | 'clock'>, r: AutoRule, d: { id: string; name: string } | undefined, detail: string, result: 'ok' | 'skipped' | 'failed') =>
+  audit(deps, { id: `rule:${r.id}`, name: `Rule: ${r.name}` }, 'Automation rule run', detail, undefined, d, result === 'failed' ? 'failed' : 'ok');
 
 async function runAction(deps: AutomationDeps & AlertDeps, r: AutoRule, device: Device, reading: number | string, at: string): Promise<{ result: 'ok' | 'skipped' | 'failed'; detail: string }> {
   const a = r.action;
@@ -750,6 +755,7 @@ export async function runRuleFollowUps(deps: AutomationDeps): Promise<number> {
       }
     }
     await deps.stores.rules.addRun({ ruleId: f.ruleId, at: now, value: '', ...run });
+    if (r) await auditRun(deps, r, target?.device, run.detail, run.result);
     n++;
   }
   return n;

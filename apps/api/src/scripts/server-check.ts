@@ -6,7 +6,7 @@
  * Not covered here: Docker, Caddy (HTTPS) and AWS itself.
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,6 +16,7 @@ import { parseArgs } from 'node:util';
 import { startPostgres } from '@kgp/local-infra/postgres';
 import { newNonce, NONCE_HEADER, sealBody, sealContext, TIME_HEADER, type SealKey } from '@kgp/shared';
 import mqtt, { type MqttClient } from 'mqtt';
+import { firmwareFile } from '../../test/firmware-file.ts';
 import { secretHash } from '../broker/broker.ts';
 import { sha256 } from '../domain/auth.ts';
 import { hashPassword } from '../domain/password.ts';
@@ -72,6 +73,7 @@ const usage = (p: ChildProcess) => { const [rss, cpu] = execFileSync('ps', ['-o'
 const base = `http://127.0.0.1:${apiPort}`;
 const health = async () => { const r = await fetch(`${base}/api/health`).catch(() => null); return { ...(await r?.json().catch(() => ({})) as { ok?: boolean; broker?: boolean; receiver?: boolean }), status: r?.status }; };
 const site = (extra: Record<string, string> = {}) => ({ 'x-kgp-origin-verify': verify, 'x-kgp-client': '203.0.113.9', cookie: `__Host-kgp_session=${session}`, ...extra });
+const fresh = async () => ({ [NONCE_HEADER]: newNonce(), [TIME_HEADER]: (await (await fetch(`${base}/api/auth/key`, { headers: site() })).json() as SealKey).time });
 const post = async (path: string, payload: unknown, extra: Record<string, string> = {}) => {
   const key = await (await fetch(`${base}/api/auth/key`, { headers: site() })).json() as SealKey;
   const nonce = newNonce();
@@ -79,6 +81,23 @@ const post = async (path: string, payload: unknown, extra: Record<string, string
   const r = await fetch(base + path, { method: 'POST', headers: site({ 'content-type': 'application/json', origin: WEB, 'x-csrf-token': csrf, [NONCE_HEADER]: nonce, [TIME_HEADER]: key.time, ...extra }), body: JSON.stringify(body) });
   return { status: r.status, json: await r.json() as Record<string, any> };
 };
+
+// ---------- a board that updates itself, step by step as the starter code does (scope 2, flowchart steps 6 to 8)
+interface Ota { commandId: string; action: string; version: string; size: number; sha256: string; url: string }
+const orders: Ota[] = []; const breakOnce = new Set<string>();
+async function updateBoard(d: { slug: string }, c: MqttClient, o: Ota) {
+  orders.push(o);
+  const say = (m: object) => c.publish(`devices/${d.slug}/status`, JSON.stringify({ commandId: o.commandId, ...m }));
+  say({ stage: 'starting', progress: 0, result: 'ok' });
+  const r = await fetch(o.url.replace('https://api.example.test', base));
+  const file = Buffer.from(await r.arrayBuffer());
+  for (const p of [30, 100]) { say({ stage: 'downloading', progress: p }); await sleep(300); }
+  if (breakOnce.delete(d.slug)) { say({ stage: 'failed', result: 'no_space' }); return; }
+  if (r.status !== 200 || file.length !== o.size || createHash('sha256').update(file).digest('hex') !== o.sha256) { say({ stage: 'failed', result: 'file_damaged' }); return; }
+  say({ stage: 'installing' });
+  await sleep(1200); // the restart
+  c.publish(`devices/${d.slug}/telemetry`, JSON.stringify({ values: { load: 90 }, info: { fw: o.version } }));
+}
 
 let api = run('server'); // first on purpose: it must wait for the broker
 await sleep(1500);
@@ -105,7 +124,7 @@ try {
   const t0 = performance.now();
   for (let i = 0; i < N; i += 50) await Promise.all(fleet.slice(i, i + 50).map(async (d, k) => {
     const c = await mqtt.connectAsync(`mqtts://127.0.0.1:${tlsPort}`, { clientId: d.slug, username: d.slug, password: d.password, ca, servername: HOST, reconnectPeriod: 3000, connectTimeout: 20_000 });
-    c.on('message', (_t, buf) => { const cmd = JSON.parse(buf.toString()) as { commandId: string }; c.publish(`devices/${d.slug}/status`, JSON.stringify({ commandId: cmd.commandId, result: 'ok' })); });
+    c.on('message', (_t, buf) => { const cmd = JSON.parse(buf.toString()) as Ota; if (cmd.action === 'ota') { void updateBoard(d, c, cmd); return; } c.publish(`devices/${d.slug}/status`, JSON.stringify({ commandId: cmd.commandId, result: 'ok' })); });
     c.on('error', () => undefined);
     await c.subscribeAsync(`devices/${d.slug}/command`, { qos: 1 });
     clients[i + k] = c;
@@ -143,6 +162,37 @@ try {
   const bytes = Number((await stores.db.sql!.query(`SELECT pg_total_relation_size('"${stores.db.t.telemetry}"') AS n`)).rows[0]!.n);
   console.log(`     database: ${Math.round(bytes / stored)} bytes for each reading`);
   void loops;
+
+  // ---------- firmware update, all eight steps of the scope's flowchart
+  const get = async (path: string) => (await fetch(base + path, { headers: site() })).json() as Promise<Record<string, any>>;
+  const confirm = { password: adminPassword, reason: 'Rehearsal' };
+  const file = firmwareFile('2.0.0', { size: 1_200_000 });
+  const body = { typeKey: 'street_light', version: '2.0.0', notes: 'Rehearsal', fileName: 'street_light.ino.bin', data: file.toString('base64') };
+  const hurt = Buffer.from(file); hurt[5000]! ^= 1;
+  const refusals = [await post('/api/firmware', { ...body, data: hurt.toString('base64') }), await post('/api/firmware', { ...body, version: '2.0.1' }), await post('/api/firmware', { ...body, fileName: 'x.exe' })];
+  const up = await post('/api/firmware', body); const again = await post('/api/firmware', body);
+  check('update 1-2: a good file is accepted; damaged, wrong version, wrong kind and repeated are refused with a reason', up.status === 201 && again.status === 400 && refusals.every((x) => x.status === 400 && x.json.message), refusals.map((x) => x.json.message).join(' | ').slice(0, 160));
+  const lib = (await get('/api/firmware')).firmware;
+  check('update 3: the library shows it as the latest', lib.length === 1 && lib[0].latest === true && lib[0].sha256 === createHash('sha256').update(file).digest('hex'));
+  const four = [0, 1, 2, 3].map((i) => fleet[i]!); breakOnce.add(four[1]!.slug);
+  const ask = await post('/api/updates', { firmwareId: lib[0].id, target: { deviceIds: four.map((d) => d.id) }, testDeviceIds: [four[0]!.id], waitMin: 5, confirm });
+  await sleep(1500);
+  check('update 4-5: choosing devices makes a request, and nothing is sent before approval', ask.status === 202 && ask.json.approval.status === 'pending' && orders.length === 0);
+  const yes = await post(`/api/approvals/${ask.json.approval.id}/approve`, { password: adminPassword });
+  const job = yes.json.approval?.outcomeId as string;
+  const stage = async () => (await get(`/api/updates/${job}`)).update.counts as Record<string, number>;
+  check('update 6-7: after approval only the test device gets it, downloads it and is Updated', await until(async () => (await stage()).updated === 1, 30_000) && orders.length === 1, JSON.stringify(await stage()));
+  const rest = await post(`/api/updates/${job}/release`, { confirm });
+  check('update 7: the rest follows; a board without room is Failed with the reason', rest.status === 200 && await until(async () => { const s = await stage(); return s.updated === 3 && s.failed === 1; }, 40_000), (await get(`/api/updates/${job}`)).update.devices.find((d: any) => d.stage === 'failed')?.detail);
+  const bad = (await get(`/api/devices/${four[1]!.id}`)).device;
+  check('            and it is shown under "Needs attention"', bad.alert?.kind === 'update' && (await get('/api/fleet?attention=1')).devices.some((d: any) => d.id === four[1]!.id), bad.alert?.text);
+  await post(`/api/updates/${job}/retry`, { deviceIds: [four[1]!.id], confirm });
+  check('update 8: trying again works, and every device shows the new version', await until(async () => (await stage()).updated === 4, 40_000) && (await Promise.all(four.map(async (d) => (await get(`/api/devices/${d.id}`)).device.info?.firmware))).every((v) => v === '2.0.0'));
+  check('            its alert has ended', !(await get(`/api/devices/${four[1]!.id}`)).device.alert);
+  check('a used download address is dead', await direct(orders[0]!.url.replace('https://api.example.test', '')) === 404);
+  check('a version that was pushed cannot be deleted', (await fetch(`${base}/api/firmware/${lib[0].id}`, { method: 'DELETE', headers: site({ origin: WEB, 'x-csrf-token': csrf, ...(await fresh()) }) })).status === 409);
+  const log = JSON.stringify((await get('/api/manage/audit?pageSize=200')).entries);
+  check('every step is in the audit log, with role and address', ['Firmware uploaded', 'Approval requested', 'Approval given', 'Update pushed', 'Update sent to the rest', 'Update tried again', 'Update result'].every((w) => log.includes(`"${w}"`)) && log.includes('"role":"Admin"') && log.includes('"ip":"203.0.113.9"'));
 
   // ---------- the nightly copy
   if (await new Promise((ok) => spawn('pg_dump', ['--version'], { stdio: 'ignore' }).on('error', () => ok(false)).on('exit', (c) => ok(c === 0)))) {

@@ -1,6 +1,7 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { istMonthKey } from '@kgp/shared';
+import { istMonthKey, type Role } from '@kgp/shared';
 import type { Db } from './db.ts';
+import { requestAddress } from './request-address.ts';
 
 export interface AuditEntry {
   id: string;
@@ -14,6 +15,8 @@ export interface AuditEntry {
   result: 'ok' | 'denied' | 'failed';
   detail?: string;
   ip?: string;
+  /** The user's role at that moment. */
+  role?: Role;
 }
 
 /**
@@ -21,9 +24,12 @@ export interface AuditEntry {
  * PutItem and Query on this table.
  */
 export class AuditRepo {
-  constructor(private db: Db) {}
+  constructor(private db: Db, private userOf?: (id: string) => Promise<{ role: Role } | null>) {}
 
-  async append(e: AuditEntry): Promise<void> {
+  async append(entry: AuditEntry): Promise<void> {
+    const ip = entry.ip ?? requestAddress.getStore();
+    const role = entry.role ?? (entry.userId ? (await this.userOf?.(entry.userId).catch(() => null))?.role : undefined);
+    const e: AuditEntry = { ...entry, ...(ip ? { ip } : {}), ...(role ? { role } : {}) };
     await this.db.doc.send(new PutCommand({
       TableName: this.db.t.audit,
       Item: {

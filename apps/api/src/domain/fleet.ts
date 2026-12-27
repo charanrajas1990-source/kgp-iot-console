@@ -1,12 +1,14 @@
 import { newestFirmware, withUpdateFlag } from './newest-firmware.ts';
 import {
   can, connectivity, deviceAllowed, devicePlan, expectedIntervalAt, getType, limitBreach, seesEverything, siteAllowed,
-  type Connectivity, type FleetDevice, type FleetResponse, type Principal, type SiteDto,
+  type Connectivity, type DeviceInfo, type FleetDevice, type FleetResponse, type Principal, type SiteDto,
 } from '@kgp/shared';
 import type { AlertRuleShape } from '@kgp/shared';
 import type { DeviceWithState, Site } from '../store/devices.ts';
-import { effectiveRule, ruleCache } from './alerts.ts';
+import { effectiveRule, problemText, ruleCache } from './alerts.ts';
 import type { Stores } from '../store/index.ts';
+import type { Alert } from '../store/alerts.ts';
+import type { UpdateDevice } from '../store/updates.ts';
 import type { Schedule } from '../store/automation.ts';
 import { scheduleFor, scheduleTextFor } from './automation.ts';
 
@@ -22,7 +24,15 @@ export interface FleetFilters {
   pageSize: number;
 }
 
-export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, rule?: AlertRuleShape, site?: Site, schedules?: Schedule[], newest?: Map<string, string>): FleetDevice {
+function infoOf(d: DeviceWithState, newest?: Map<string, string>, stage?: DeviceInfo['updateStage']): Pick<FleetDevice, 'info'> {
+  const info = withUpdateFlag(d.state.info, newest?.get(d.device.typeKey), stage);
+  return info ? { info } : {};
+}
+
+/** Offline, an open alert, or a failed update (scope 3.1, "Needs attention"). */
+export const needsAttention = (d: FleetDevice) => d.outOfRange.length > 0 || d.connectivity === 'offline' || Boolean(d.alert);
+
+export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, rule?: AlertRuleShape, site?: Site, schedules?: Schedule[], newest?: Map<string, string>, now_?: { alert?: FleetDevice['alert'] | undefined; stage?: DeviceInfo['updateStage'] | undefined }): FleetDevice {
   const type = getType(d.device.typeKey);
   const every = expectedIntervalAt(d.device, now);
   const conn = connectivity(d.state.lastSeenAt, every, now);
@@ -44,7 +54,7 @@ export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, r
     ...(d.state.lastSeenAt ? { lastSeenAt: d.state.lastSeenAt } : {}),
     values: d.state.values, outOfRange, ...(limit ? { limit: { ...limit } } : {}), simulated: d.device.simulated,
     ...(type?.controllable ? { mode: d.state.mode ?? 'auto', ...(d.state.modeAt ? { modeAt: d.state.modeAt } : {}) } : {}),
-    ...(d.state.info ? { info: withUpdateFlag(d.state.info, newest?.get(d.device.typeKey))! } : {}),
+    ...infoOf(d, newest, now_?.stage), ...(now_?.alert ? { alert: now_.alert } : {}),
     ...(d.device.lat !== undefined && d.device.lng !== undefined ? { lat: d.device.lat, lng: d.device.lng }
       : site?.lat !== undefined && site.lng !== undefined ? { lat: site.lat, lng: site.lng } : {}),
     createdAt: d.device.createdAt,
@@ -53,7 +63,7 @@ export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, r
 
 /** Problems first: out of range, then offline, then never heard from, then healthy. */
 export function problemRank(d: FleetDevice): number {
-  if (d.outOfRange.length) return 0;
+  if (d.outOfRange.length || (d.alert && d.connectivity !== 'offline')) return 0;
   if (d.connectivity === 'offline') return 1;
   if (d.connectivity === 'never') return 2;
   return 3;
@@ -81,10 +91,23 @@ export async function allowedSites(stores: Stores, p: Principal): Promise<Site[]
   return (await visibleDevicesWithSites(stores, p)).sites;
 }
 
+/** What goes on with a device now that its readings do not show. Limit and offline alerts follow from the readings. */
+function presentOf(active: Alert[], updating: UpdateDevice[]) {
+  const alerts = new Map<string, FleetDevice['alert']>();
+  for (const a of active) if ((a.kind === 'command' || a.kind === 'update' || a.kind === 'rule') && !alerts.has(a.deviceId)) alerts.set(a.deviceId, { id: a.id, kind: a.kind, text: problemText(a) });
+  const stages = new Map(updating.map((u) => [u.deviceId, u.stage as DeviceInfo['updateStage']]));
+  return (id: string) => ({ alert: alerts.get(id), stage: stages.get(id) });
+}
+/** The same for one device's page. */
+export const presentFor = async (stores: Stores, id: string) => presentOf(...await Promise.all([stores.alerts.active(), stores.updates.open()]))(id);
+
 /** Every device the user may see. */
 export async function loadVisibleDevices(stores: Stores, p: Principal, now: Date): Promise<{ sites: Site[]; devices: FleetDevice[] }> {
-  const [{ sites, devices }, rules, schedules, newest] = await Promise.all([visibleDevicesWithSites(stores, p), ruleCache.get(stores, now.getTime()), stores.schedules.list(), newestFirmware(stores)]);
-  return { sites, devices: devices.map((d) => toFleetDevice(d.device, d.site.name, now, effectiveRule(rules, d.device.device), d.site, schedules, newest)) };
+  const [{ sites, devices }, rules, schedules, newest, active, updating] = await Promise.all([
+    visibleDevicesWithSites(stores, p), ruleCache.get(stores, now.getTime()), stores.schedules.list(), newestFirmware(stores), stores.alerts.active(), stores.updates.open(),
+  ]);
+  const present = presentOf(active, updating);
+  return { sites, devices: devices.map((d) => toFleetDevice(d.device, d.site.name, now, effectiveRule(rules, d.device.device), d.site, schedules, newest, present(d.device.device.id))) };
 }
 
 /** Ids of every device the user reaches, or '*' for all; used to filter live messages. */
@@ -99,7 +122,7 @@ export async function listFleet(stores: Stores, p: Principal, f: FleetFilters, n
     online: devices.filter((d) => d.connectivity === 'online').length,
     offline: devices.filter((d) => d.connectivity === 'offline').length,
     never: devices.filter((d) => d.connectivity === 'never').length,
-    attention: devices.filter((d) => d.outOfRange.length > 0).length,
+    attention: devices.filter(needsAttention).length,
     wifi: devices.filter((d) => d.network === 'WiFi').length,
     lte: devices.filter((d) => d.network === 'LTE').length,
   };
@@ -110,7 +133,7 @@ export async function listFleet(stores: Stores, p: Principal, f: FleetFilters, n
     .filter((d) => (f.status ? d.connectivity === f.status : true))
     .filter((d) => (f.network ? d.network === f.network : true))
     .filter((d) => (f.mode ? d.mode === f.mode : true))
-    .filter((d) => (f.attention ? d.outOfRange.length > 0 || d.connectivity === 'offline' : true))
+    .filter((d) => (f.attention ? needsAttention(d) : true))
     .filter((d) => (q ? d.name.toLowerCase().includes(q) || d.siteName.toLowerCase().includes(q) || d.slug.includes(q) || (getType(d.typeKey)?.label.toLowerCase().includes(q) ?? false) : true))
     .sort((a, b) => problemRank(a) - problemRank(b) || a.name.localeCompare(b.name));
   const start = (f.page - 1) * f.pageSize;

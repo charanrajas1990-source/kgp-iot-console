@@ -192,5 +192,6 @@ Locally, the same thing: `pnpm --filter @kgp/web build && DEMO_PASSWORD=… pnpm
 - `docs/HANDOVER.md`: notes for the client, including the fire, smoke and gas statement
 - `docs/SERVER.md`: the console's own server in AWS (broker, receiver, API): setting up, updating, restoring
 - `docs/DEPLOY.md`: the earlier design with AWS IoT Core; deploying to AWS, rollback, backup restore test, Lambda permissions
+- `docs/USER_GUIDE.md`: for everyone who uses the console
 - `docs/ADMIN_GUIDE.md`: day-to-day guide for KGP's Admins
 - `docs/COSTS.md`: monthly AWS cost estimate and what changes it

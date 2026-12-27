@@ -3,7 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { effectiveRule, rulesNow } from '../../domain/alerts.ts';
 import { deviceStarterCode } from '../../domain/devices.ts';
-import { listFleet, loadVisibleDevices, toFleetDevice } from '../../domain/fleet.ts';
+import { listFleet, loadVisibleDevices, presentFor, toFleetDevice } from '../../domain/fleet.ts';
 import { getReadings } from '../../domain/readings.ts';
 import { newestFirmware } from '../../domain/newest-firmware.ts';
 import { brokerOf } from '../../domain/settings.ts';
@@ -64,7 +64,7 @@ export const fleetRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app)
     if (!found || !can(principal, 'view', found.device)) throw NOT_FOUND();
     const sites = await deps.stores.sites.list();
     const site = sites.find((s) => s.id === found.device.siteId);
-    return { device: toFleetDevice(found, site?.name ?? '', deps.clock(), effectiveRule(await rulesNow(deps), found.device), site ?? undefined, await deps.stores.schedules.list(), await newestFirmware(deps.stores)), commandMode: found.device.commandMode, lastAt: found.state.lastAt ?? null };
+    return { device: toFleetDevice(found, site?.name ?? '', deps.clock(), effectiveRule(await rulesNow(deps), found.device), site ?? undefined, await deps.stores.schedules.list(), await newestFirmware(deps.stores), await presentFor(deps.stores, found.device.id)), commandMode: found.device.commandMode, lastAt: found.state.lastAt ?? null };
   });
 
   /** The newest messages the device sent about itself: command replies, reboots, update progress. */

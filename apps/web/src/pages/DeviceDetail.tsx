@@ -98,6 +98,7 @@ export function DeviceDetail() {
       {s.conn === 'never' && (mayGetStarter(me, device.vendor)
         ? <ConnectGuide id={device.id} slug={device.slug} network={device.network} />
         : <div className="info-box" role="status" style={{ marginBottom: 16 }}>{t('neverBanner')}</div>)}
+      {device.alert && <div className="warn-box" role="status" style={{ marginBottom: 16 }}>{device.alert.text} <Link to={`/alerts/${device.alert.id}`}>{t('adOpen')}</Link></div>}
       {type.lifeSafety && <div className="notice-safety" style={{ marginBottom: 16 }}>{t('lifeSafety')}</div>}
 
       <div className="dev-grid">
@@ -224,6 +225,8 @@ function DeviceInfo({ device, typeLabel }: { device: FleetDevice; typeLabel: str
           {device.network === 'LTE' && <><dt>{t('infoSim')}</dt><dd>{i?.simOperator ?? t('infoNotSent')}</dd></>}
           <dt>{t('infoSignal')}</dt><dd className="num">{i?.signal !== undefined ? `${i.signal} dBm (${signalWord(i.signal)})` : t('infoNotSent')}</dd>
           <dt>{t('colFirmware')}</dt><dd className="mono">{i?.firmware ?? t('infoNotSent')}{i?.updateTo && <> <span className="tag">{t('upAvailable', { v: i.updateTo })}</span></>}</dd>
+          <dt>{t('infoLatest')}</dt><dd>{i?.latest ? <span className="mono">{i.latest}</span> : t('infoLatestNone')}</dd>
+          <dt>{t('infoUpdate')}</dt><dd>{i?.updateStage ? t(`stage_${i.updateStage}`) : device.alert?.kind === 'update' ? device.alert.text : i?.updateTo ? t('infoUpdateWaiting') : i?.latest && i.firmware ? t('infoUpdateNone') : '—'}</dd>
           <dt>{t('infoSpeed')}</dt><dd className="num">{device.plan ? `${secondsText(device.plan.liveSec)}${device.plan.liveFrom ? ` (${t('ivWindow', { from: device.plan.liveFrom, to: device.plan.liveTo ?? '' })}), ${secondsText(device.plan.idleSec)}` : ''}` : secondsText(device.expectedIntervalSec)}</dd>
           <dt>{t('infoAdded')}</dt><dd>{device.createdAt ? formatDateTime(device.createdAt) : '—'}</dd>
           <dt>{t('infoPosition')}</dt><dd className="num">{device.lat !== undefined ? `${device.lat.toFixed(5)}, ${device.lng!.toFixed(5)}` : t('infoNoPosition')}</dd>

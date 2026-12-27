@@ -9,6 +9,7 @@ import { can, type Action, type FeatureKey } from '@kgp/shared';
 // page on a phone) downloads only what it shows. The service worker keeps them all for later visits.
 const DeviceDetail = lazy(() => import('./pages/DeviceDetail.tsx').then((m) => ({ default: m.DeviceDetail })));
 const Alerts = lazy(() => import('./pages/Alerts.tsx').then((m) => ({ default: m.Alerts })));
+const AlertDetail = lazy(() => import('./pages/AlertDetail.tsx').then((m) => ({ default: m.AlertDetail })));
 const AlertRules = lazy(() => import('./pages/AlertRules.tsx').then((m) => ({ default: m.AlertRules })));
 const Settings = lazy(() => import('./pages/Settings.tsx').then((m) => ({ default: m.Settings })));
 const DevOutbox = lazy(() => import('./pages/DevOutbox.tsx').then((m) => ({ default: m.DevOutbox })));
@@ -120,6 +121,7 @@ export function App() {
           <Route path="/forgot-password" element={<SignedOutOnly><ForgotPassword /></SignedOutOnly>} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/alerts" element={<Gate><Allowed feature="alerts" action="view"><Alerts /></Allowed></Gate>} />
+          <Route path="/alerts/:id" element={<Gate><Allowed feature="alerts" action="view"><AlertDetail /></Allowed></Gate>} />
           <Route path="/alerts/rules" element={<Gate><Allowed feature="alerts" action="manageSettings"><AlertRules /></Allowed></Gate>} />
           <Route path="/billing" element={<Gate><Allowed feature="billing" action="view"><Billing /></Allowed></Gate>} />
           <Route path="/billing/invoices/:id" element={<Gate><Allowed feature="billing" action="view"><Invoice /></Allowed></Gate>} />

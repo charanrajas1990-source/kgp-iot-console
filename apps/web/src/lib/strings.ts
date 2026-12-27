@@ -479,8 +479,9 @@ const en = {
 
   // audit
   auditTitle: 'Audit log',
+  auditFrom: 'From {ip}',
   auditLede: 'Every sign-in, change and export, newest first. Entries cannot be edited or deleted.',
-  fMonth: 'Month',
+  fMonth: 'Month', fFrom: 'From', fTo: 'To', colAddress: 'Address', resultPending: 'Pending', resultConfirmed: 'Confirmed', resultSent: 'Sent',
   fAction: 'Action',
   allActions: 'All actions',
   fResult: 'Result',
@@ -593,6 +594,10 @@ const en = {
   alertHigh: '{metric} high: {value} (limit up to {limit})',
   alertNow: 'now {value}',
   alertActive: 'Active',
+  stUpdateFailed: 'Update failed', stCommandFailed: 'Command failed', stRuleAlert: 'Rule alert',
+  adOpenDevice: 'Open the device', adOpen: 'See the alert', adFacts: 'What happened', adNow: 'Now', adLasted: 'Lasted', adLastsFor: 'Open for', adChart: '{metric} around this alert', adChartSub: 'The dashed line is the limit.',
+  adEarlier: 'Earlier alerts of this device', adEarlierSub: 'Last 90 days', adEarlierNone: 'None in the last 90 days.',
+  infoLatest: 'Newest version', infoLatestNone: 'None uploaded for this type', infoUpdate: 'Update status', infoUpdateWaiting: 'Not updated yet', infoUpdateNone: 'Up to date',
   alertEnded: 'Ended {time}',
   alertAcked: 'Acknowledged by {name} · {time}',
   alertNotAcked: 'Not acknowledged',

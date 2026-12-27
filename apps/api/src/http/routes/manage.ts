@@ -221,6 +221,8 @@ export const manageRoutes = (deps: AppDeps, approvals: ApprovalDeps): FastifyPlu
   if (FEATURES.auditScreen) {
     const filters = z.object({
       month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+      from: z.string().max(10).optional(),
+      to: z.string().max(10).optional(),
       action: text(100).optional(),
       result: z.enum(['ok', 'denied', 'failed']).optional(),
       user: text(100).optional(),
@@ -235,15 +237,23 @@ export const manageRoutes = (deps: AppDeps, approvals: ApprovalDeps): FastifyPlu
       const { page, pageSize, ...f } = req.query;
       return auditPage(deps, principal, pick(f), page, pageSize);
     });
+    const exported = (principal: { id: string; name: string }, r: { month: string; entries: unknown[] }) => deps.stores.audit.append({
+      id: randomBytes(9).toString('base64url'), at: deps.clock().toISOString(), userId: principal.id, userName: principal.name,
+      action: 'Audit log exported', result: 'ok', detail: `${r.month}, ${r.entries.length} rows`,
+    });
+    // Everything that fits the filters, for the Excel and PDF files made in the browser (scope AUD-09).
+    app.get('/manage/audit/export', { schema: { querystring: filters } }, async (req) => {
+      const { principal } = requireRole(req, 'viewAudit');
+      const r = await queryAudit(deps, principal, pick(req.query));
+      await exported(principal, r);
+      return { month: r.month, entries: r.entries, truncated: r.truncated };
+    });
     app.get('/manage/audit.csv', { schema: { querystring: filters } }, async (req, reply) => {
       const { principal } = requireRole(req, 'viewAudit');
       const r = await queryAudit(deps, principal, pick(req.query));
-      await deps.stores.audit.append({
-        id: randomBytes(9).toString('base64url'), at: deps.clock().toISOString(), userId: principal.id, userName: principal.name,
-        action: 'Audit log exported', result: 'ok', detail: `${r.month}, ${r.entries.length} rows`,
-      });
+      await exported(principal, r);
       reply.header('content-type', 'text/csv; charset=utf-8');
-      reply.header('content-disposition', `attachment; filename="kgp-audit-${r.month}.csv"`);
+      reply.header('content-disposition', `attachment; filename="kgp-audit-${r.month.replaceAll(' ', '-')}.csv"`);
       return auditCsv(r.entries);
     });
   }

@@ -37,7 +37,7 @@ export function DeviceAlerts({ deviceId, siteId }: { deviceId: string; siteId: s
           <tbody>
             {page.alerts.map((a) => (
               <tr key={a.id}>
-                <td className="primary-cell"><b>{problemText(a)}</b>{latestText(a) && <small>{latestText(a)}</small>}</td>
+                <td className="primary-cell"><Link to={`/alerts/${a.id}`}>{problemText(a)}</Link>{latestText(a) && <small>{latestText(a)}</small>}</td>
                 <td data-label={t('colOpened')} className="num" style={{ whiteSpace: 'nowrap' }}>{formatDateTime(a.openedAt)}</td>
                 <td data-label={t('colStatus')}><AlertStateTag a={a} /></td>
                 <td data-label={t('colAck')}>{a.ackAt ? <>{t('alertAcked', { name: a.ackByName ?? '', time: formatDateTime(a.ackAt) })}<small style={{ fontFamily: 'inherit', whiteSpace: 'normal' }}>{a.ackNote}</small></> : <span className="muted">{t('alertNotAcked')}</span>}</td>

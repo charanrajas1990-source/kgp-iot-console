@@ -1,4 +1,4 @@
-import { compareVersions } from '@kgp/shared';
+import { compareVersions, type DeviceInfo } from '@kgp/shared';
 import type { Stores } from '../store/index.ts';
 import type { Firmware } from '../store/updates.ts';
 
@@ -16,7 +16,11 @@ export async function newestFirmware(stores: Stores): Promise<Map<string, string
   return kept.map;
 }
 /** Adds `updateTo` when the library has a newer version than the device reports (OTA-10). */
-export function withUpdateFlag<T extends { firmware?: string }>(info: T | undefined, latest: string | undefined): (T & { updateTo?: string }) | undefined {
-  return info?.firmware && latest && compareVersions(latest, info.firmware) > 0 ? { ...info, updateTo: latest } : info;
+export function withUpdateFlag(info: DeviceInfo | undefined, latest: string | undefined, stage?: DeviceInfo['updateStage']): DeviceInfo | undefined {
+  if (!info && !latest && !stage) return undefined;
+  return {
+    ...info, ...(latest ? { latest } : {}), ...(stage ? { updateStage: stage } : {}),
+    ...(info?.firmware && latest && compareVersions(latest, info.firmware) > 0 ? { updateTo: latest } : {}),
+  };
 }
 

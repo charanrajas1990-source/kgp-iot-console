@@ -39,15 +39,16 @@ export interface Stores {
 /** `credentials`: only for the hosted demo, which signs in to AWS through Vercel (see src/demo). */
 export function createStores(config: Pick<Config, 'ddbEndpoint' | 'region' | 'tablePrefix' | 'rawRetentionDays'> & Partial<Pick<Config, 'postgres' | 'messageLogDays'>>, credentials?: Parameters<typeof createDb>[1]): Stores {
   const db = createDb(config, credentials);
+  const users = new UserRepo(db);
   return {
     db,
     sites: new SiteRepo(db),
     devices: new DeviceRepo(db),
     telemetry: new TelemetryRepo(db, config.rawRetentionDays),
     summaries: new SummaryRepo(db),
-    users: new UserRepo(db),
+    users,
     ephemeral: new EphemeralRepo(db, config.messageLogDays),
-    audit: new AuditRepo(db),
+    audit: new AuditRepo(db, (id) => users.get(id)),
     discovered: new DiscoveredRepo(db),
     commands: new CommandRepo(db),
     alerts: new AlertRepo(db),
