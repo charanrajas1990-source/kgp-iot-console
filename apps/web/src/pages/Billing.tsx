@@ -2,10 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   can, formatDateTime, getType, istMonthKey, monthLabel, nextMonthKey, prevMonthKey,
-  type BillingPreview, type FleetResponse, type InvoiceDto, type InvoiceSummary, type TariffDto,
+  formatKwh, type BillingLine, type FleetResponse, type InvoiceDto, type InvoiceSummary, type TariffDto,
 } from '@kgp/shared';
-import { InvoiceStatusTag, kwh, LineStatus, MonthSelect, readingText, rupees, SiteSelect, tariffSummary } from '../components/BillingParts.tsx';
+import { InvoiceStatusTag, kwh, LineStatus, MonthSelect, rupees, SiteSelect, tariffSummary } from '../components/BillingParts.tsx';
 import { TypeName } from '../components/Picture.tsx';
+import { BillDialog } from '../components/BillDialog.tsx';
+import { DeviceTable } from '../components/DeviceTable.tsx';
+import { Icon } from '../components/Icon.tsx';
+import { useBills, type Bill } from '../lib/bills.ts';
 import { StatRow } from '../components/StatRow.tsx';
 import { Dialog, FormErrors } from '../components/Dialog.tsx';
 import { api, ApiError } from '../lib/api.ts';
@@ -15,117 +19,138 @@ import { t } from '../lib/strings.ts';
 import { useLoad } from '../lib/useLoad.ts';
 import { Flash, LoadError, Loading, PageHead } from './manage/common.tsx';
 
+type Row = { l: BillingLine; b: Bill };
+
 export function Billing() {
   const me = useMe();
   const nav = useNavigate();
   const { offline } = useOffline();
   const [params, setParams] = useSearchParams();
   const month = params.get('month') ?? prevMonthKey(istMonthKey(new Date()));
+  const site = params.get('site') ?? '';
+  const monitor = params.get('tab') === 'monitor' && me.features.analytics;
   const [sites, setSites] = useState<{ id: string; name: string }[]>([]);
-  const site = params.get('site') ?? sites[0]?.id ?? '';
-  const set = (k: 'month' | 'site', v: string) => { const p = new URLSearchParams(params); p.set(k, v); if (k === 'month' && site) p.set('site', site); setParams(p, { replace: true }); };
+  const set = (k: 'month' | 'site' | 'tab', v: string) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }); };
 
   useEffect(() => { api<FleetResponse>('GET', '/fleet?pageSize=1').then((r) => setSites(r.sites)).catch(() => undefined); }, []);
-  const preview = useLoad<BillingPreview>(site ? `/billing/preview?month=${month}&site=${encodeURIComponent(site)}` : null);
+  const { bills, error, reload } = useBills(monitor ? [] : site ? [site] : sites.map((s) => s.id), month);
   const invoices = useLoad<{ invoices: InvoiceSummary[] }>(`/invoices?month=${month}`);
   const tariffs = useLoad<{ tariffs: TariffDto[] }>('/tariffs');
   const [making, setMaking] = useState(false);
   const [makeErr, setMakeErr] = useState<string[]>([]);
   const [addTariff, setAddTariff] = useState(false);
   const [flash, setFlash] = useState('');
+  const [viewing, setViewing] = useState<Row | null>(null);
+
+  const rows: Row[] = (bills ?? []).flatMap((b) => b.lines.map((l) => ({ l, b })));
+  const solar = (bills ?? []).flatMap((b) => b.generation.map((g) => ({ g, b })));
+  const sum = (k: 'usageWh' | 'energyPaise' | 'fixedPaise' | 'gstPaise' | 'totalPaise') => (bills ?? []).reduce((n, b) => n + b.totals[k], 0);
+  const needsReview = (bills ?? []).reduce((n, b) => n + b.needsReview, 0);
+  const complete = (bills ?? []).every((b) => b.monthComplete);
+  // Locations whose month is over, with meters, without an invoice, where this person may make one.
+  const waiting = (bills ?? []).filter((b) => b.monthComplete && !b.invoice && b.lines.length > 0 && can(me, 'generateBills', b.siteId));
+  const only = site ? bills?.[0] : undefined;
+  const gst = (bills ?? []).some((b) => b.tariff.gst.enabled);
 
   const make = async () => {
-    setMaking(true); setMakeErr([]);
-    try {
-      const inv = await api<InvoiceDto>('POST', '/invoices', { month, siteId: site });
-      nav(`/billing/invoices/${inv.id}`);
-    } catch (e) {
-      setMakeErr(e instanceof ApiError ? (e.errors?.length ? e.errors : [e.message]) : [t('loadFailed')]);
-      preview.reload(); invoices.reload();
-    } finally { setMaking(false); }
+    setMaking(true); setMakeErr([]); setFlash('');
+    const failed: string[] = [];
+    let last: InvoiceDto | undefined;
+    for (const b of waiting) {
+      try { last = await api<InvoiceDto>('POST', '/invoices', { month, siteId: b.siteId }); } catch (e) { failed.push(`${b.siteName}: ${e instanceof ApiError ? e.all.join(' ') : t('loadFailed')}`); }
+    }
+    setMaking(false); setMakeErr(failed);
+    if (site && last) { nav(`/billing/invoices/${last.id}`); return; }
+    if (waiting.length > failed.length) setFlash(t('blMade', { n: waiting.length - failed.length, month: monthLabel(month) }));
+    reload(); invoices.reload();
   };
-
-  const p = preview.data?.month === month && preview.data.siteId === site ? preview.data : null;
-  const canBill = can(me, 'generateBills', site);
 
   return (
     <>
       <PageHead title={t('billingTitle')} lede={t('billingLede')} />
       <Flash text={flash} />
+      {me.features.analytics && <div className="seg bill-tabs no-print" role="group" aria-label={t('billingTitle')}>
+        <button type="button" aria-pressed={!monitor} onClick={() => set('tab', '')}>{t('blTabEnergy')}</button>
+        <button type="button" aria-pressed={monitor} onClick={() => set('tab', 'monitor')}>{t('blTabMonitor')}</button>
+      </div>}
+      {monitor ? <DeviceTable title={t('blTabMonitor')} start={30} /> : <>
       <div className="toolbar" style={{ marginBottom: 16, alignItems: 'flex-end' }}>
         <MonthSelect id="bl-month" value={month} onChange={(m) => set('month', m)} />
-        {sites.length > 0 && <SiteSelect id="bl-site" value={site} sites={sites} onChange={(s) => set('site', s)} />}
+        {sites.length > 1 && <SiteSelect id="bl-site" value={site} sites={sites} onChange={(s) => set('site', s)} all />}
+        {!site && waiting.length > 0 && <button className="btn btn-primary" onClick={() => void make()} disabled={making || offline}><Icon name="bill" /> {making ? t('billingMaking') : t('blGenerate', { n: waiting.length })}</button>}
       </div>
 
-      {preview.error && !p ? <LoadError error={preview.error} onRetry={preview.reload} /> : !p ? <Loading /> : (
+      {error && !bills ? <LoadError error={error} onRetry={reload} /> : !bills ? <Loading /> : (
         <>
-          {!p.monthComplete && <div className="info-box" style={{ marginBottom: 12 }}>{t('billingRunning', { month: monthLabel(month) })}</div>}
-          {p.needsReview > 0 && <div className="review-box" style={{ marginBottom: 12 }}><b aria-hidden="true">! </b>{p.needsReview === 1 ? t('billingNeedsReviewOne') : t('billingNeedsReview', { n: p.needsReview })}</div>}
+          {!complete && <div className="info-box" style={{ marginBottom: 12 }}>{t('billingRunning', { month: monthLabel(month) })}</div>}
+          {needsReview > 0 && <div className="review-box" style={{ marginBottom: 12 }}><b aria-hidden="true">! </b>{needsReview === 1 ? t('billingNeedsReviewOne') : t('billingNeedsReview', { n: needsReview })}</div>}
           <FormErrors errors={makeErr} />
           <StatRow label={t('billingTitle')} items={[
-            { picture: '📅', label: t('blPeriod'), value: monthLabel(month) }, { picture: '📟', label: t('blMetered'), value: p.lines.length },
-            { picture: '⚡', label: t('blEnergy'), value: kwh(p.totals.usageWh) }, { picture: '🧾', label: t('blDue'), value: rupees(p.totals.totalPaise) },
+            { picture: '📅', label: t('blPeriod'), value: monthLabel(month) }, { picture: '📟', label: t('blMetered'), value: rows.length },
+            { picture: '⚡', label: t('blEnergy'), value: kwh(sum('usageWh')) }, { picture: '🧾', label: t('blDue'), value: rupees(sum('totalPaise')) },
           ]} />
           <section className="panel" aria-labelledby="bl-lines">
             <div className="panel-head">
-              <h2 id="bl-lines">{t('billingLines')} · {p.siteName}, {monthLabel(month)}</h2>
-              <div className="toolbar">
-                {p.invoice ? (
-                  <Link className="btn btn-primary" to={`/billing/invoices/${p.invoice.id}`}>
-                    {p.invoice.status === 'draft' ? t('billingOpenDraft') : `${t('billingOpenInvoice')} ${p.invoice.number ?? ''}`}
+              <h2 id="bl-lines">{t('billingLines')} · {only?.siteName ?? t('allSites')}, {monthLabel(month)}</h2>
+              {only && <div className="toolbar">
+                {only.invoice ? (
+                  <Link className="btn btn-primary" to={`/billing/invoices/${only.invoice.id}`}>
+                    {only.invoice.status === 'draft' ? t('billingOpenDraft') : `${t('billingOpenInvoice')} ${only.invoice.number ?? ''}`}
                   </Link>
-                ) : canBill && p.monthComplete && p.lines.length > 0 && (
-                  <button className="btn btn-primary" onClick={() => void make()} disabled={making || offline}>{making ? t('billingMaking') : t('billingMake')}</button>
-                )}
-              </div>
+                ) : waiting.length > 0 && <button className="btn btn-primary" onClick={() => void make()} disabled={making || offline}>{making ? t('billingMaking') : t('billingMake')}</button>}
+              </div>}
             </div>
-            {p.lines.length === 0 ? <p className="panel-body muted">{t('billingNoMeters')}</p> : (
+            {rows.length === 0 ? <p className="panel-body muted">{t('billingNoMeters')}</p> : (
               <>
                 <table className="ltable">
                   <caption className="sr-only">{t('billingLines')}</caption>
                   <thead><tr>
-                    <th scope="col">{t('colDevice')}</th><th scope="col">{t('colOpening')}</th><th scope="col">{t('colClosing')}</th>
-                    <th scope="col" className="n">{t('colUsage')}</th><th scope="col" className="n">{t('colAmount')}</th><th scope="col">{t('colStatus')}</th>
+                    <th scope="col">{t('colDevice')}</th><th scope="col">{t('colType')}</th><th scope="col">{t('site')}</th>
+                    <th scope="col" className="n">{t('blColEnergy')}</th><th scope="col" className="n">{t('blColRate')}</th><th scope="col" className="n">{t('colAmount')}</th>
+                    <th scope="col">{t('colStatus')}</th><th scope="col"><span className="sr-only">{t('blView')}</span></th>
                   </tr></thead>
                   <tbody>
-                    {p.lines.map((l) => (
+                    {rows.map(({ l, b }) => (
                       <tr key={l.deviceId} className={l.included ? '' : 'is-muted'}>
-                        <td className="primary-cell"><Link to={`/devices/${l.deviceId}`}>{l.deviceName}</Link><small><TypeName type={l.typeKey} label={getType(l.typeKey)?.label ?? ''} /></small><small>{l.role === 'sessions' ? t('invoiceSessionsHint') : t('invoiceRegisterHint')}</small></td>
-                        <td data-label={t('colOpening')} className="num">{readingText(l.openingKwh)}{l.openingAt && <small>{formatDateTime(l.openingAt)}</small>}</td>
-                        <td data-label={t('colClosing')} className="num">{readingText(l.closingKwh)}{l.closingAt && <small>{formatDateTime(l.closingAt)}</small>}</td>
-                        <td data-label={t('colUsage')} className="n">{kwh(l.usageWh)}</td>
-                        <td data-label={t('colAmount')} className="n">{l.included ? rupees(l.totalPaise) : '—'}</td>
+                        <td className="primary-cell"><Link to={`/devices/${l.deviceId}`}>{l.deviceName}</Link></td>
+                        <td data-label={t('colType')}><TypeName type={l.typeKey} label={getType(l.typeKey)?.label ?? l.typeKey} /></td>
+                        <td data-label={t('site')}>{b.siteName}</td>
+                        <td data-label={t('blColEnergy')} className="n">{l.usageWh === null ? '—' : formatKwh(l.usageWh)}</td>
+                        <td data-label={t('blColRate')} className="n">{rupees(b.tariff.ratePaisePerKwh)}</td>
+                        <td data-label={t('colAmount')} className="n">{l.included ? <b>{rupees(l.totalPaise)}</b> : '—'}</td>
                         <td data-label={t('colStatus')}>
                           <LineStatus line={l} />
                           {l.flags.map((f) => <small key={f.code} className="flag-text">{f.text}</small>)}
                           {l.notes.map((n) => <small key={n} className="muted">{n}</small>)}
                         </td>
+                        <td className="actions"><button className="btn" onClick={() => setViewing({ l, b })} aria-label={t('blViewFor', { name: l.deviceName })}>{t('blView')}</button></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
                 <dl className="totals">
-                  <dt>{t('colUsage')}</dt><dd>{kwh(p.totals.usageWh)}</dd>
-                  <dt>{t('invoiceEnergy')}</dt><dd>{rupees(p.totals.energyPaise)}</dd>
-                  <dt>{t('invoiceFixed')}</dt><dd>{rupees(p.totals.fixedPaise)}</dd>
-                  {p.tariff.gst.enabled && <><dt>{t('invoiceGst')}</dt><dd>{rupees(p.totals.gstPaise)}</dd></>}
-                  <dt className="grand">{t('invoiceTotal')}</dt><dd className="grand">{rupees(p.totals.totalPaise)}</dd>
+                  <dt>{t('colUsage')}</dt><dd>{kwh(sum('usageWh'))}</dd>
+                  <dt>{t('invoiceEnergy')}</dt><dd>{rupees(sum('energyPaise'))}</dd>
+                  <dt>{t('invoiceFixed')}</dt><dd>{rupees(sum('fixedPaise'))}</dd>
+                  {gst && <><dt>{t('invoiceGst')}</dt><dd>{rupees(sum('gstPaise'))}</dd></>}
+                  <dt className="grand">{t('invoiceTotal')}</dt><dd className="grand">{rupees(sum('totalPaise'))}</dd>
                 </dl>
-                {p.needsReview > 0 && <p className="hint totals-note">{t('billingTotalsPending', { n: p.needsReview })}</p>}
+                {needsReview > 0 && <p className="hint totals-note">{t('billingTotalsPending', { n: needsReview })}</p>}
               </>
             )}
           </section>
 
           <section className="panel" style={{ marginTop: 16 }} aria-labelledby="bl-gen">
             <div className="panel-head"><h2 id="bl-gen">{t('billingGeneration')}</h2></div>
-            {p.generation.length === 0 ? <p className="panel-body muted">{t('billingGenerationNone')}</p> : (
+            {solar.length === 0 ? <p className="panel-body muted">{t('billingGenerationNone')}</p> : (
               <table className="ltable">
                 <caption className="sr-only">{t('billingGeneration')}</caption>
-                <thead><tr><th scope="col">{t('colDevice')}</th><th scope="col" className="n">{t('colGenerated')}</th><th scope="col">{t('colStatus')}</th></tr></thead>
+                <thead><tr><th scope="col">{t('colDevice')}</th><th scope="col">{t('site')}</th><th scope="col" className="n">{t('colGenerated')}</th><th scope="col">{t('colStatus')}</th></tr></thead>
                 <tbody>
-                  {p.generation.map((g) => (
+                  {solar.map(({ g, b }) => (
                     <tr key={g.deviceId}>
                       <td className="primary-cell"><Link to={`/devices/${g.deviceId}`}>{g.deviceName}</Link></td>
+                      <td data-label={t('site')}>{b.siteName}</td>
                       <td data-label={t('colGenerated')} className="n">{kwh(g.generatedWh)}</td>
                       <td data-label={t('colStatus')}>{g.flags.length ? g.flags.map((f) => <small key={f.code} className="flag-text">{f.text}</small>) : t('lineOk')}</td>
                     </tr>
@@ -165,8 +190,8 @@ export function Billing() {
           {can(me, 'manageTariff') && <button className="btn" onClick={() => setAddTariff(true)} disabled={offline}>{t('tariffAdd')}</button>}
         </div>
         <div className="panel-body">
-          {p && <p style={{ margin: '0 0 8px' }}><b>{t('tariffInForce', { month: monthLabel(month) })}:</b> {tariffSummary(p.tariff)}</p>}
-          {p?.tariff.builtIn && <p className="hint muted" style={{ margin: '0 0 8px' }}>{t('tariffBuiltIn')}</p>}
+          {bills?.[0] && <p style={{ margin: '0 0 8px' }}><b>{t('tariffInForce', { month: monthLabel(month) })}:</b> {tariffSummary(bills[0].tariff)}</p>}
+          {bills?.[0]?.tariff.builtIn && <p className="hint muted" style={{ margin: '0 0 8px' }}>{t('tariffBuiltIn')}</p>}
           {tariffs.data && !tariffs.data.tariffs[0]?.builtIn && (
             <table className="ltable">
               <caption>{t('tariffHistory')}</caption>
@@ -184,7 +209,9 @@ export function Billing() {
         </div>
       </section>
 
-      {addTariff && <AddTariff onClose={() => setAddTariff(false)} onDone={() => { setAddTariff(false); setFlash(t('tariffSaved')); tariffs.reload(); preview.reload(); }} />}
+      </>}
+      {viewing && <BillDialog line={viewing.l} siteName={viewing.b.siteName} month={month} tariff={viewing.b.tariff} invoice={viewing.b.invoice} monthComplete={viewing.b.monthComplete} onClose={() => setViewing(null)} />}
+      {addTariff && <AddTariff onClose={() => setAddTariff(false)} onDone={() => { setAddTariff(false); setFlash(t('tariffSaved')); tariffs.reload(); reload(); }} />}
     </>
   );
 }

@@ -172,7 +172,7 @@ export function Users() {
                 <tbody>
                   {shown.map((u) => (
                     <tr key={u.id} className={u.disabled ? 'is-muted' : ''}>
-                      <td className="primary-cell"><b>{u.name}</b>{u.id === me.id && <> <span className="tag">{t('you')}</span></>}<small>{u.email}</small>{u.phone && <small className="mono">{u.phone}</small>}</td>
+                      <td className="primary-cell"><span className="avatar avatar-sm" aria-hidden>{[...u.name.trim()][0]?.toUpperCase()}</span> <b>{u.name}</b>{u.id === me.id && <> <span className="tag">{t('you')}</span></>}<small>{u.email}</small>{u.phone && <small className="mono">{u.phone}</small>}</td>
                       <td data-label={t('colRole')}>{roleName(u.role)}{u.vendor && <small>{u.vendor}</small>}</td>
                       <td data-label={t('colSites')}>{reaches(u)}</td>
                       <td data-label={t('colAccount')}>

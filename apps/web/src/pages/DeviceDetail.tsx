@@ -120,7 +120,8 @@ export function DeviceDetail() {
       </div>
 
       <Timing device={device} controllable={type.controllable} online={s.conn === 'online'} />
-      {me.features.control && <ControlPanel deviceId={device.id} deviceName={device.name} typeLabel={type.label} conn={s.conn} />}
+      {me.features.ota && <FirmwareCard d={device} />}
+      {me.features.control && <ControlPanel deviceId={device.id} deviceName={device.name} typeLabel={type.label} conn={s.conn} mode={device.mode} />}
       {me.features.alerts && <DeviceAlerts deviceId={device.id} siteId={device.siteId} />}
       <History deviceId={device.id} typeKey={device.typeKey} limit={device.limit} now={now} />
       <DeviceInfo device={device} typeLabel={type.label} />
@@ -211,8 +212,6 @@ function DeviceInfo({ device, typeLabel }: { device: FleetDevice; typeLabel: str
           {device.network === 'LTE' && <><dt>{t('infoSim')}</dt><dd>{i?.simOperator ?? t('infoNotSent')}</dd></>}
           <dt>{t('infoSignal')}</dt><dd className="num">{i?.signal !== undefined ? `${i.signal} dBm (${signalWord(i.signal)})` : t('infoNotSent')}</dd>
           <dt>{t('colFirmware')}</dt><dd className="mono">{i?.firmware ?? t('infoNotSent')}{i?.updateTo && <> <span className="tag">{t('upAvailable', { v: i.updateTo })}</span></>}</dd>
-          <dt>{t('infoLatest')}</dt><dd>{i?.latest ? <span className="mono">{i.latest}</span> : t('infoLatestNone')}</dd>
-          <dt>{t('infoUpdate')}</dt><dd>{i?.updateStage ? t(`stage_${i.updateStage}`) : device.alert?.kind === 'update' ? device.alert.text : i?.updateTo ? t('infoUpdateWaiting') : i?.latest && i.firmware ? t('infoUpdateNone') : '—'}</dd>
           <dt>{t('infoSpeed')}</dt><dd className="num">{device.plan ? `${secondsText(device.plan.liveSec)}${device.plan.liveFrom ? ` (${t('ivWindow', { from: device.plan.liveFrom, to: device.plan.liveTo ?? '' })}), ${secondsText(device.plan.idleSec)}` : ''}` : secondsText(device.expectedIntervalSec)}</dd>
           <dt>{t('infoAdded')}</dt><dd>{device.createdAt ? formatDateTime(device.createdAt) : '—'}</dd>
           <dt>{t('infoPosition')}</dt><dd className="num">{device.lat !== undefined ? `${device.lat.toFixed(5)}, ${device.lng!.toFixed(5)}` : t('infoNoPosition')}</dd>
@@ -249,6 +248,24 @@ function ConnectionPassword({ id }: { id: string }) {
         <dl className="kv"><div><dt>{t('connUser')}</dt><dd className="mono">{made?.userName}</dd></div><div><dt>{t('connPassword')}</dt><dd className="mono">{made?.password}</dd></div></dl>
       </Dialog>
     </>
+  );
+}
+
+/** Version now, newest version, how the update stands, and the way to send it (scope 1.5; the prototype's "OTA Firmware"). */
+function FirmwareCard({ d }: { d: FleetDevice }) {
+  const me = useMe();
+  const i = d.info;
+  if (!i?.firmware && !i?.latest) return null;
+  const word = i.updateStage ? t(`stage_${i.updateStage}`) : d.alert?.kind === 'update' ? d.alert.text : i.updateTo ? t('upAvailable', { v: i.updateTo }) : i.latest && i.firmware ? t('infoUpdateNone') : t('infoNotSent');
+  return (
+    <section className="panel" style={{ marginTop: 16 }} aria-labelledby="fwc-t">
+      <div className="panel-head"><h2 id="fwc-t">{t('fwcTitle')}</h2></div>
+      <div className="panel-body fw-card">
+        <dl className="facts"><dt>{t('odNow')}</dt><dd className="mono">{i.firmware ?? t('infoNotSent')}</dd><dt>{t('infoLatest')}</dt><dd className="mono">{i.latest ?? t('infoLatestNone')}</dd><dt>{t('infoUpdate')}</dt><dd><b>{word}</b></dd></dl>
+        {i.updateTo && !i.updateStage && can(me, 'ota') && <Link className="btn btn-primary" to={`/updates/new/${d.typeKey}-${i.updateTo}?device=${d.id}`}><Icon name="upload" /> {t('fwcPush')}</Link>}
+        {i.updateStage && <progress className="up-bar" aria-label={word} />}
+      </div>
+    </section>
   );
 }
 

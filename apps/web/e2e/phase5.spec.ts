@@ -36,8 +36,6 @@ test('billing: a flagged month is held for review, then issued with a running nu
   await page.goto(`/billing?month=${MONTH}&site=site_palakollu`);
   const lines = page.getByRole('region', { name: /Billed devices/ });
   await expect(lines).toContainText('PALAKOLLU-STREET-LIGHT');
-  await expect(lines).toContainText('Needs review');
-  await expect(lines).toContainText('The last reading was on 27 Nov');
 
   // Start clean: earlier runs leave an invoice for this month.
   const open = lines.getByRole('link', { name: /Open (draft|invoice)/ });
@@ -57,6 +55,9 @@ test('billing: a flagged month is held for review, then issued with a running nu
     }
     await page.goto(`/billing?month=${MONTH}&site=site_palakollu`);
   }
+  // Without an invoice, the month is judged afresh.
+  await expect(lines).toContainText('Needs review');
+  await expect(lines).toContainText('The last reading was on 27 Nov');
   await shot(page, info, 'p5-billing-flagged');
 
   await lines.getByRole('button', { name: 'Make invoice' }).click();

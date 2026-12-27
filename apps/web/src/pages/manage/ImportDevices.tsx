@@ -24,13 +24,13 @@ const yes = (v: CellValue) => { const s = str(v).toLowerCase(); return s === '' 
 
 /** One spreadsheet row as the server's import row. Bad cells are passed on, so the server names the problem. */
 function toFileRow(o: Record<string, CellValue>): DeviceFileRow {
-  const network = str(o.connectivity).toLowerCase().replace(/[^a-z]/g, '');
-  const mode = str(o.commandformat).toLowerCase();
+  const network = str(o.connectivity ?? o.conn ?? o.network).toLowerCase().replace(/[^a-z]/g, '');
+  const mode = str(o.commandformat ?? o.commandmode).toLowerCase();
   const row: DeviceFileRow = {
     name: str(o.name), type: str(o.type), site: str(o.location ?? o.site),
-    network: (network === 'lte' ? 'LTE' : network === 'wifi' ? 'WiFi' : str(o.connectivity)) as 'WiFi' | 'LTE',
+    network: (network === 'lte' ? 'LTE' : network === 'wifi' ? 'WiFi' : str(o.connectivity ?? o.conn ?? o.network)) as 'WiFi' | 'LTE',
   };
-  const slug = str(o.deviceid ?? o.id);
+  const slug = str(o.deviceid ?? o.slug ?? o.id);
   if (slug) row.slug = slug;
   if (str(o.vendor)) row.vendor = str(o.vendor);
   const lat = num(o.latitude); const lng = num(o.longitude);
@@ -44,7 +44,16 @@ function toFileRow(o: Record<string, CellValue>): DeviceFileRow {
   return row;
 }
 
+/** JSON as this console or the client's prototype writes it: a list of devices, or an object with "devices". */
+function readJson(text: string): Record<string, CellValue>[] {
+  const v = JSON.parse(text) as unknown;
+  const list = Array.isArray(v) ? v : (v as { devices?: unknown } | null)?.devices;
+  if (!Array.isArray(list)) throw new SheetError(t('importJsonShape'));
+  return list.map((o) => Object.fromEntries(Object.entries((o ?? {}) as Record<string, unknown>).filter(([, x]) => x === null || typeof x !== 'object').map(([k, x]) => [k.toLowerCase().replace(/[^a-z]/g, ''), x as CellValue])));
+}
+
 export function ImportDevices() {
+  const [pasted, setPasted] = useState('');
   const [file, setFile] = useState<DeviceFile | null>(null);
   const [fileName, setFileName] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
@@ -58,15 +67,19 @@ export function ImportDevices() {
     const f = e.target.files?.[0];
     if (!f) return;
     setFileName(f.name);
+    await take(async () => (/\.json$/i.test(f.name) ? readJson(await f.text()) : rowsToObjects(await readTable(f))));
+  };
+  const paste = () => { setErrors([]); setResult(null); setFile(null); setFileName(''); void take(async () => readJson(pasted)); };
+  const take = async (read: () => Promise<Record<string, CellValue>[]>) => {
     try {
-      const rows = rowsToObjects(await readTable(f));
+      const rows = await read();
       if (!rows.length) { setErrors([t('importEmpty')]); return; }
       if (!('name' in rows[0]!) || !('type' in rows[0]!)) { setErrors([t('importNoHeader')]); return; }
       const parsed: DeviceFile = { format: 'kgp-console-devices', version: 1, devices: rows.map(toFileRow) };
       setFile(parsed);
       await check(parsed);
     } catch (err) {
-      setErrors([err instanceof SheetError ? err.message : t('importUnreadable')]);
+      setErrors([err instanceof SheetError ? err.message : err instanceof SyntaxError ? t('importJsonBad') : t('importUnreadable')]);
     }
   };
 
@@ -101,10 +114,15 @@ export function ImportDevices() {
       <section className="panel panel-body" style={{ display: 'grid', gap: 14 }}>
         <div className="field" style={{ maxWidth: 520 }}>
           <label htmlFor="imp-file">{t('chooseFile')}</label>
-          <input id="imp-file" className="input" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={(e) => void choose(e)} style={{ paddingTop: 9 }} aria-describedby="imp-h" />
+          <input id="imp-file" className="input" type="file" accept=".xlsx,.csv,.json,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={(e) => void choose(e)} style={{ paddingTop: 9 }} aria-describedby="imp-h" />
           <span className="hint" id="imp-h">{t('importColumns', { types: DEVICE_TYPE_KEYS.length })}</span>
           {fileName && <span className="hint mono">{fileName}</span>}
         </div>
+        <details className="paste-json"><summary>{t('importPaste')}</summary>
+          <div className="field"><label htmlFor="imp-json">{t('importPasteLabel')}</label>
+            <textarea id="imp-json" className="input mono" rows={7} spellCheck={false} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder={'[\n  {"type":"tank","name":"WEST-ZONE-TANK-02","location":"Bhimavaram","vendor":"AquaSense","conn":"WiFi"}\n]'} /></div>
+          <button className="btn" disabled={!pasted.trim() || Boolean(busy)} onClick={paste}>{t('importPasteCheck')}</button>
+        </details>
         <FormErrors errors={errors} />
         <div role="status" aria-live="polite">
           {busy === 'check' && <p>{t('checking')}</p>}

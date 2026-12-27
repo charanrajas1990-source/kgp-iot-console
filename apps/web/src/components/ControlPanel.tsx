@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { formatDateTime, type CommandDto, type CommandStatus, type ControlActionInfo, type ControlInfo, type Connectivity } from '@kgp/shared';
+import { formatDateTime, type CommandDto, type CommandStatus, type ControlActionInfo, type ControlInfo, type Connectivity, type DeviceMode } from '@kgp/shared';
 import { api, ApiError } from '../lib/api.ts';
 import { useLive, useNow } from '../lib/live.ts';
 import { useOffline } from '../lib/offline.ts';
@@ -20,7 +20,7 @@ export function CommandStatusText({ c, now }: { c: Pick<CommandDto, 'status' | '
   return <span className={cls}>{c.status === 'waiting' ? t('cmdWaitingFor', { s: left }) : t(WORD[c.status])}</span>;
 }
 
-export function ControlPanel({ deviceId, deviceName, typeLabel, conn }: { deviceId: string; deviceName: string; typeLabel: string; conn: Connectivity }) {
+export function ControlPanel({ deviceId, deviceName, typeLabel, conn, mode }: { deviceId: string; deviceName: string; typeLabel: string; conn: Connectivity; mode?: DeviceMode | undefined }) {
   const live = useLive();
   const now = useNow(1000);
   const { offline } = useOffline();
@@ -82,7 +82,7 @@ export function ControlPanel({ deviceId, deviceName, typeLabel, conn }: { device
                 const disabled = !a.allowed || Boolean(blocked) || Boolean(pending);
                 return (
                   <div key={a.action} className="control-btn">
-                    <button type="button" className={`btn ${a.action === 'reboot' ? '' : 'btn-control'}`} disabled={disabled} onClick={() => setPicked(a)} aria-describedby={a.why ? `why-${a.action}` : undefined}>
+                    <button type="button" className={`btn ${a.action === 'reboot' ? '' : 'btn-control'}`} {...(a.action === 'reboot' ? {} : { 'aria-pressed': mode === a.action })} disabled={disabled} onClick={() => setPicked(a)} aria-describedby={a.why ? `why-${a.action}` : undefined}>
                       <Icon name={a.action === 'on' ? 'play' : a.action === 'off' ? 'pause' : 'refresh'} /> {a.label}
                     </button>
                     {!a.why && a.action !== 'reboot' && <small>{t(a.action === 'auto' ? 'ctlAuto' : a.action === 'on' ? 'ctlOn' : 'ctlOff')}</small>}

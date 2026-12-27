@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { formatDateTime, type RetentionPlan, type Role, type SettingsDto, type SettingsInput } from '@kgp/shared';
+import { formatDateTime, istMonthKey, type RetentionPlan, type Role, type TariffDto, type SettingsDto, type SettingsInput } from '@kgp/shared';
 import { setOrg } from '../lib/org.ts';
 import type { StringKey } from '../lib/strings.ts';
 import { api, ApiError } from '../lib/api.ts';
 import { useMe } from '../lib/auth.tsx';
 import { t } from '../lib/strings.ts';
+import { tariffSummary } from '../components/BillingParts.tsx';
 import { FormErrors } from '../components/Dialog.tsx';
 import { useLoad } from '../lib/useLoad.ts';
 import { Flash, LoadError, Loading, PageHead } from './manage/common.tsx';
@@ -88,7 +89,7 @@ export function Settings() {
       </section>
       <BrokerForm s={s} onSaved={saved} />
       <KeepForm s={s} onSaved={saved} />
-      {me.features.billing && <SellerForm s={s} onSaved={saved} />}
+      {me.features.billing && <><TariffPanel /><SellerForm s={s} onSaved={saved} /></>}
       <section className="panel" style={{ marginTop: 16 }} aria-labelledby="st-more">
         <div className="panel-head"><h2 id="st-more">{t('setMore')}</h2></div>
         <div className="panel-body toolbar">
@@ -100,6 +101,19 @@ export function Settings() {
       </section>
       </div>
     </>
+  );
+}
+
+/** The tariff in force, as in the prototype's settings. It is changed on the Billing page, always from the 1st of a month. */
+function TariffPanel() {
+  const q = useLoad<{ tariffs: TariffDto[] }>('/tariffs');
+  const first = `${istMonthKey(new Date())}-01`;
+  const now = [...(q.data?.tariffs ?? [])].filter((x) => x.effectiveFrom <= first).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+  return (
+    <section className="panel" style={{ marginTop: 16 }} aria-labelledby="st-tariff">
+      <div className="panel-head"><h2 id="st-tariff">{t('stTariffTitle')}</h2><p>{t('stTariffText')}</p></div>
+      <div className="panel-body" style={{ display: 'grid', gap: 12, justifyItems: 'start' }}><p>{now ? tariffSummary(now) : '—'}</p><Link className="btn" to="/billing">{t('stTariffChange')}</Link></div>
+    </section>
   );
 }
 

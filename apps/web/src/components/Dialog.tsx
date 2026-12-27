@@ -4,8 +4,8 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
  * A modal dialog on the native <dialog> element: the browser keeps focus inside, Escape closes it,
  * and focus returns to the button that opened it.
  */
-export function Dialog({ open, title, onClose, children, footer, role = 'dialog' }: {
-  open: boolean; title: string; onClose: () => void; children: ReactNode; footer: ReactNode; role?: 'dialog' | 'alertdialog';
+export function Dialog({ open, title, onClose, children, footer, role = 'dialog', className = '' }: {
+  open: boolean; title: string; onClose: () => void; children: ReactNode; footer: ReactNode; role?: 'dialog' | 'alertdialog'; className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -19,7 +19,7 @@ export function Dialog({ open, title, onClose, children, footer, role = 'dialog'
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} className="dialog" role={role} aria-labelledby={`${id}-t`} onClose={() => { if (wanted.current) onClose(); }} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+    <dialog ref={ref} className={`dialog ${className}`} role={role} aria-labelledby={`${id}-t`} onClose={() => { if (wanted.current) onClose(); }} onCancel={(e) => { e.preventDefault(); onClose(); }}>
       {open && (
         <>
           <div className="dialog-head"><h2 id={`${id}-t`}>{title}</h2></div>

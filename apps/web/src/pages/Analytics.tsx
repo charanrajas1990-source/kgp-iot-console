@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
 import { DEVICE_TYPES, formatNumber, typePicture, type DailySeries, type DeviceComparison, type ReadingsResponse, type FleetDevice, type FleetMix, type FleetResponse } from '@kgp/shared';
 import { SiteSelect } from '../components/BillingParts.tsx';
+import { DeviceTable } from '../components/DeviceTable.tsx';
 import { DailyChart } from '../components/DailyChart.tsx';
 import { HistoryChart } from '../components/HistoryChart.tsx';
 import { StateSymbol } from '../components/Icon.tsx';
@@ -31,8 +31,7 @@ export function Analytics() {
   const [sites, setSites] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => { api<FleetResponse>('GET', '/fleet?pageSize=1').then((r) => setSites(r.sites)).catch(() => undefined); }, []);
   const all = useAllDevices();
-  const [days, setDays] = useState<Days>(7);
-  const table = useLoad<DeviceComparison>(`/analytics/devices?days=${days}`);
+  const table = useLoad<DeviceComparison>('/analytics/devices?days=7');
   return (
     <>
       <PageHead title={t('analyticsTitle')} lede={t('analyticsLede')} />
@@ -42,7 +41,7 @@ export function Analytics() {
       <MixPanel />
       <TypesPanel all={all ?? []} />
       <EnergyPanel sites={sites} />
-      <TablePanel table={table.data} days={days} setDays={setDays} />
+      <DeviceTable title={t('anTable')} />
       <ComparePanel />
     </>
   );
@@ -107,33 +106,6 @@ function TypesPanel({ all }: { all: Shown[] }) {
             <b className="num" aria-hidden>{r.online} / {r.n}</b><span className="sr-only">{words}</span></li>
         );
       })}</ul>
-    </section>
-  );
-}
-
-/** Every device side by side: average, lowest, highest, uptime and alerts (scope DSH-09). */
-function TablePanel({ table, days, setDays }: { table: DeviceComparison | null; days: Days; setDays: (d: Days) => void }) {
-  const [page, setPage] = useState(1);
-  const rows = table?.devices ?? [];
-  const pages = Math.max(1, Math.ceil(rows.length / 25));
-  const at = Math.min(page, pages);
-  const n = (v: number | null, d: number, u: string) => (v === null ? '—' : `${formatNumber(v, d)}${u ? ` ${u}` : ''}`);
-  return (
-    <section className="panel" style={{ marginTop: 16 }} aria-labelledby="an-table">
-      <div className="panel-head"><div><h2 id="an-table">{t('anTable')}</h2><p>{t('anTableText', { n: days })}</p></div><DaysSeg value={days} onChange={setDays} label={t('anTable')} /></div>
-      {!table ? <Loading /> : rows.length === 0 ? <p className="panel-body muted">{t('analyticsNoData')}</p> : (
-        <table className="ltable">
-          <caption className="sr-only">{t('anTable')}</caption>
-          <thead><tr><th scope="col">{t('colDevice')}</th><th scope="col">{t('analyticsCompareReading')}</th><th scope="col" className="n">{t('anAvg')}</th><th scope="col" className="n">{t('anMin')}</th><th scope="col" className="n">{t('anMax')}</th><th scope="col" className="n">{t('anUp')}</th><th scope="col" className="n">{t('anAlerts')}</th></tr></thead>
-          <tbody>{rows.slice((at - 1) * 25, at * 25).map((r) => (
-            <tr key={r.id}><td className="primary-cell"><Link to={`/devices/${r.id}`}>{r.name}</Link><small style={{ fontFamily: 'inherit' }}><TypeName type={r.typeKey} label={DEVICE_TYPES[r.typeKey]?.label ?? r.typeKey} />, {r.siteName}</small></td>
-              <td data-label={t('analyticsCompareReading')}>{r.label}</td>
-              <td data-label={t('anAvg')} className="n">{n(r.avg, r.decimals, r.unit)}</td><td data-label={t('anMin')} className="n">{n(r.min, r.decimals, r.unit)}</td><td data-label={t('anMax')} className="n">{n(r.max, r.decimals, r.unit)}</td>
-              <td data-label={t('anUp')} className="n">{n(r.uptime, 1, '%')}</td><td data-label={t('anAlerts')} className="n">{r.alerts}</td></tr>
-          ))}</tbody>
-        </table>
-      )}
-      {pages > 1 && <div className="pager"><button className="btn" disabled={at <= 1} onClick={() => setPage(at - 1)}>{t('prev')}</button><span className="num">{t('pageOf', { page: at, pages })}</span><button className="btn" disabled={at >= pages} onClick={() => setPage(at + 1)}>{t('next')}</button></div>}
     </section>
   );
 }

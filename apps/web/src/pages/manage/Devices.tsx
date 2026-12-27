@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { DEVICE_TYPES, formatAgo, formatDateTime, getType, type ApprovalDto, type DeviceAdmin, type DeviceFile } from '@kgp/shared';
+import { can, DEVICE_TYPES, formatAgo, formatDateTime, getType, type ApprovalDto, type CommandDto, type DeviceAdmin, type DeviceFile } from '@kgp/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { TypeName } from '../../components/Picture.tsx';
@@ -10,7 +10,11 @@ import { useNow } from '../../lib/live.ts';
 import { useApprovalSent } from '../../lib/approvals.ts';
 import { t } from '../../lib/strings.ts';
 import { useLoad } from '../../lib/useLoad.ts';
-import { modeWord } from '../../lib/device.ts';
+import { RebootMany } from '../../components/RebootMany.tsx';
+import { StateTag } from '../../components/StateTag.tsx';
+import { useMe } from '../../lib/auth.tsx';
+import { useAllDevices } from '../../lib/fleet.ts';
+import { formatValue, modeWord } from '../../lib/device.ts';
 import { Flash, LoadError, Loading, PageHead } from './common.tsx';
 import { DEVICE_COLUMNS, deviceRowCells } from './ImportDevices.tsx';
 
@@ -31,6 +35,13 @@ export function ManageDevices() {
   const [page, setPage] = useState(1);
   const [exportError, setExportError] = useState('');
   const [deleting, setDeleting] = useState<DeviceAdmin | null>(null);
+  const [rebooting, setRebooting] = useState<DeviceAdmin | null>(null);
+  const me = useMe();
+  // The live picture of the same devices: state and main reading.
+  const liveAll = useAllDevices();
+  const byId = useMemo(() => new Map((liveAll ?? []).map((s) => [s.device.id, s])), [liveAll]);
+  const seen = (id: string) => byId.get(id);
+  const mainReading = (id: string) => { const s = byId.get(id); const v = s?.type && formatValue(s.type, s.type.primary, s.values[s.type.primary]); return v ? `${v.text}${v.unit ? ` ${v.unit}` : ''}` : '—'; };
   const [done, setDone] = useState('');
   const sent = useApprovalSent();
 
@@ -69,6 +80,7 @@ export function ManageDevices() {
         actions={<>
           <Link className="btn btn-primary" to="/manage/devices/new"><Icon name="plus" /> {t('addDevice')}</Link>
           <Link className="btn" to="/manage/devices/import"><Icon name="upload" /> {t('importDevices')}</Link>
+          {me.features.reboot && can(me, 'bulkCommands') && <RebootMany sites={sites.map(([id, name]) => ({ id, name }))} />}
           <button className="btn" onClick={() => void doExport('xlsx')} disabled={!data || all.length === 0}><Icon name="download" /> {t('exportExcel')}</button>
           <button className="btn" onClick={() => void doExport('csv')} disabled={!data || all.length === 0}><Icon name="download" /> {t('exportCsv')}</button>
         </>}
@@ -127,7 +139,7 @@ export function ManageDevices() {
               <caption className="sr-only">{t('devicesManageTitle')}, {rows.length}</caption>
               <thead><tr>
                 <th scope="col">{t('colDevice')}</th><th scope="col">{t('colType')}</th><th scope="col">{t('colSite')}</th>
-                <th scope="col">{t('colNetwork')}</th><th scope="col">{t('colMode')}</th><th scope="col">{t('colFirmware')}</th><th scope="col" className="n">{t('colInterval')}</th><th scope="col">{t('colCommands')}</th>
+                <th scope="col">{t('colNetwork')}</th><th scope="col">{t('colMode')}</th><th scope="col">{t('colFirmware')}</th><th scope="col">{t('colNowReading')}</th><th scope="col" className="n">{t('colInterval')}</th>
                 <th scope="col">{t('colStatus')}</th><th scope="col"><span className="sr-only">{t('edit')}</span></th>
               </tr></thead>
               <tbody>
@@ -143,14 +155,15 @@ export function ManageDevices() {
                     <td data-label={t('colNetwork')}>{d.network === 'WiFi' ? t('annWifi') : t('annLte')}</td>
                     <td data-label={t('colMode')}>{getType(d.typeKey)?.controllable ? modeWord(d.mode) : <span className="muted">—</span>}</td>
                     <td data-label={t('colFirmware')} className="mono">{d.info?.firmware ?? <span className="muted">—</span>}{d.info?.updateTo && <small>{t('upAvailable', { v: d.info.updateTo })}</small>}</td>
+                    <td data-label={t('colNowReading')} className="num">{mainReading(d.id)}</td>
                     <td data-label={t('colInterval')} className="n">{t('seconds', { n: d.expectedIntervalSec })}</td>
-                    <td data-label={t('colCommands')}>{getType(d.typeKey)?.controllable === false ? <span className="muted">{t('monitoringShort')}</span> : d.commandMode === 'json' ? t('cmdJson') : t('cmdLegacy')}</td>
                     <td data-label={t('colStatus')}>
                       {d.archivedAt
                         ? <span title={formatDateTime(d.archivedAt)}>{t('statusArchived')}</span>
-                        : <>{t('statusActive')}<small className="mono">{d.lastSeenAt ? formatAgo(d.lastSeenAt, now) : t('stNever')}</small></>}
+                        : <>{seen(d.id) ? <StateTag s={seen(d.id)!} /> : t('statusActive')}<small className="mono">{d.lastSeenAt ? formatAgo(d.lastSeenAt, now) : t('stNever')}</small></>}
                     </td>
                     <td className="actions">
+                      {!d.archivedAt && d.capabilities.reboot && me.features.reboot && can(me, 'reboot') && <button className="btn" disabled={seen(d.id)?.conn !== 'online'} title={seen(d.id)?.conn === 'online' ? undefined : t('rebootNeedsOnline')} onClick={() => setRebooting(d)} aria-label={`${t('rebootOne')}: ${d.name}`}><Icon name="refresh" size={16} /> {t('rebootOne')}</button>}
                       <Link className="btn" to={`/manage/devices/${d.id}/edit`} aria-label={`${t('edit')} ${d.name}`}>{t('edit')}</Link>
                       {d.deletable && <button className="btn" onClick={() => setDeleting(d)} aria-label={`${t('deleteDevice')}: ${d.name}`}>{t('deleteDevice')}</button>}
                     </td>
@@ -168,6 +181,13 @@ export function ManageDevices() {
           )}
         </section>
       )}
+      <ConfirmDialog open={Boolean(rebooting)} title={t('sendTitle', { label: t('rebootOne'), name: rebooting?.name ?? '' })} action={t('rebootOne')}
+        body={<p style={{ margin: 0 }}>{t('rebootOneBody')}</p>} onClose={() => setRebooting(null)}
+        onConfirm={async (c) => {
+          const r = await api<{ command: CommandDto }>('POST', `/devices/${rebooting!.id}/commands`, { action: 'reboot', reason: c.reason, password: c.password });
+          setDone(r.command.status === 'failed' ? `${rebooting!.name}: ${r.command.detail ?? t('cmdFailed')}` : t('rebootOneSent', { name: rebooting!.name }));
+          setRebooting(null);
+        }} />
       <ConfirmDialog open={Boolean(deleting)} danger title={t('deleteTitle', { name: deleting?.name ?? '' })} action={t('deleteDevice')}
         body={<p style={{ margin: 0 }}>{t('deleteBody', { id: deleting?.slug ?? '' })}</p>}
         onClose={() => setDeleting(null)}

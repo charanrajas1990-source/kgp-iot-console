@@ -7,6 +7,7 @@ import {
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { TypeName } from '../components/Picture.tsx';
 import { useAllDevices } from '../lib/fleet.ts';
+import { Icon } from '../components/Icon.tsx';
 import { FormErrors } from '../components/Dialog.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { useApprovalSent } from '../lib/approvals.ts';
@@ -76,12 +77,14 @@ function DeviceVersions({ firmware }: { firmware: FirmwareDto[] }) {
   const latest = new Map(firmware.filter((f) => f.latest).map((f) => [f.typeKey, f]));
   const rows = (all ?? []).filter((s) => s.device.info?.firmware || latest.has(s.device.typeKey))
     .sort((a, b) => Number(Boolean(b.device.info?.updateTo)) - Number(Boolean(a.device.info?.updateTo)) || a.device.name.localeCompare(b.device.name));
+  const older = [...latest.values()].map((f) => [f, rows.filter((s) => s.device.typeKey === f.typeKey && s.device.info?.updateTo && !s.device.info.updateStage).length] as const).filter(([, n]) => n > 1);
   const [page, setPage] = useState(1);
   const pages = Math.max(1, Math.ceil(rows.length / 25));
   const at = Math.min(page, pages);
   return (
     <section className="panel" aria-labelledby="od-t">
-      <div className="panel-head"><h2 id="od-t">{t('odTitle')}</h2><p>{t('odText')}</p></div>
+      <div className="panel-head"><div><h2 id="od-t">{t('odTitle')}</h2><p>{t('odText')}</p></div>
+        {older.length > 0 && <div className="toolbar">{older.map(([f, n]) => <Link key={f.id} className="btn btn-primary" to={`/updates/new/${f.id}?older=1`}><Icon name="upload" /> {t('odAllType', { type: f.typeLabel, n })}</Link>)}</div>}</div>
       {!all ? <Loading /> : rows.length === 0 ? <p className="panel-body muted">{t('odNone')}</p> : (
         <table className="ltable">
           <caption className="sr-only">{t('odTitle')}</caption>
@@ -184,8 +187,13 @@ export function PushUpdate() {
   const [asking, setAsking] = useState(false);
   const sent = useApprovalSent();
   const [params] = useSearchParams();
-  // Opened from one device's row: that device is already chosen.
+  // Opened from one device's row, or from "update all older ones": those are already chosen.
   const from = params.get('device');
+  const wantOlder = params.get('older') === '1';
+  const version = fw.data?.firmware.find((x) => x.id === id)?.version;
+  useEffect(() => {
+    if (wantOlder && data && version) setChosen((c) => (c.size ? c : new Set(data.devices.filter((d) => !d.busy && d.version && compareVersions(d.version, version) < 0).map((d) => d.id))));
+  }, [wantOlder, data, version]);
   useEffect(() => { if (from && data?.devices.some((d) => d.id === from && !d.busy)) setChosen((c) => (c.size ? c : new Set([from]))); }, [from, data]);
   if (error) return <LoadError error={error} onRetry={reload} />;
   const f = fw.data?.firmware.find((x) => x.id === id);
