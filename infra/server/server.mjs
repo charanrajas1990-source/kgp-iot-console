@@ -1,9 +1,10 @@
 // The console's own server in AWS, step by step. Every step is a command a person runs; docs/SERVER.md explains them.
-//   pnpm --filter @kgp/infra server init|diff|deploy|secrets|release|status     (with AWS_PROFILE set)
-// Changes in AWS: deploy (after showing the list and asking), secrets, release. The others only read.
+//   pnpm --filter @kgp/infra server init|diff|deploy|secrets|link|release|status     (with AWS_PROFILE set)
+// Changes in AWS: deploy (after showing the list and asking), secrets, link, release. The others only read.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
@@ -14,8 +15,8 @@ const FILE = join(infra, 'server.local.json');
 const NAME = 'kgp-console-server';
 const REGION = 'ap-south-1';
 const stop = (m) => { console.error(`\n${m}`); process.exit(1); };
-const aws = (args, input) => {
-  const r = spawnSync('aws', [...args, '--region', REGION, '--output', 'json'], { encoding: 'utf8', input });
+const aws = (args) => {
+  const r = spawnSync('aws', [...args, '--region', REGION, '--output', 'json'], { encoding: 'utf8' });
   if (r.error) stop('The AWS command line tool (aws) is not installed.');
   if (r.status !== 0) stop(`AWS said: ${r.stderr.trim()}`);
   return r.stdout.trim() ? JSON.parse(r.stdout) : {};
@@ -35,6 +36,20 @@ const askHidden = (q) => new Promise((ok) => {
   process.stdin.on('data', on);
 });
 
+/** What is wrong with a pasted database address, without repeating any of it. */
+export function addressProblem(v) {
+  if (!v) return 'nothing was pasted.';
+  if (!/^postgres(ql)?:\/\//.test(v)) return 'it must start with postgresql:// (copy the whole address, not only the password).';
+  if (/YOUR-PASSWORD/i.test(v)) return 'it still says YOUR-PASSWORD. Put the real database password there.';
+  if (/\s/.test(v)) return 'there is a space or a line break in it.';
+  const m = /^postgres(?:ql)?:\/\/([^:@/]+):(.+)@([^@/:]+):(\d+)\/(.+)$/.exec(v);
+  if (!m) return 'a part is missing. It must look like postgresql://name:password@address:6543/postgres.';
+  if (/[@/?#[\]:]/.test(m[2])) return 'the password has a special sign (such as @ / ? # :) that must be written in its coded form, for example %40 for @.';
+  if (/\.supabase\.com$/.test(m[3]) && m[4] !== '6543') return 'this is not the Transaction pooler address (its number is 6543).';
+  if (/^db\..*\.supabase\.co$/.test(m[3])) return 'this is the direct address. Choose Transaction pooler.';
+  return '';
+}
+
 /** Whose account this is. Stops for the root sign-in, and when the account is not the one chosen at the start. */
 function account(saved) {
   const me = aws(['sts', 'get-caller-identity']);
@@ -46,6 +61,20 @@ function account(saved) {
 const settings = () => (existsSync(FILE) ? JSON.parse(readFileSync(FILE, 'utf8')) : stop('Run "init" first.'));
 const cdk = (s, ...args) => spawnSync('npx', ['cdk', ...args, '--app', 'npx tsx src/server-app.ts', '-o', 'cdk.out/server'], { cwd: infra, stdio: 'inherit', env: { ...process.env, CDK_DEFAULT_ACCOUNT: s.account, AWS_REGION: REGION } }).status;
 const outputs = () => Object.fromEntries(aws(['cloudformation', 'describe-stacks', '--stack-name', NAME]).Stacks[0].Outputs.map((o) => [o.OutputKey, o.OutputValue]));
+
+/**
+ * Saves one secret, encrypted. Other programs can read a command line, so the value goes to aws in a file that only
+ * this user can open and that is removed at once, also when something fails.
+ */
+const save = (name, value) => {
+  const dir = mkdtempSync(join(tmpdir(), 'kgp-'));
+  const gone = () => rmSync(dir, { recursive: true, force: true });
+  process.once('exit', gone);
+  writeFileSync(join(dir, 'v'), JSON.stringify({ Name: `/${NAME}/${name}`, Value: value, Type: 'SecureString', Overwrite: true }), { mode: 0o600 });
+  aws(['ssm', 'put-parameter', '--cli-input-json', `file://${join(dir, 'v')}`]);
+  gone();
+  console.log(`${name} saved, encrypted, in AWS`);
+};
 
 const steps = {
   async init() {
@@ -72,17 +101,25 @@ const steps = {
   },
   async secrets() {
     const s = settings(); account(s);
-    const db = await askHidden('Database address (Supabase, Transaction pooler). It stays invisible: ');
-    if (!/^postgres(ql)?:\/\/[^:@\s]+:[^@\s[\]]+@[^@\s]+:\d+\/\S+$/.test(db)) stop('That is not a complete database address. Nothing was saved.');
-    const verify = randomBytes(32).toString('hex');
-    for (const [name, value] of [['DATABASE_URL', db], ['ORIGIN_VERIFY', verify]]) {
-      // Through standard input, so that the value is never on a command line.
-      aws(['ssm', 'put-parameter', '--cli-input-json', 'file:///dev/stdin'], JSON.stringify({ Name: `/${NAME}/${name}`, Value: value, Type: 'SecureString', Overwrite: true }));
-      console.log(`${name} saved, encrypted, in AWS`);
+    let db;
+    for (;;) {
+      db = (await askHidden('Paste the database address (Supabase, Transaction pooler) and press Enter. It stays invisible: ')).replace(/^["'\s]+|["'\s]+$/g, '').replace(/:\[([^\]]*)\]@/, ':$1@');
+      const wrong = addressProblem(db);
+      if (!wrong) break;
+      console.log(`Not saved: ${wrong} Try again, or press Ctrl+C to stop.\n`);
     }
+    console.log('The address looks complete.');
+    save('DATABASE_URL', db);
+    console.log('\nDone. You can close this tab.');
+  },
+  /** The secret between the website and the server: made here, saved on both sides, never shown. */
+  async link() {
+    const s = settings(); account(s);
+    const verify = randomBytes(32).toString('hex');
+    save('ORIGIN_VERIFY', verify);
     // Another name than on the server: with ORIGIN_VERIFY the API that still runs on Vercel would refuse to start.
     const v = spawnSync('vercel', ['env', 'add', 'API_BACKEND_SECRET', 'production', '--force', '--sensitive'], { cwd: join(infra, '..'), input: verify, encoding: 'utf8' });
-    if (v.status !== 0) stop('API_BACKEND_SECRET could not be saved at Vercel. Sign in with "vercel login" and run "secrets" again.');
+    if (v.status !== 0) stop('API_BACKEND_SECRET could not be saved at Vercel. Sign in with "vercel login" and run "link" again.');
     console.log('The same value saved at Vercel as API_BACKEND_SECRET. If the server is already in use: run "release", then deploy the website again.');
   },
   async release() {
@@ -110,6 +147,8 @@ const steps = {
     console.log(r instanceof Error ? `The API cannot be reached: ${r.cause?.code ?? r.message}` : `API: ${r.status} ${await r.text()}`);
   },
 };
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
 const step = steps[process.argv[2]];
-if (!step) stop('Which step? init, diff, deploy, secrets, release or status');
+if (!step) stop('Which step? init, diff, deploy, secrets, link, release or status');
 await step();
+}

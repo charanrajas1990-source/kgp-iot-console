@@ -9,7 +9,7 @@ people  ──live updates, wss────────────────�
 devices ──encrypted MQTT, port 8883, own password──────────▶ mqtt.…  ┘
 ```
 
-**Nothing here has been created in AWS yet.** Only `deploy`, `secrets` and `release` below change anything there, and a
+**Nothing here has been created in AWS yet.** Only `deploy`, `secrets`, `link` and `release` below change anything there, and a
 person runs them, after the owner has seen and approved the list that `diff` prints.
 
 `docs/DEPLOY.md` describes the earlier design (AWS IoT Core and Lambda). Use one of the two, not both.
@@ -48,8 +48,8 @@ Set `AWS_PROFILE` to the client's profile, and use `pnpm --filter @kgp/infra ser
 2. `diff` prints everything that would be created. Creates nothing. **Show this to the owner.**
 3. `deploy` prints the list again, asks, and creates it. Then add the two domain settings it names, and confirm the
    alarm email that AWS sends. Alarms are sent until step 5 is done: that is right, nothing runs yet.
-4. `secrets` asks for the database address (invisible; the same one Vercel has) and saves it encrypted in AWS. It also
-   makes the secret between the website and the server and saves it on both sides.
+4. `secrets` asks for the database address (invisible; the same one Vercel has) and saves it encrypted in AWS.
+   `link` makes the secret between the website and the server and saves it on both sides (at Vercel: `API_BACKEND_SECRET`).
 5. When the two names point to the server (`dig +short api.…`), `release` builds, uploads and installs. It waits until
    API, broker, receiver and database are all healthy.
 6. `status` shows the alarms and the health of the API.
