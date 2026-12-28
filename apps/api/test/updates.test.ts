@@ -92,6 +92,8 @@ describe('pushing', () => {
     expect((await stage()).stage).toBe('starting');
     await status('m-1', { commandId: m.commandId, stage: 'downloading', progress: 40 });
     expect(await stage()).toMatchObject({ stage: 'downloading', progress: 40 });
+    const all = (await admin.client.req('GET', '/api/network')).json.sites.flatMap((s: any) => s.stops);
+    expect(all.find((d: any) => d.id === 'm1').info).toMatchObject({ updateStage: 'downloading', updateProgress: 40 });
     await status('m-1', { commandId: m.commandId, stage: 'installing' });
     expect((await fetch(h.apiUrl + path)).status).toBe(404); // used up
     expect((await admin.client.req('POST', `/api/updates/${id}/release`, { confirm: confirm() })).status).toBe(409);

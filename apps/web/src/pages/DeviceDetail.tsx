@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
-import { can, DEVICE_PASSWORD_MAX, DEVICE_PASSWORD_MIN, devicePasswordProblem, formatAgo, formatDateTime, formatTime, periodText, secondsText, type ScheduleListDto, telemetryTopic, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
+import { can, DEVICE_PASSWORD_MAX, DEVICE_PASSWORD_MIN, devicePasswordProblem, formatAgo, formatDateTime, formatTime, periodText, secondsText, type ScheduleListDto, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
 import { HistoryChart } from '../components/HistoryChart.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Instrument } from '../components/instruments/Instruments.tsx';
@@ -89,7 +89,6 @@ export function DeviceDetail() {
             {type.controllable && <span className="mode-chip">{t('colMode')}: <b>{modeWord(device.mode)}</b></span>}
             {device.simulated && <span className="tag tag-sim">{t('simulated')}</span>}
           </div>
-          <div className="topic-line" style={{ marginTop: 6 }}>{t('topic')} {telemetryTopic(device.slug).split('/').map((part, i) => <span key={i}>{i > 0 && <>/<wbr /></>}{part}</span>)}</div>
           </div>
         </div>
         <div className="dev-status" aria-live="polite">

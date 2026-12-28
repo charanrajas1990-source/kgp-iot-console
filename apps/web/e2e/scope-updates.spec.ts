@@ -24,6 +24,26 @@ test('firmware: upload, ask to send, approve from the bell, follow it to "Update
   await noSideScroll(page);
   await shot(page, info, 'scope-updates');
 
+  // the client's prototype: every device with a label and Push, and one button for all that can be updated
+  const motor = page.getByRole('region', { name: 'Devices and their versions' }).getByRole('row').filter({ hasText: 'BOREWELL-MOTOR-01' });
+  await expect(motor).toContainText('Update available');
+  await expect(motor.getByRole('link', { name: /^Update BOREWELL-MOTOR-01 to/ })).toBeVisible();
+  const asked: { firmwareId: string; target: { deviceIds: string[] } }[] = [];
+  await page.route('**/api/updates', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); asked.push(r.request().postDataJSON()); await r.fulfill({ status: 201, json: { approval: { id: 'apr_test' } } }); });
+  await page.getByRole('button', { name: 'Push update to all eligible' }).click();
+  const all = page.getByRole('alertdialog');
+  await expect(all.getByText('Motor Controller')).toBeVisible();
+  await noSideScroll(page);
+  await shot(page, info, 'scope-push-all');
+  await all.getByLabel('Reason').fill('New version for all');
+  await all.getByLabel('Your password').fill(testUser().password);
+  await all.getByRole('button', { name: /^Push to devices/ }).click();
+  await expect(page.getByText(/^Requests sent for approval: 1/)).toBeVisible();
+  expect(asked).toHaveLength(1);
+  expect(asked[0]!.firmwareId).toMatch(/^motor/);
+  expect(asked[0]!.target.deviceIds.length).toBeGreaterThan(0);
+  await page.unroute('**/api/updates');
+
   await page.getByRole('link', { name: `Send Motor Controller ${version} to devices` }).click();
   await page.getByRole('checkbox', { name: /BOREWELL-MOTOR-01/ }).check();
   await noSideScroll(page);
@@ -52,6 +72,14 @@ test('firmware: upload, ask to send, approve from the bell, follow it to "Update
   const row = p.getByRole('row').filter({ hasText: 'BOREWELL-MOTOR-01' });
   await expect(row).toContainText(/Downloading|Installing/, { timeout: 15_000 });
   await shot(p, info, 'scope-update-running');
+  // the client's prototype: progress beside each device's version
+  const list = await ctx.newPage();
+  await list.goto('/updates');
+  await expect(list.getByRole('heading', { name: 'OTA firmware updates' })).toBeVisible();
+  await expect(list.getByRole('progressbar', { name: /BOREWELL-MOTOR-01/ })).toBeVisible();
+  await noSideScroll(list);
+  await shot(list, info, 'scope-updates-progress');
+  await list.close();
   await expect(row).toContainText('Updated', { timeout: 40_000 });
   await ctx.close();
 

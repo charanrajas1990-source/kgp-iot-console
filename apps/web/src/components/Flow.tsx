@@ -17,25 +17,7 @@ function Flow({ nodes, moving }: { nodes: Node[]; moving: boolean }) {
   );
 }
 
-/** The client's prototype, "How your fleet connects", with real counts. */
-export function FleetFlow({ all }: { all: Shown[] }) {
-  const online = all.filter((s) => s.conn === 'online').length;
-  const net = (n: string) => t('flowDevices', { n: all.filter((s) => s.device.network === n).length });
-  return (
-    <section className="panel flow-panel" aria-labelledby="flow-t">
-      <div className="panel-head"><h2 id="flow-t">{t('flowTitle')}</h2><p>{t('flowText')}</p></div>
-      <Flow moving={online > 0} nodes={[
-        { picture: '📟', label: t('flowSensors'), sub: t('flowDevices', { n: all.length }) },
-        { picture: '📶', label: t('annWifi'), sub: net('WiFi') },
-        { picture: '📡', label: t('annLte'), sub: net('LTE') },
-        { picture: '☁️', label: t('flowBroker'), sub: online ? t('flowReceiving', { n: online }) : t('flowWaiting') },
-        { picture: '🧮', label: t('flowConsole'), sub: t('flowConsoleSub') },
-      ]} />
-    </section>
-  );
-}
-
-/** The same for one device. */
+/** The way of one device's readings, on its page. */
 export function DeviceFlow({ d, s }: { d: FleetDevice; s: Shown }) {
   const on = s.conn === 'online';
   const net = d.network === 'WiFi' ? t('annWifi') : t('annLte');

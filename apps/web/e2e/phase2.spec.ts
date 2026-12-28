@@ -67,7 +67,7 @@ test('users: add a Viewer who must set a password, and who sees no admin screens
   const email = `viewer-${info.project.name}-${Date.now().toString(36)}@kgp.test`;
   await page.goto('/');
   await nav(page, 'Users');
-  await expect(page.getByRole('heading', { name: 'Users and roles' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Users & Roles' })).toBeVisible();
   await page.getByRole('button', { name: 'Add user' }).click();
   const form = page.getByRole('dialog');
   await form.getByLabel('Name').fill('Test Viewer');

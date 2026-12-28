@@ -16,10 +16,10 @@ export async function newestFirmware(stores: Stores): Promise<Map<string, string
   return kept.map;
 }
 /** Adds `updateTo` when the library has a newer version than the device reports (OTA-10). */
-export function withUpdateFlag(info: DeviceInfo | undefined, latest: string | undefined, stage?: DeviceInfo['updateStage']): DeviceInfo | undefined {
+export function withUpdateFlag(info: DeviceInfo | undefined, latest: string | undefined, stage?: DeviceInfo['updateStage'], progress?: number): DeviceInfo | undefined {
   if (!info && !latest && !stage) return undefined;
   return {
-    ...info, ...(latest ? { latest } : {}), ...(stage ? { updateStage: stage } : {}),
+    ...info, ...(latest ? { latest } : {}), ...(stage ? { updateStage: stage, ...(progress !== undefined ? { updateProgress: progress } : {}) } : {}),
     ...(info?.firmware && latest && compareVersions(latest, info.firmware) > 0 ? { updateTo: latest } : {}),
   };
 }

@@ -3,7 +3,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { can, DEVICE_TYPES, getType, type FleetResponse } from '@kgp/shared';
 import { RebootMany } from '../components/RebootMany.tsx';
 import { useMe } from '../lib/auth.tsx';
-import { FleetFlow } from '../components/Flow.tsx';
 import { TypeChips } from '../components/TypeChips.tsx';
 import type { NetworkSite } from '../lib/fleet.ts';
 import { Icon, StateSymbol } from '../components/Icon.tsx';
@@ -130,7 +129,7 @@ export function Overview() {
       ) : isNew ? <BuildTown sites={fleet?.sites.length ?? network_?.length ?? 0} /> : (
         <>
           {network_ ? (
-            <><FleetFlow all={all} /><TypeChips all={all} type={type} onType={(k) => setParam('type', k)} /></>
+            <TypeChips all={all} type={type} onType={(k) => setParam('type', k)} />
           ) : (
             <div className="panel panel-body" aria-busy="true"><div className="skeleton" style={{ height: 180 }} /></div>
           )}

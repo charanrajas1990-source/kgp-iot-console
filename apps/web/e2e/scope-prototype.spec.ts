@@ -4,9 +4,9 @@ import { shot } from './helpers.ts';
 /** The panels taken over from the client's newer prototype. */
 const fits = (page: import('@playwright/test').Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
-test('the overview shows how the fleet connects, and no line diagram', async ({ page }, info) => {
+test('the overview has no fleet flow and no line diagram', async ({ page }, info) => {
   await page.goto('/');
-  await expect(page.locator('.flow li')).toHaveCount(5);
+  await expect(page.locator('.flow li')).toHaveCount(0); // taken off the overview, kept on a device's page
   await expect(page.locator('.station, .lane')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Sign out/ })).toBeInViewport();
   expect(await fits(page)).toBeLessThanOrEqual(0);

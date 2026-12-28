@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   compareVersions, DEVICE_TYPES, FIRMWARE_MAX_BYTES, formatDateTime, OPEN_STAGES, UPDATE_WAIT,
-  type ApprovalDto, type Confirmation, type FirmwareDto, type UpdateCandidate, type UpdateDeviceDto, type UpdateJobDto, type UpdateStage,
+  type ApprovalDto, type Confirmation, type FirmwareDto, type FleetDevice, type UpdateCandidate, type UpdateDeviceDto, type UpdateJobDto, type UpdateStage,
 } from '@kgp/shared';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { TypeName } from '../components/Picture.tsx';
@@ -71,34 +71,91 @@ const jobState = (j: UpdateJobDto) => {
   return open ? t('upRunning', { n: open }) : j.counts.held ? t('upHeld', { n: j.counts.held }) : t('upEnded');
 };
 
+const ver = (v: string | undefined) => (v ? (/^\d/.test(v) ? `v${v}` : v) : '—');
+
+/** The state of a device's version in one label, as in the client's prototype. */
+function VersionState({ d, uploaded }: { d: FleetDevice; uploaded: boolean }) {
+  const i = d.info;
+  if (i?.updateStage) return <b>{stageText(i.updateStage)}</b>;
+  if (d.alert?.kind === 'update') return <>{d.alert.text}</>;
+  if (i?.updateTo) return <span className="ver ver-old"><Icon name="upload" size={16} /> {t('odAvailable')}</span>;
+  if (!i?.firmware) return <span className="muted">{t('odNotReported')}</span>;
+  return uploaded ? <span className="ver ver-ok"><Icon name="tick" size={16} /> {t('infoUpdateNone')}</span> : <span className="muted">{t('odNoFile')}</span>;
+}
+
+/** Newest version to every device that has an older one. Each type has its own file, so it becomes one request for each type. */
+function PushAll({ firmware, onClose, onSent }: { firmware: FirmwareDto[]; onClose: () => void; onSent: (text: string) => void }) {
+  const [plan, setPlan] = useState<{ f: FirmwareDto; ids: string[] }[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [done] = useState(() => new Set<string>()); // after an error only the rest is sent again
+  useEffect(() => {
+    let alive = true;
+    Promise.all(firmware.filter((f) => f.latest).map(async (f) => {
+      const r = await api<{ devices: UpdateCandidate[] }>('GET', `/firmware/${f.id}/devices`);
+      return { f, ids: r.devices.filter((d) => !d.busy && d.version && compareVersions(d.version, f.version) < 0).map((d) => d.id) };
+    })).then((l) => { if (alive) setPlan(l.filter((x) => x.ids.length)); }, () => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const n = plan?.reduce((s, x) => s + x.ids.length, 0) ?? 0;
+  const send = async (confirm: Confirmation) => {
+    if (!plan?.length) throw new ApiError(400, 'INPUT', t(failed ? 'loadFailed' : plan ? 'odEligibleNone' : 'loading'));
+    let waiting = 0;
+    for (const { f, ids } of plan) {
+      if (done.has(f.id)) continue;
+      const r = await api<{ approval?: ApprovalDto }>('POST', '/updates', { firmwareId: f.id, target: { deviceIds: ids }, waitMin: UPDATE_WAIT.start, confirm });
+      done.add(f.id);
+      if (r.approval) waiting++;
+    }
+    onSent(waiting ? t('odSentApproval', { n: waiting }) : t('odSent', { n }));
+  };
+  return (
+    <ConfirmDialog open title={t('odPushAll')} action={t('odPushN', { n })} onClose={onClose} onConfirm={send}
+      body={failed ? <div className="error-box" role="alert">{t('loadFailed')}</div> : !plan ? <Loading /> : <>
+        <p style={{ margin: 0 }}>{t('odPushAllText')}</p>
+        <ul className="push-list">{plan.map(({ f, ids }) => <li key={f.id}><TypeName type={f.typeKey} label={f.typeLabel} /> <b className="mono">{ver(f.version)}</b> <span className="muted">{t('odDevices', { n: ids.length })}</span></li>)}</ul>
+        {plan.length === 0 && <div className="info-box">{t('odEligibleNone')}</div>}
+      </>} />
+  );
+}
+
+/** How far an update has got, from what the device reports. A queued one has not started; installing has no percentage. */
+function Progress({ d }: { d: FleetDevice }) {
+  const stage = d.info?.updateStage;
+  if (!stage || stage === 'queued') return <>—</>;
+  const done = stage === 'installing' ? undefined : d.info?.updateProgress ?? 0;
+  return <><progress className="up-bar" max={100} {...(done === undefined ? {} : { value: done })} aria-label={t('upProgressFor', { name: d.name })} />{done !== undefined && <small className="num">{done} %</small>}</>;
+}
+
 /** The OTA page: updates that ran, the firmware library, and the upload form. */
-function DeviceVersions({ firmware }: { firmware: FirmwareDto[] }) {
-  const all = useAllDevices();
+function DeviceVersions({ firmware, onPushAll }: { firmware: FirmwareDto[]; onPushAll: () => void }) {
+  const all = useAllDevices(true);
   const latest = new Map(firmware.filter((f) => f.latest).map((f) => [f.typeKey, f]));
-  const rows = (all ?? []).filter((s) => s.device.info?.firmware || latest.has(s.device.typeKey))
+  const rows = [...(all ?? [])]
     .sort((a, b) => Number(Boolean(b.device.info?.updateTo)) - Number(Boolean(a.device.info?.updateTo)) || a.device.name.localeCompare(b.device.name));
-  const older = [...latest.values()].map((f) => [f, rows.filter((s) => s.device.typeKey === f.typeKey && s.device.info?.updateTo && !s.device.info.updateStage).length] as const).filter(([, n]) => n > 1);
+  const eligible = rows.filter((s) => s.device.info?.updateTo && !s.device.info.updateStage).length;
   const [page, setPage] = useState(1);
   const pages = Math.max(1, Math.ceil(rows.length / 25));
   const at = Math.min(page, pages);
   return (
     <section className="panel" aria-labelledby="od-t">
       <div className="panel-head"><div><h2 id="od-t">{t('odTitle')}</h2><p>{t('odText')}</p></div>
-        {older.length > 0 && <div className="toolbar">{older.map(([f, n]) => <Link key={f.id} className="btn btn-primary" to={`/updates/new/${f.id}?older=1`}><Icon name="upload" /> {t('odAllType', { type: f.typeLabel, n })}</Link>)}</div>}</div>
+        <div className="push-all"><button className="btn btn-primary" disabled={!eligible} onClick={onPushAll}><Icon name="upload" /> {t('odPushAll')}</button>
+          {all && <span className="hint">{eligible ? t('odEligible', { n: eligible }) : t('odEligibleNone')}</span>}</div></div>
       {!all ? <Loading /> : rows.length === 0 ? <p className="panel-body muted">{t('odNone')}</p> : (
         <table className="ltable">
           <caption className="sr-only">{t('odTitle')}</caption>
-          <thead><tr><th scope="col">{t('colDevice')}</th><th scope="col">{t('colType')}</th><th scope="col">{t('odNow')}</th><th scope="col">{t('infoLatest')}</th><th scope="col">{t('infoUpdate')}</th><th scope="col"><span className="sr-only">{t('colActions')}</span></th></tr></thead>
+          <thead><tr><th scope="col">{t('colDevice')}</th><th scope="col">{t('colType')}</th><th scope="col">{t('odNow')}</th><th scope="col">{t('infoLatest')}</th><th scope="col">{t('infoUpdate')}</th><th scope="col">{t('odProgress')}</th><th scope="col"><span className="sr-only">{t('colActions')}</span></th></tr></thead>
           <tbody>{rows.slice((at - 1) * 25, at * 25).map(({ device: d }) => {
             const f = latest.get(d.typeKey);
             return (
               <tr key={d.id}>
                 <td className="primary-cell"><Link to={`/devices/${d.id}`}>{d.name}</Link></td>
                 <td data-label={t('colType')}><TypeName type={d.typeKey} label={DEVICE_TYPES[d.typeKey]?.label ?? d.typeKey} /></td>
-                <td data-label={t('odNow')} className="mono">{d.info?.firmware ?? t('infoNotSent')}</td>
-                <td data-label={t('infoLatest')} className="mono">{f?.version ?? '—'}</td>
-                <td data-label={t('infoUpdate')}>{d.info?.updateStage ? stageText(d.info.updateStage) : d.alert?.kind === 'update' ? d.alert.text : d.info?.updateTo ? t('infoUpdateWaiting') : f && d.info?.firmware ? t('infoUpdateNone') : '—'}</td>
-                <td>{f && d.info?.updateTo && !d.info.updateStage && <Link className="btn" to={`/updates/new/${f.id}?device=${d.id}`} aria-label={t('odUpdateFor', { name: d.name, v: f.version })}>{t('odUpdate')}</Link>}</td>
+                <td data-label={t('odNow')} className="mono">{ver(d.info?.firmware)}</td>
+                <td data-label={t('infoLatest')} className="mono">{ver(f?.version)}</td>
+                <td data-label={t('infoUpdate')}><VersionState d={d} uploaded={Boolean(f)} /></td>
+                <td data-label={t('odProgress')}><Progress d={d} /></td>
+                <td>{f && d.info?.updateTo && !d.info.updateStage && <Link className="btn btn-primary" to={`/updates/new/${f.id}?device=${d.id}`} aria-label={t('odUpdateFor', { name: d.name, v: f.version })}>{t('odPush')}</Link>}{!(f && d.info?.updateTo && !d.info.updateStage) && <span aria-hidden="true">—</span>}</td>
               </tr>
             );
           })}</tbody>
@@ -115,6 +172,7 @@ export function Updates() {
   const [flash, setFlash] = useState('');
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState<string | null>(null);
+  const [pushAll, setPushAll] = useState(false);
   if (fw.error) return <LoadError error={fw.error} onRetry={fw.reload} />;
   if (!fw.data) return <Loading />;
   const list = fw.data.firmware;
@@ -124,10 +182,11 @@ export function Updates() {
   };
   return (
     <>
-      <PageHead title={t('navUpdates')} lede={t('upLede')} />
+      <PageHead title={t('upTitle')} lede={t('upLede')} />
       <Flash text={flash} />
       {error && <div className="error-box" role="alert" style={{ marginBottom: 16 }}>{error}</div>}
-      <DeviceVersions firmware={list} />
+      <DeviceVersions firmware={list} onPushAll={() => { setFlash(''); setPushAll(true); }} />
+      {pushAll && <PushAll firmware={list} onClose={() => setPushAll(false)} onSent={(text) => { setPushAll(false); setFlash(text); jobs.reload(); window.scrollTo({ top: 0 }); }} />}
       <section className="panel" aria-labelledby="fw-lib" style={{ marginTop: 16 }}>
         <div className="panel-head"><h2 id="fw-lib">{t('fwLibrary')}</h2></div>
         {list.length === 0 ? <div className="empty"><h3>{t('fwNone')}</h3><p>{t('fwNoneText')}</p></div> : (

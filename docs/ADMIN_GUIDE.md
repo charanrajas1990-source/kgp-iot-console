@@ -11,7 +11,7 @@ For the people at KGP Inovation who run the console day to day. The technical se
 
 ## People
 
-- **Users** (menu → Users): add a person with their email, role and sites. They get a one-time
+- **Users** (menu → Administration → Users & Roles): add a person with their email, role and sites. They get a one-time
   password to pass on in person or by phone, never by email or chat.
 - **Roles:** Admin can do everything. Operator can control devices, acknowledge alerts and make
   bills for their sites. Viewer can only look. Each person sees only the sites they are given.
@@ -57,7 +57,7 @@ Give each device its own password. Do not send it by email or keep it in a share
 ## Firmware updates
 
 1. In Arduino IDE raise `FW_VERSION` in the device's starter code, then Sketch, Export Compiled Binary.
-2. **Menu, Updates**: choose the type, write the same version, what changed, and upload the `.ino.bin` file
+2. **Menu, OTA Updates**: choose the type, write the same version, what changed, and upload the `.ino.bin` file
    (up to 3 MB, for plain ESP32 boards). The console checks it before it is saved.
 3. "Send to devices": choose the devices. For many, use "Try it on some of them first".
 4. After approval each device shows Starting, Downloading, Installing, then Updated, or Failed with the reason.

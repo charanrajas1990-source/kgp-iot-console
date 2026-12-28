@@ -24,15 +24,15 @@ export interface FleetFilters {
   pageSize: number;
 }
 
-function infoOf(d: DeviceWithState, newest?: Map<string, string>, stage?: DeviceInfo['updateStage']): Pick<FleetDevice, 'info'> {
-  const info = withUpdateFlag(d.state.info, newest?.get(d.device.typeKey), stage);
+function infoOf(d: DeviceWithState, newest?: Map<string, string>, stage?: DeviceInfo['updateStage'], progress?: number): Pick<FleetDevice, 'info'> {
+  const info = withUpdateFlag(d.state.info, newest?.get(d.device.typeKey), stage, progress);
   return info ? { info } : {};
 }
 
 /** Offline, an open alert, or a failed update (scope 3.1, "Needs attention"). */
 export const needsAttention = (d: FleetDevice) => d.outOfRange.length > 0 || d.connectivity === 'offline' || Boolean(d.alert);
 
-export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, rule?: AlertRuleShape, site?: Site, schedules?: Schedule[], newest?: Map<string, string>, now_?: { alert?: FleetDevice['alert'] | undefined; stage?: DeviceInfo['updateStage'] | undefined }): FleetDevice {
+export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, rule?: AlertRuleShape, site?: Site, schedules?: Schedule[], newest?: Map<string, string>, now_?: { alert?: FleetDevice['alert'] | undefined; stage?: DeviceInfo['updateStage'] | undefined; progress?: number | undefined }): FleetDevice {
   const type = getType(d.device.typeKey);
   const every = expectedIntervalAt(d.device, now);
   const conn = connectivity(d.state.lastSeenAt, every, now);
@@ -54,7 +54,7 @@ export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, r
     ...(d.state.lastSeenAt ? { lastSeenAt: d.state.lastSeenAt } : {}),
     values: d.state.values, outOfRange, ...(limit ? { limit: { ...limit } } : {}), simulated: d.device.simulated,
     ...(type?.controllable ? { mode: d.state.mode ?? 'auto', ...(d.state.modeAt ? { modeAt: d.state.modeAt } : {}) } : {}),
-    ...infoOf(d, newest, now_?.stage), ...(now_?.alert ? { alert: now_.alert } : {}),
+    ...infoOf(d, newest, now_?.stage, now_?.progress), ...(now_?.alert ? { alert: now_.alert } : {}),
     ...(d.device.lat !== undefined && d.device.lng !== undefined ? { lat: d.device.lat, lng: d.device.lng }
       : site?.lat !== undefined && site.lng !== undefined ? { lat: site.lat, lng: site.lng } : {}),
     createdAt: d.device.createdAt,
@@ -95,8 +95,8 @@ export async function allowedSites(stores: Stores, p: Principal): Promise<Site[]
 function presentOf(active: Alert[], updating: UpdateDevice[]) {
   const alerts = new Map<string, FleetDevice['alert']>();
   for (const a of active) if ((a.kind === 'command' || a.kind === 'update' || a.kind === 'rule') && !alerts.has(a.deviceId)) alerts.set(a.deviceId, { id: a.id, kind: a.kind, text: problemText(a) });
-  const stages = new Map(updating.map((u) => [u.deviceId, u.stage as DeviceInfo['updateStage']]));
-  return (id: string) => ({ alert: alerts.get(id), stage: stages.get(id) });
+  const stages = new Map(updating.map((u) => [u.deviceId, u]));
+  return (id: string) => ({ alert: alerts.get(id), stage: stages.get(id)?.stage as DeviceInfo['updateStage'], progress: stages.get(id)?.progress });
 }
 /** The same for one device's page. */
 export const presentFor = async (stores: Stores, id: string) => presentOf(...await Promise.all([stores.alerts.active(), stores.updates.open()]))(id);

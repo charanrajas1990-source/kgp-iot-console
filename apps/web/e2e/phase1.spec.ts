@@ -24,11 +24,10 @@ test.describe('signed out', () => {
   });
 });
 
-test('overview: how the fleet connects, and devices with problems first', async ({ page }, info) => {
+test('overview: devices with problems first', async ({ page }, info) => {
   await page.goto('/');
   await expect(page.getByText('SIMULATED DATA')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'How your fleet connects' })).toBeVisible();
-  await expect(page.locator('.flow li').first()).toContainText(/\d+ devices/);
+  await expect(page.getByRole('heading', { name: 'How your fleet connects' })).toHaveCount(0);
   await expect(page.locator('.dcard').first()).toBeVisible();
   const firstGroup = await page.locator('.dgroup-title').first().innerText();
   expect(firstGroup).toMatch(/attention|Offline|Waiting for first data/i) // never the healthy ones;

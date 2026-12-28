@@ -24,9 +24,10 @@ const NAV_ICON: Record<string, string> = {
 /** The menu in groups, so a page is found by what it is for. */
 const GROUPS: { title: StringKey; to: string[] }[] = [
   { title: 'navGroupRun', to: ['/schedules', '/automation', '/settings/intervals'] },
-  { title: 'navGroupManage', to: ['/approvals', '/updates', '/manage/discovered', '/manage/sites', '/manage/users'] },
+  { title: 'navGroupManage', to: ['/approvals', '/updates', '/manage/discovered', '/manage/sites'] },
   { title: 'navGroupRecords', to: ['/manage/audit', '/manage/messages'] },
-  { title: 'navGroupConsole', to: ['/settings', '/roles', '/profile', '/install'] },
+  { title: 'navGroupAdmin', to: ['/manage/users', '/settings'] },
+  { title: 'navGroupConsole', to: ['/roles', '/profile', '/install'] },
 ];
 
 /** The screens this person may open. Hidden features and screens their role cannot use are not listed. */
@@ -46,11 +47,12 @@ function navItems(me: Me, discoveredNew: number, activeAlerts: number): { main: 
   if (f.ota && can(me, 'ota')) admin.push({ to: '/updates', label: t('navUpdates') });
   if (f.discovered && can(me, 'manageDevices')) admin.push({ to: '/manage/discovered', label: t('navDiscovered'), ...(discoveredNew ? { count: discoveredNew } : {}) });
   if (f.sites && can(me, 'manageSettings') && me.siteIds === '*') admin.push({ to: '/manage/sites', label: t('navSites') });
-  if (f.users && can(me, 'manageUsers') && (me.role === 'Vendor' ? Boolean(me.vendor) : me.siteIds === '*')) admin.push({ to: '/manage/users', label: t('navUsers') });
+  if (f.users && can(me, 'manageUsers') && (me.role === 'Vendor' ? Boolean(me.vendor) : me.siteIds === '*')) admin.push({ to: '/manage/users', label: t('navUsersRoles') });
   if (f.auditScreen && can(me, 'viewAudit')) admin.push({ to: '/manage/audit', label: t('navAudit') });
   if (f.liveMessages && can(me, 'viewLiveMessages')) admin.push({ to: '/manage/messages', label: t('navMessages') });
   if (f.settings && can(me, 'manageSettings') && me.siteIds === '*') admin.push({ to: '/settings', label: t('navSettings'), end: true });
-  admin.push({ to: '/roles', label: t('navRoles') });
+  // Who manages users finds the roles on that page.
+  if (!admin.some((i) => i.to === '/manage/users')) admin.push({ to: '/roles', label: t('navRoles') });
   admin.push({ to: '/profile', label: t('navProfile') });
   return { main, admin };
 }

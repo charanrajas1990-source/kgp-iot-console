@@ -4,6 +4,7 @@ import { formatDateTime, ROLES, sameVendor, type ApprovalDto, type Confirmation,
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Dialog, FormErrors } from '../../components/Dialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
+import { RolePermissions } from '../../components/RolePermissions.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useMe } from '../../lib/auth.tsx';
 import { useApprovalSent } from '../../lib/approvals.ts';
@@ -131,7 +132,7 @@ export function Users() {
   return (
     <>
       <PageHead title={t('usersTitle')} lede={t('usersLede')}
-        actions={<><Link className="btn" to="/roles">{t('rolesPageLink')}</Link><button className="btn btn-primary" onClick={() => open()} disabled={!opts}><Icon name="plus" /> {t('addUser')}</button></>} />
+        actions={<button className="btn btn-primary" onClick={() => open()} disabled={!opts}><Icon name="plus" /> {t('addUser')}</button>} />
       <Flash text={flash} />
       {pageError && <div className="error-box" role="alert" style={{ marginBottom: 16 }}>{pageError}</div>}
       {err ? <LoadError error={err} onRetry={() => { usersQ.reload(); optsQ.reload(); }} /> : !usersQ.data || !opts ? <Loading /> : (
@@ -143,6 +144,7 @@ export function Users() {
               </button>
             ))}
           </div>
+          <RolePermissions />
           <section className="panel">
             <div className="filters" role="search" style={{ gridTemplateColumns: 'minmax(200px, 2fr) repeat(2, minmax(150px, 1fr))' }}>
               <div className="field">

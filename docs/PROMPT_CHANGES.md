@@ -172,3 +172,10 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
 64. **An Admin can type a device's password** (asked for by the client on 28 December 2026) instead of the one the console makes.
     At least 10 characters with a letter and a number. It is kept only as a slow, salted hash, and after 10 wrong passwords in a
     minute for one device from one address the broker refuses that address until the minute is over.
+65. **"How your fleet connects" is gone from the overview** (asked for on 28 December 2026); a device's own page keeps its data flow.
+    The Users page is "Users & Roles" and shows the main role permissions, as in the client's prototype; the menu has "Administration".
+66. The line "Publishes to devices/…/telemetry" is no longer on a device's page (28 December 2026). The topic is still in the
+    starter code, on the QR label and in the form for adding a device.
+67. **OTA Updates like the prototype** (28 December 2026): every device with its versions, a label (Update available, Up to date),
+    progress and Push. "Push update to all eligible" makes one request for each device type, because each type has its own file;
+    a second Admin still approves each.

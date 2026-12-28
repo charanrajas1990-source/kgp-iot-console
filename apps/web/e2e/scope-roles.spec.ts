@@ -30,9 +30,16 @@ test('the roles page shows what each of the four roles may do', async ({ page },
 
 test('users: counts per role, filters, and a Worker tied to a vendor company', async ({ page }, info) => {
   await page.goto('/manage/users');
-  await expect(page.getByRole('heading', { name: 'Users and roles' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Users & Roles' })).toBeVisible();
   const counts = page.getByRole('group', { name: 'Users in each role' });
   for (const r of ['Admin', 'Vendor', 'Operator (Worker)', 'Viewer']) await expect(counts.getByRole('button', { name: new RegExp(r.replace(/[()]/g, '\\$&')) })).toBeVisible();
+
+  const perm = page.getByRole('table', { name: 'Role permissions' });
+  await expect(perm.getByRole('row', { name: /^Generate bills/ }).getByRole('cell')).toHaveText(['All', 'No', 'Assigned', 'No'].map((w) => new RegExp(`${w}$`)));
+  await expect(perm.getByRole('row', { name: /^Upload firmware/ }).getByRole('cell').nth(1)).toHaveText(/No$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await shot(page, info, 'users-permissions');
+  await expect(perm.locator('xpath=ancestor::section').getByRole('link', { name: 'Show all permissions' })).toHaveAttribute('href', '/roles');
 
   const email = `worker-${info.project.name}-${Date.now().toString(36)}@kgp.test`;
   await page.getByRole('button', { name: 'Add user' }).click();

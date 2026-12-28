@@ -49,21 +49,23 @@ const TABLE: Record<Action, Role[]> = {
 };
 
 /** For the "Roles and permissions" page (ROL-07): what each role may do, in the scope's words. */
-export const PERMISSION_TABLE: { label: string; cells: Record<Role, string> }[] = [
-  { label: 'View dashboard, devices and map', cells: { Admin: 'All', Vendor: 'Own devices', Operator: 'Assigned', Viewer: 'Assigned' } },
+export interface PermissionRow { label: string; cells: Record<Role, string>; /** Also in the short table on the Users page. */ main?: true }
+export const PERMISSION_TABLE: PermissionRow[] = [
+  { label: 'View dashboard, devices and map', main: true, cells: { Admin: 'All', Vendor: 'Own devices', Operator: 'Assigned', Viewer: 'Assigned' } },
   { label: 'View readings and charts', cells: { Admin: 'All', Vendor: 'Own devices', Operator: 'Assigned', Viewer: 'Assigned' } },
-  { label: 'Control (ON, OFF, Auto)', cells: { Admin: 'Yes', Vendor: 'Own devices', Operator: 'Assigned', Viewer: 'No' } },
+  { label: 'Control (ON, OFF, Auto)', main: true, cells: { Admin: 'Yes', Vendor: 'Own devices', Operator: 'Assigned', Viewer: 'No' } },
   { label: 'Reboot a device', cells: { Admin: 'Yes', Vendor: 'Own devices', Operator: 'Assigned', Viewer: 'No' } },
   { label: 'Reboot all / bulk commands', cells: { Admin: 'Yes (approval)', Vendor: 'Own devices (approval)', Operator: 'No', Viewer: 'No' } },
   { label: 'Schedules', cells: { Admin: 'Yes', Vendor: 'Own devices', Operator: 'View only', Viewer: 'View only' } },
   { label: 'Automation rules', cells: { Admin: 'Yes', Vendor: 'Own devices', Operator: 'View only', Viewer: 'No' } },
   { label: 'Add and edit devices', cells: { Admin: 'Yes (approval)', Vendor: 'No', Operator: 'No', Viewer: 'No' } },
   { label: 'Delete a device', cells: { Admin: 'Yes (approval)', Vendor: 'No', Operator: 'No', Viewer: 'No' } },
-  { label: 'Upload firmware and push OTA', cells: { Admin: 'Yes (approval)', Vendor: 'No', Operator: 'No', Viewer: 'No' } },
+  { label: 'Upload firmware and push OTA', main: true, cells: { Admin: 'Yes (approval)', Vendor: 'No', Operator: 'No', Viewer: 'No' } },
   { label: 'See and acknowledge alerts', cells: { Admin: 'All', Vendor: 'Own devices', Operator: 'Assigned', Viewer: 'View only' } },
-  { label: 'Reports and export', cells: { Admin: 'All', Vendor: 'Own devices', Operator: 'View only', Viewer: 'View only' } },
+  { label: 'Reports and export', main: true, cells: { Admin: 'All', Vendor: 'Own devices', Operator: 'View only', Viewer: 'View only' } },
+  { label: 'Generate bills', main: true, cells: { Admin: 'All', Vendor: 'No', Operator: 'Assigned', Viewer: 'No' } },
   { label: 'Audit logs', cells: { Admin: 'All', Vendor: 'Own devices and users', Operator: 'Own actions', Viewer: 'No' } },
-  { label: 'Create users', cells: { Admin: 'All roles', Vendor: 'Vendor or Worker under them', Operator: 'No', Viewer: 'No' } },
+  { label: 'Create users', main: true, cells: { Admin: 'All roles', Vendor: 'Vendor or Worker under them', Operator: 'No', Viewer: 'No' } },
   { label: 'Approve requests', cells: { Admin: 'Yes', Vendor: 'No', Operator: 'No', Viewer: 'No' } },
   { label: 'Settings', cells: { Admin: 'Yes', Vendor: 'No', Operator: 'No', Viewer: 'No' } },
 ];

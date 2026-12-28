@@ -23,7 +23,7 @@ everywhere else, and switch on notifications for this device.
 | Reports | all | own company's | look only | look only |
 | Audit log | all | own devices and users | own actions | no |
 
-**Menu, Roles and permissions** shows the full table.
+The full table is under **Menu, Roles**; for an Admin or a Vendor, under **Users & Roles**, Show all permissions.
 
 ## The first screen
 

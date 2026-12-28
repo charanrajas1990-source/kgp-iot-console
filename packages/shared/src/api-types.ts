@@ -105,6 +105,8 @@ export interface DeviceInfo {
   /** The newest version in the library for this type, and where an update that runs now has got to (scope 1.5). */
   latest?: string;
   updateStage?: 'queued' | 'starting' | 'downloading' | 'installing';
+  /** How much of the file the device has reported as downloaded, in percent. */
+  updateProgress?: number;
   simOperator?: string;
   /** Signal strength in dBm. */
   signal?: number;
