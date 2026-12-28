@@ -18,8 +18,9 @@ const read = () => ({ cert: readFileSync(certFile, 'utf8'), key: readFileSync(ke
 const broker = await startBroker({
   lookup: (slug) => deviceSecrets(db).hashOf(slug), serverPassword, tls: read(), log,
   tlsPort: Number(process.env.BROKER_TLS_PORT ?? 8883), plainPort: Number(process.env.BROKER_PLAIN_PORT ?? 1883),
+  ...(process.env.BROKER_OPEN_PORT ? { openPort: Number(process.env.BROKER_OPEN_PORT) } : {}),
 });
-log(`ready: devices on ${broker.tlsPort} (encrypted), the console on 127.0.0.1:${broker.plainPort}`);
+log(`ready: devices on ${broker.tlsPort} (encrypted)${broker.openPort ? ` and ${broker.openPort} (not encrypted)` : ''}, the console on 127.0.0.1:${broker.plainPort}`);
 
 // The certificate is renewed about every 60 days; connected devices do not notice.
 let seen = statSync(certFile).mtimeMs;

@@ -5,6 +5,8 @@
  *    its own readings and replies, and hear only its own commands.
  *  - Devices come in through the encrypted door. The plain door is for the console's own server on the same
  *    machine, with a password of its own.
+ *  - The open door (port 1883, asked for by the client) is for devices whose software cannot encrypt. The same
+ *    passwords and limits count there, but whoever can watch the network can read what is sent.
  *  - Nothing is stored: no retained messages, and no command waits for a device that is away.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -30,6 +32,8 @@ export interface BrokerOptions {
   tls?: { cert: string; key: string };
   tlsPort?: number;
   plainPort: number;
+  /** The door for devices without encryption. Not given: there is none. */
+  openPort?: number;
   /** A device's answer from the database is trusted this long. */
   cacheMs?: number;
   log?: (m: string) => void;
@@ -53,6 +57,7 @@ export function mayUse(slug: string, topic: string, way: 'send' | 'hear'): boole
 export interface Broker {
   tlsPort: number | undefined;
   plainPort: number;
+  openPort: number | undefined;
   devices(): number;
   setCertificate(tls: { cert: string; key: string }): void;
   close(): Promise<void>;
@@ -159,13 +164,21 @@ export async function startBroker(o: BrokerOptions): Promise<Broker> {
     secure.on('tlsClientError', () => undefined); // port scanners
     tlsPort = await listen(secure, o.tlsPort ?? 8883, '0.0.0.0');
   }
+  // Not marked as local: the console's own name and password are refused here.
+  let open: Server | undefined;
+  let openPort: number | undefined;
+  if (o.openPort !== undefined) {
+    open = createServer((s) => aedes.handle(s));
+    open.maxConnections = 5000;
+    openPort = await listen(open, o.openPort, '0.0.0.0');
+  }
   return {
-    plainPort, tlsPort,
+    plainPort, tlsPort, openPort,
     devices: () => bySlug.size,
     setCertificate: (tls) => secure?.setSecureContext({ ...tls, minVersion: 'TLSv1.2' }),
     close: async () => {
       await new Promise<void>((ok) => aedes.close(() => ok()));
-      for (const s of [plain, secure]) if (s) await new Promise<void>((ok) => s.close(() => ok()));
+      for (const s of [plain, secure, open]) if (s) await new Promise<void>((ok) => s.close(() => ok()));
     },
   };
 }

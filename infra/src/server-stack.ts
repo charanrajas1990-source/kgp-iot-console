@@ -22,6 +22,8 @@ export interface ServerSettings {
   instanceType: string;
   /** The database runs on this server instead of Supabase (docs/SERVER.md). */
   databaseOnServer?: boolean;
+  /** Port 1883 open to devices, without encryption. */
+  plainMqtt?: boolean;
   /** Amazon Linux 2023 for arm64, looked up once by `server.mjs init`. */
   ami: string;
 }
@@ -42,6 +44,7 @@ export function serverSettings(ctx: (k: string) => unknown): ServerSettings {
     webOrigin: need('webOrigin', /^https:\/\/[a-z0-9.-]+$/, 'address of the website, https://app.example.in'),
     ...(ctx('extraWebOrigins') ? { extraWebOrigins: need('extraWebOrigins', /^https:\/\/[a-z0-9.-]+(,https:\/\/[a-z0-9.-]+)*$/, 'other addresses of the website') } : {}),
     ...(String(ctx('databaseOnServer') ?? '') === 'true' ? { databaseOnServer: true } : {}),
+    ...(String(ctx('plainMqtt') ?? '') === 'true' ? { plainMqtt: true } : {}),
     apiHost: need('apiHost', host, 'name for the API, api.example.in'),
     mqttHost: need('mqttHost', host, 'name for devices, mqtt.example.in'),
     alarmEmail: need('alarmEmail', /^$|^[^@\s"'\\]+@[^@\s"'\\]+\.[^@\s"'\\]+$/, 'who gets alarms'),
@@ -64,6 +67,8 @@ export class ServerStack extends Stack {
     wall.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'HTTPS');
     wall.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), 'Certificate renewal, and redirect to HTTPS');
     wall.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(8883), 'Devices, encrypted MQTT');
+    // The client asked for it (28 December 2026): devices whose software cannot encrypt. A password is still needed.
+    if (s.plainMqtt) wall.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(1883), 'Devices, MQTT without encryption');
 
     // ---------- releases and nightly database copies
     const bucket = new s3.Bucket(this, 'Files', {

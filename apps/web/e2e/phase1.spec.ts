@@ -46,7 +46,7 @@ test('live update: an alert value from the device reaches the screen', async ({ 
   await page.goto('/?q=OHSS');
   await page.getByRole('link', { name: 'OHSS-OVERHEAD-TANK' }).first().click();
   await expect(page.getByRole('heading', { name: 'OHSS-OVERHEAD-TANK' })).toBeVisible();
-  await expect(page.locator('.dev-status .state')).toHaveText(/Reporting/, { timeout: 20_000 });
+  await expect(page.locator('.dev-status .state')).toHaveText(/Online/, { timeout: 20_000 });
   await scenario(slug, 'alert');
   try {
     await expect(page.locator('.dev-status .state')).toHaveText(/Below normal/, { timeout: 20_000 });
@@ -56,7 +56,7 @@ test('live update: an alert value from the device reaches the screen', async ({ 
   } finally {
     await scenario(slug, 'normal');
   }
-  await expect(page.locator('.dev-status .state')).toHaveText(/Reporting/, { timeout: 20_000 });
+  await expect(page.locator('.dev-status .state')).toHaveText(/Online/, { timeout: 20_000 });
 });
 
 test('device detail: instrument, readings and history', async ({ page }, info) => {

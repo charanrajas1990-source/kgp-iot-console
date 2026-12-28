@@ -1131,3 +1131,23 @@ input[type='file'].input { padding-top: 8px; }
 .times-pair, .period-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } @media (max-width: 560px) { .times-pair, .period-row { grid-template-columns: minmax(0, 1fr); } }
 .auto-times { border-block: 1px solid var(--line); padding-block: 12px; } .times-form { margin-top: 6px; }
 .dcard-times { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); flex-basis: 100%; }
+
+/* Lists on a phone: every row is a box, its name on top, the facts in two columns, the buttons below. Not in print. */
+@media screen and (max-width: 760px) {
+  .ltable:not(.perm-table, .invoice-lines) > tbody { display: grid; gap: 10px; padding: 10px; background: var(--bg); border-radius: 0 0 var(--r-panel) var(--r-panel); }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; align-items: start; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--lift); }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td { display: block; width: auto; min-width: 0; padding: 0; overflow-wrap: anywhere; white-space: normal !important; background: none; }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td > * { white-space: normal; }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td[data-label]::before { display: block; margin-bottom: 2px; font-size: 13.5px; font-weight: 400; font-family: Barlow, system-ui, sans-serif; }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td:is(.primary-cell, .actions, .wide, [colspan], :not([data-label])) { grid-column: 1 / -1; }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td.primary-cell { order: -1; }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td.primary-cell :is(a, b) { font-family: var(--font-display); font-size: 18px; }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td.primary-cell a { display: inline; min-height: 0; padding-block: 11px; }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td:empty { display: none; }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td[data-label] > a:not(.btn) { display: inline-flex; align-items: center; min-height: var(--tap); }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td.actions { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; white-space: normal; }
+  .ltable:not(.perm-table, .invoice-lines) > tbody > tr > td.actions:empty { display: none; }
+  .ltable td.actions .toolbar { justify-content: flex-start !important; }
+  .ltable td.actions .btn + .btn { margin-left: 0; }
+  .ltable tbody tr:hover td { background: none; }
+}

@@ -41,6 +41,14 @@ describe('the server in AWS', () => {
     expect(wall!.Properties!.SecurityGroupIngress.map((x: any) => [x.FromPort, x.ToPort, x.IpProtocol])).toEqual([[443, 443, 'tcp'], [80, 80, 'tcp'], [8883, 8883, 'tcp']]);
   });
 
+  it('opens 1883 only when it is asked for, and keeps the console’s own door inside the server', () => {
+    const settings: Record<string, unknown> = { ...good, plainMqtt: 'true' };
+    const open = Object.values(Template.fromStack(new ServerStack(new App(), 'with-1883', serverSettings((k) => settings[k]), { env: { region: 'ap-south-1' } })).toJSON().Resources as Record<string, any>).find((r) => r.Type === 'AWS::EC2::SecurityGroup');
+    expect(open!.Properties.SecurityGroupIngress.map((x: any) => x.FromPort)).toEqual([443, 80, 8883, 1883]);
+    const install = readFileSync(new URL('../server/files/install.sh', import.meta.url), 'utf8');
+    expect(install).toContain('MQTT_URL=mqtt://127.0.0.1:1884\nBROKER_PLAIN_PORT=1884\nBROKER_OPEN_PORT=1883\n');
+  });
+
   it('encrypts the disk, refuses old metadata calls, and cannot run up processor cost', () => {
     t.hasResourceProperties('AWS::EC2::Instance', {
       ImageId: good.ami, InstanceType: 't4g.small', CreditSpecification: { CPUCredits: 'standard' }, KeyName: Match.absent(),

@@ -22,7 +22,7 @@ Nothing that already exists in the account is touched.
 | Part | What |
 |---|---|
 | Server | 1 × `t4g.small` (2 processors, 2 GB, Amazon Linux 2023), 20 GB encrypted disk, a fixed IP address |
-| Network | Its own small network. Open from outside: 443 (HTTPS), 80 (certificate renewal), 8883 (devices). No SSH |
+| Network | Its own small network. Open from outside: 443 (HTTPS), 80 (certificate renewal), 8883 (devices, encrypted), and with the setting `plainMqtt` 1883 (devices, **not encrypted**, password still needed; the client asked for it on 28 December 2026). No SSH |
 | Files | 1 private S3 bucket: releases, nightly database copies (35 days), and all readings day by day (kept) |
 | Copies | The whole server daily, 7 kept |
 | Watching | Every minute: API, broker, receiver, database, disk; and the nightly copy. 6 alarms by email |

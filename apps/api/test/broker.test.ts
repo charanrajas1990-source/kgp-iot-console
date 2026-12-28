@@ -24,7 +24,7 @@ beforeAll(async () => {
   cert = readFileSync(join(dir, 'c'), 'utf8');
   h = await startHarness({ bridge: false });
   await seedBasic(h.stores);
-  broker = await startBroker({ lookup: (s) => deviceSecrets(h.stores.db).hashOf(s), serverPassword: SERVER_PASSWORD, plainPort: 0, tlsPort: 0, tls: { cert, key: readFileSync(join(dir, 'k'), 'utf8') } });
+  broker = await startBroker({ lookup: (s) => deviceSecrets(h.stores.db).hashOf(s), serverPassword: SERVER_PASSWORD, plainPort: 0, openPort: 0, tlsPort: 0, tls: { cert, key: readFileSync(join(dir, 'k'), 'utf8') } });
   server = await mqtt.connectAsync(`mqtt://127.0.0.1:${broker.plainPort}`, { username: SERVER_USER, password: SERVER_PASSWORD });
   server.on('message', (topic, buf, p) => heard.push({ topic, body: buf.toString(), retain: p.retain }));
   await server.subscribeAsync(['devices/+/telemetry', 'devices/+/status']);
@@ -130,6 +130,38 @@ describe('what a device may do', () => {
     c.publish('devices/borewell-motor-01/telemetry', 'x'.repeat(100_000));
     expect(await Promise.race([closed, pause(3000)])).toBe(true);
     expect(heard).toHaveLength(before);
+    await c.endAsync(true);
+  });
+});
+
+describe('the door without encryption (port 1883)', () => {
+  const plain = (username: string, password: string, extra: Record<string, unknown> = {}) => mqtt.connectAsync(`mqtt://127.0.0.1:${broker.openPort}`, { clientId: username, username, password, reconnectPeriod: 0, connectTimeout: 4000, ...extra }, false);
+
+  it('needs the same password, and refuses the console’s own name', async () => {
+    await expect(mqtt.connectAsync(`mqtt://127.0.0.1:${broker.openPort}`, { reconnectPeriod: 0, connectTimeout: 4000 }, false)).rejects.toThrow(/not authorized/i);
+    await expect(plain('ohss-overhead-tank', 'x'.repeat(32))).rejects.toThrow(/not authorized/i);
+    await expect(plain('ohss-overhead-tank', motor.password)).rejects.toThrow(/not authorized/i);
+    await expect(plain(motor.userName, motor.password, { clientId: 'ESP32_TANK_1a2b' })).rejects.toThrow(/not authorized/i);
+    await expect(plain(SERVER_USER, SERVER_PASSWORD)).rejects.toThrow(/not authorized/i);
+  });
+
+  it('lets a device send and hear its own messages only', async () => {
+    const before = heard.length;
+    const c = await plain(motor.userName, motor.password);
+    const got: string[] = [];
+    c.on('message', (t) => got.push(t));
+    await c.subscribeAsync('devices/borewell-motor-01/command', { qos: 1 });
+    await c.subscribeAsync(['#']).catch(() => undefined);
+    await c.publishAsync('devices/borewell-motor-01/telemetry', '{"values":{"rpm":2}}');
+    await waitFor(async () => heard.length === before + 1);
+    await server.publishAsync('devices/ohss-overhead-tank/command', '{}');
+    await server.publishAsync('devices/borewell-motor-01/command', '{}');
+    await waitFor(async () => got.length > 0);
+    await pause();
+    expect(got).toEqual(['devices/borewell-motor-01/command']);
+    c.publish('devices/ohss-overhead-tank/telemetry', '{"values":{"level":1}}');
+    await pause();
+    expect(heard).toHaveLength(before + 1);
     await c.endAsync(true);
   });
 });

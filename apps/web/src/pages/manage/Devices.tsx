@@ -55,7 +55,7 @@ export function ManageDevices() {
     .filter((d) => !type || d.typeKey === type)
     .filter((d) => !network || d.network === network)
     .filter((d) => !mode || (getType(d.typeKey)?.controllable && (d.mode ?? 'auto') === mode))
-    .filter((d) => !status || (status === 'never' ? !d.lastSeenAt : Boolean(d.lastSeenAt)))
+    .filter((d) => !status || (status === 'never' ? !d.lastSeenAt : !d.archivedAt && seen(d.id)?.conn === status))
     .filter((d) => !needle || d.name.toLowerCase().includes(needle) || d.slug.includes(needle) || (d.vendor ?? '').toLowerCase().includes(needle));
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const shown = rows.slice((Math.min(page, pages) - 1) * PAGE, Math.min(page, pages) * PAGE);
@@ -122,9 +122,9 @@ export function ManageDevices() {
               </select>
             </div>
             <div className="field">
-              <label htmlFor="m-st">{t('filterReported')}</label>
+              <label htmlFor="m-st">{t('filterStatus')}</label>
               <select id="m-st" className="select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-                <option value="">{t('allDataStates')}</option><option value="seen">{t('hasReported')}</option><option value="never">{t('stNever')}</option>
+                <option value="">{t('allStatuses')}</option><option value="online">{t('stOnline')}</option><option value="offline">{t('stOffline')}</option><option value="never">{t('stNever')}</option>
               </select>
             </div>
             <label className="check"><input type="checkbox" checked={archived} onChange={(e) => { setArchived(e.target.checked); setPage(1); }} /> {t('showArchived')}{archivedCount ? ` (${archivedCount})` : ''}</label>

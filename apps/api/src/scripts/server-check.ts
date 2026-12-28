@@ -38,7 +38,7 @@ const dir = mkdtempSync(join(tmpdir(), 'kgp-server-'));
 const HOST = 'mqtt.example.test';
 execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', `/CN=${HOST}`, '-addext', `subjectAltName=DNS:${HOST}`, '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem')], { stdio: 'ignore' });
 const ca = readFileSync(join(dir, 'cert.pem'), 'utf8');
-const [pgPort, apiPort, tlsPort, plainPort] = [await freePort(), await freePort(), await freePort(), await freePort()];
+const [pgPort, apiPort, tlsPort, plainPort, openPort] = [await freePort(), await freePort(), await freePort(), await freePort(), await freePort()];
 const pg = await startPostgres({ port: pgPort });
 const stores = createStores({ ddbEndpoint: undefined, region: 'ap-south-1', tablePrefix: LIVE_TABLE_PREFIX, rawRetentionDays: 90, postgres: { url: pg.url, caFile: undefined, max: 20 } });
 await ensureTables(stores.db);
@@ -61,7 +61,7 @@ const WEB = 'https://app.example.test';
 const env = {
   PATH: process.env.PATH, APP_ENV: 'production', HOSTING: 'server', PORT: String(apiPort), DATABASE_URL: pg.url, DATABASE_POOL: '10', DDB_TABLE_PREFIX: LIVE_TABLE_PREFIX, WEB_ORIGIN: WEB, API_ORIGIN: 'https://api.example.test',
   PUBLIC_WS_URL: 'wss://api.example.test/api/ws', ORIGIN_VERIFY: verify, MQTT_URL: `mqtt://127.0.0.1:${plainPort}`, STARTER_MQTT_HOST: HOST, BROKER_SERVER_PASSWORD: randomBytes(32).toString('hex'),
-  BROKER_CERT_FILE: join(dir, 'cert.pem'), BROKER_KEY_FILE: join(dir, 'key.pem'), BROKER_TLS_PORT: String(tlsPort), BROKER_PLAIN_PORT: String(plainPort),
+  BROKER_CERT_FILE: join(dir, 'cert.pem'), BROKER_KEY_FILE: join(dir, 'key.pem'), BROKER_TLS_PORT: String(tlsPort), BROKER_PLAIN_PORT: String(plainPort), BROKER_OPEN_PORT: String(openPort),
 };
 const logs: string[] = [];
 const run = (name: string) => {
@@ -119,6 +119,10 @@ try {
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
   const starter = await (await fetch(`${base}/api/devices/d0/starter-code`, { headers: site() })).text();
   check('starter code has the broker address and the root certificate, not a password', starter.includes(`MQTT_HOST = "${HOST}"`) && starter.includes('BEGIN CERTIFICATE') && starter.includes('DEVICE_PASSWORD = ""'));
+
+  // ---------- the door without encryption (1883)
+  const plainTry = async (password: string) => mqtt.connectAsync(`mqtt://127.0.0.1:${openPort}`, { clientId: 'test-0', username: 'test-0', password, reconnectPeriod: 0, connectTimeout: 5000 }, false).then(async (c) => { await c.endAsync(); return true; }, () => false);
+  check('without encryption (1883) a device comes in with its own password only', await plainTry(fleet[0]!.password) && !(await plainTry('wrong')) && !(await plainTry(fleet[1]!.password)));
 
   // ---------- N devices
   const t0 = performance.now();

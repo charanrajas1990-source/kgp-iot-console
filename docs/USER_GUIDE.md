@@ -32,7 +32,7 @@ command or update, or a rule that raised an alert. Choose a type or use the filt
 
 | Word | Meaning |
 |---|---|
-| Reporting | Sends its readings on time |
+| Online | Sends its readings on time |
 | Above / Below normal | A reading is outside its limit |
 | Offline | Nothing heard for three reporting times |
 | Waiting for first data | Added, but never connected |
