@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { can, DEVICE_TYPES, formatDateTime, readPlace, SLUG_PATTERN, slugFromName, telemetryTopic, type ApprovalDto, type DeviceAdmin, type DeviceInput, type SiteAdmin } from '@kgp/shared';
+import { can, DEVICE_TYPES, formatDateTime, readPlace, SLUG_PATTERN, slugFromName, telemetryTopic, type PhotoInput, type ApprovalDto, type DeviceAdmin, type DeviceInput, type SiteAdmin } from '@kgp/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Dialog, FormErrors } from '../../components/Dialog.tsx';
+import { PhotoField } from '../../components/DevicePhoto.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { PlaceField } from '../../components/PlaceField.tsx';
 import { api, ApiError } from '../../lib/api.ts';
@@ -33,6 +34,7 @@ export function DeviceForm() {
   }));
   const sent = useApprovalSent();
   const me = useMe();
+  const [photo, setPhoto] = useState<PhotoInput | null | undefined>(undefined);
   const [newSite, setNewSite] = useState('');
   const [asking, setAsking] = useState<DeviceInput | null>(null);
   const [slugTouched, setSlugTouched] = useState(Boolean(params.get('slug')));
@@ -90,6 +92,7 @@ export function DeviceForm() {
     try {
       if (editing) {
         await api('PUT', `/manage/devices/${id}`, body);
+        if (photo !== undefined) await api('PUT', `/manage/devices/${id}/photo`, { photo });
         navigate('/manage/devices', { state: { flash: t('deviceSaved') } });
       } else {
         // Fields first; then the password and a reason (scope 1.2).
@@ -171,6 +174,10 @@ export function DeviceForm() {
                 <span className="hint" id="d-newsite-h">{t('fNewSiteHint')}</span>
               </div>
             )}
+            {/* A new device waits for approval first; until then there is nothing to put a photo on. */}
+            {me.approvals && !editing
+              ? <div className="info-box span-2">{t('phAfterApproval')}</div>
+              : <PhotoField d={device} value={photo} onChange={setPhoto} onBusy={setBusy} />}
             <PlaceField note={devQ.data?.device.gpsAt ? t('plHasGps') : undefined} lat={form.lat} lng={form.lng} near={near} onChange={(lat, lng) => setForm((f) => ({ ...f, lat, lng }))} />
             <fieldset className="choice-list">
               <legend>{t('fNetwork')}</legend>
@@ -244,6 +251,8 @@ export function DeviceForm() {
         onConfirm={async (confirm) => {
           const r = await api<{ device: DeviceAdmin; approval?: ApprovalDto }>('POST', '/manage/devices', { ...asking, confirm });
           if (sent(r)) return;
+          // The device is there already: a photo that fails can be added on its page.
+          if (photo) await api('PUT', `/manage/devices/${r.device.id}/photo`, { photo }).catch(() => undefined);
           // Its own page shows the starter code and the steps to connect it (scope 1.3).
           navigate(`/devices/${r.device.id}`, { state: { flash: t('deviceAddedName', { name: r.device.name }) } });
         }} />

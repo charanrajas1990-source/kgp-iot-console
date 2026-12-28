@@ -19,6 +19,7 @@ const en = {
   sendTitle: '{label}: {name}', reason: 'Reason', reasonHint: 'Kept in the audit log.', reasonMissing: 'Write a short reason (at least 3 characters).', yourPassword: 'Your password', passwordMissing: 'Enter your password.', send: 'Send {label}', sending: 'Sending', noQueue: 'If the device does not answer, nothing is queued for later.',
   strongWarning: 'Switching a {type} can harm people or equipment. Make sure the place is safe and nobody is working on it.', strongAccept: 'I have checked that it is safe', strongMissing: 'Confirm that you have checked it is safe.',
   c_sending: 'Sending', c_waiting: 'Waiting for the device: {s} s', c_confirmed: 'Confirmed by the device', c_sent_unconfirmed: 'Sent, not confirmed', c_no_reply: 'No reply from the device', c_replied_late: 'Replied late', c_failed: 'Failed',
+  photoOf: 'Photo of {name}',
   whTitle: 'Exact location', whGps: 'From the device\'s own GPS, {at}', whChosen: 'As set for this device', whMap: 'Map with the place of {name}', whOpen: 'Open in Google Maps', whBad: 'The map could not be opened on this phone.',
   whAway: 'The device\'s GPS is {m} away from the place set for it. It may have been moved.', whNone: 'Only the area is known: {site}. The exact place has not been set, and the device has not sent one.',
   mapOnly: '{n} devices on the map', mapNoPlace: '{n} devices have no position and are not on the map.', mapFit: 'Show all', zoomIn: 'Zoom in', zoomOut: 'Zoom out', mapCredit: '© OpenStreetMap contributors', mapPick: 'Touch a pin to see its devices.', mapGroup: '{n} devices here',

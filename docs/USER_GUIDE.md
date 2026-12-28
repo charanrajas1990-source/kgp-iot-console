@@ -74,3 +74,7 @@ It ends by itself when the reading is normal again. The console is not a fire or
 | "Controls are off while the device is offline" | Wait until it reports again |
 | "You cannot open this page" | Your role does not include it. Ask an Admin |
 | "Too many sign-in attempts" | Wait 15 minutes |
+
+## A photo of each device
+
+Open the device and press **Add photo** (people who manage devices see this). On a phone you can take the photo at once. Press **Save**. The photo then shows on the overview, on the device's page (press it to see it large) and in the phone app. To change or remove it, use **Edit device**. A new device gets its photo after it is approved.

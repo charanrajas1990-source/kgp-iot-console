@@ -34,6 +34,8 @@ export interface Device {
   liveTo?: string;
   /** Set when an Admin gave this device its own speeds; a type-wide change then leaves it alone. */
   intervalCustom?: boolean;
+  /** When its photo was last set; the pictures are items of their own. */
+  photoAt?: string;
 }
 
 export type DeviceMode = 'auto' | 'on' | 'off';
@@ -239,6 +241,18 @@ export class DeviceRepo {
     }
   }
 
+  /** The photo in its two sizes, base64 JPEG. Kept apart from the device, so lists stay small. */
+  async putPhoto(id: string, photo: { full: string; small: string }): Promise<void> {
+    for (const size of ['full', 'small'] as const) await this.db.doc.send(new PutCommand({ TableName: this.db.t.main, Item: { PK: devPk(id), SK: `PHOTO#${size}`, data: photo[size] } }));
+  }
+  async photo(id: string, size: 'full' | 'small'): Promise<Buffer | null> {
+    const r = await this.db.doc.send(new GetCommand({ TableName: this.db.t.main, Key: { PK: devPk(id), SK: `PHOTO#${size}` } }));
+    return typeof r.Item?.data === 'string' ? Buffer.from(r.Item.data, 'base64') : null;
+  }
+  async deletePhoto(id: string): Promise<void> {
+    for (const size of ['full', 'small']) await this.db.doc.send(new DeleteCommand({ TableName: this.db.t.main, Key: { PK: devPk(id), SK: `PHOTO#${size}` } }));
+  }
+
   /** How many devices (archived included) belong to a site, from the site index. */
   async countBySite(siteId: string): Promise<number> {
     let n = 0;
@@ -326,6 +340,7 @@ export class DeviceRepo {
       if (isConditionFailed(err)) return false;
       throw err;
     }
+    await this.deletePhoto(device.id);
     await this.db.doc.send(new DeleteCommand({ TableName: t, Key: { PK: devPk(device.id), SK: 'META' } }));
     await this.db.doc.send(new DeleteCommand({ TableName: t, Key: { PK: `SLUG#${device.slug}`, SK: 'SLUG' } }));
     return true;

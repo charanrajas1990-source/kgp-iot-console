@@ -2,7 +2,7 @@ import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
 import {
   can, devicePasswordProblem, DEVICE_TYPE_KEYS, getType, SLUG_PATTERN, slugFromName, starterCode, starterFileName,
-  intervalPlanProblems, type Confirmation, type DeviceAdmin, type DeviceFile, type DeviceFileRow, type DeviceInput, type ImportResult, type ImportRowResult,
+  intervalPlanProblems, PHOTO_MAX_BYTES, PHOTO_SMALL_MAX_BYTES, type PhotoInput, type Confirmation, type DeviceAdmin, type DeviceFile, type DeviceFileRow, type DeviceInput, type ImportResult, type ImportRowResult,
 } from '@kgp/shared';
 import type { Device, DeviceState, DeviceWithState, Site } from '../store/devices.ts';
 import { SlugTakenError } from '../store/devices.ts';
@@ -16,6 +16,7 @@ import { confirmed } from './confirm.ts';
 import { hashPassword } from './password.ts';
 import { ConflictError, ForbiddenError, InputError, NotFoundError } from './errors.ts';
 import { deviceCache } from './ingest.ts';
+import { imageType } from './settings.ts';
 
 export interface DomainDeps {
   stores: Stores;
@@ -33,7 +34,7 @@ export function toDeviceAdmin(d: Device, siteName: string, state?: Partial<Devic
   const lastSeenAt = state?.lastSeenAt;
   return {
     ...(d.lat !== undefined && d.lng !== undefined ? { lat: d.lat, lng: d.lng } : {}),
-    ...(state?.gps ? { gpsAt: state.gps.at } : {}),
+    ...(state?.gps ? { gpsAt: state.gps.at } : {}), ...(d.photoAt ? { photoAt: d.photoAt } : {}),
     ...(state?.mode ? { mode: state.mode } : {}), ...(state?.info ? { info: withUpdateFlag(state.info, newest?.get(d.typeKey))! } : {}),
     // A device that never sent anything has no history and, being offline, can have had no commands.
     deletable: !lastSeenAt,
@@ -194,6 +195,26 @@ export async function updateDevice(deps: DomainDeps, actor: AuthedUser, id: stri
   await audit(deps, actor, 'Device edited', next, changed.length ? `Changed: ${changed.join(', ')}` : 'No changes');
   const full = await deps.stores.devices.get(id);
   return toDeviceAdmin(next, sites.find((s) => s.id === next.siteId)!.name, full?.state);
+}
+
+/** Sets or takes away the device's photo. The browser made it small; what arrives is checked again here. */
+export async function setDevicePhoto(deps: DomainDeps, actor: AuthedUser, id: string, photo: PhotoInput | null): Promise<DeviceAdmin> {
+  const prev = await loadManaged(deps, actor, id);
+  const { photoAt: had, ...rest } = prev;
+  if (photo) {
+    for (const [data, max] of [[photo.full, PHOTO_MAX_BYTES], [photo.small, PHOTO_SMALL_MAX_BYTES]] as const) {
+      const b = Buffer.from(data, 'base64');
+      if (imageType(b) !== 'image/jpeg') throw new InputError(['The photo could not be read. Choose another picture.']);
+      if (b.length > max) throw new InputError(['The photo is too large. Choose another picture.']);
+    }
+    await deps.stores.devices.putPhoto(id, photo);
+  }
+  const next: Device = photo ? { ...rest, photoAt: deps.clock().toISOString() } : rest;
+  await deps.stores.devices.update(prev, next);
+  if (!photo) await deps.stores.devices.deletePhoto(id);
+  deviceCache.clear();
+  if (photo || had) await audit(deps, actor, 'Device edited', next, photo ? (had ? 'Photo replaced' : 'Photo added') : 'Photo removed');
+  return getManagedDevice(deps, actor, id);
 }
 
 /**

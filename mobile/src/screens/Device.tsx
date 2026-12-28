@@ -1,9 +1,9 @@
 import { useIsFocused } from '@react-navigation/native';
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, View } from 'react-native';
+import { Image, Linking, Pressable, View } from 'react-native';
 import Svg, { Line, Path, Rect, Text as SvgText } from 'react-native-svg';
-import { distanceText, formatDateTime, formatNumber, getType, mapsLink, metresBetween, type CommandDto, type ControlActionInfo, type ControlInfo, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
-import { api, messageOf } from '../api';
+import { distanceText, formatDateTime, formatNumber, getType, mapsLink, metresBetween, photoPath, type CommandDto, type ControlActionInfo, type ControlInfo, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
+import { api, messageOf, picture } from '../api';
 import { modeWord, rangeOf, toneOf, valueText, wordOf } from '../device';
 import type { StackProps } from '../nav';
 import { useLoad } from '../session';
@@ -23,6 +23,7 @@ export function Device({ route }: StackProps<'Device'>) {
   return (
     <Page onRefresh={reload} error={error} at={at}>
       <View style={{ gap: 4 }}><T kind="h1">{d.name}</T><T color="muted">{`${type?.label ?? d.typeKey} · ${d.siteName}`}</T><State tone={toneOf(d)} word={wordOf(d)} /></View>
+      <Photo d={d} />
       {type?.lifeSafety ? <Note kind="warn">{t('lifeSafety')}</Note> : null}
       <Card title={t('readings')}>
         <T kind="small">{`${t('lastReading')}: ${d.lastSeenAt ? formatDateTime(d.lastSeenAt) : t('never').toLowerCase()}`}</T>
@@ -49,6 +50,19 @@ export function Device({ route }: StackProps<'Device'>) {
       </Card>
     </Page>
   );
+}
+
+/** Its photo, if one was added on the website. */
+function Photo({ d }: { d: FleetDevice }) {
+  const path = photoPath(d, 'full');
+  const [uri, setUri] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    setUri(undefined);
+    if (path) void picture(path).then((u) => { if (live) setUri(u); });
+    return () => { live = false; };
+  }, [path]);
+  return uri ? <Image source={{ uri }} accessible accessibilityRole="image" accessibilityLabel={t('photoOf', { name: d.name })} resizeMode="cover" style={{ width: '100%', height: 220, borderRadius: 8 }} /> : null;
 }
 
 /** Where it stands: from its own GPS, or as chosen by an Admin. */

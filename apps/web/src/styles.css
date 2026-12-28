@@ -1142,3 +1142,11 @@ input[type='file'].input { padding-top: 8px; }
   .ltable td.actions .btn + .btn { margin-left: 0; }
   .ltable tbody tr:hover td { background: none; }
 }
+
+/* Photos of devices */
+.field-label { font-weight: 600; font-size: 15.5px; }
+.dev-pic { flex: none; display: block; object-fit: cover; border-radius: 14px; background: var(--brand-wash); }
+.dev-photo { flex: none; padding: 0; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: var(--brand-wash); cursor: zoom-in; line-height: 0; }
+.dev-photo img { object-fit: cover; } .dev-photo:hover { border-color: var(--brand); }
+.photo-dialog { width: min(94vw, 900px); max-width: none; } .photo-full { display: block; width: 100%; max-height: 70vh; max-height: 70dvh; object-fit: contain; border-radius: 12px; background: var(--surface-2); }
+@media (max-width: 760px) { .dev-id:has(.dev-photo) { align-items: flex-start; gap: 14px; } .dev-photo img { width: 84px; height: 84px; } }

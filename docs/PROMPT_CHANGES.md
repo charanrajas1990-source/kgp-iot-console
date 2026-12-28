@@ -192,3 +192,4 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
 73. **"Online" instead of "Reporting"** (28 December 2026) for a device that sends on time, everywhere; Devices in the menu has a Status filter: Online, Offline, Waiting for first data.
 74. **Port 1883 for devices** (28 December 2026, wish of the client): MQTT without encryption, next to 8883. Every device still needs its own password. The client still has to confirm in writing that 1883 is not encrypted.
 75. **"How this device's data flows" removed** (28 December 2026) from the device page, wish of the user.
+76. **A photo for each device** (28 December 2026, wish of the client): added in Edit device (on a phone also with the camera), shown on the overview cards, the device page and the phone app. Whoever may see the device sees its photo; only people who manage devices change it.

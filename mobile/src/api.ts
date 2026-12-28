@@ -69,5 +69,14 @@ export async function api<T>(method: 'GET' | 'POST', path: string, body?: unknow
   }
   return data as T;
 }
+/** A picture that needs the session, as an address an Image can show. Undefined when there is none or it cannot be loaded. */
+export async function picture(path: string): Promise<string | undefined> {
+  try {
+    const res = await send(path, { method: 'GET', headers: { accept: 'image/jpeg' } });
+    if (!res.ok) return undefined;
+    const blob = await res.blob();
+    return await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => ok(undefined); r.readAsDataURL(blob); });
+  } catch { return undefined; }
+}
 export const getMe = () => api<Me>('GET', '/auth/me');
 export const messageOf = (e: unknown) => (e instanceof ApiError ? e.all : [t('failed')]);

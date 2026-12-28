@@ -106,7 +106,8 @@ export async function buildApp(deps: AppDeps) {
   app.addHook('onSend', async (_req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'same-origin');
-    reply.header('Cache-Control', 'no-store');
+    // Only a photo may be kept, and then the browser asks each time whether it may still show it.
+    if (reply.getHeader('cache-control') !== 'private, no-cache') reply.header('Cache-Control', 'no-store');
   });
 
   // On AWS every request must come through the website's host (Vercel, or CloudFront), which adds a secret

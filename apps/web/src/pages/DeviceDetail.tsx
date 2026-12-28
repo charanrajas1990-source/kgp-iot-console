@@ -10,6 +10,7 @@ import { ownSchedule, saveTimes, startTimes, TimesFields, type Times } from '../
 import { todayIst } from '../components/ScheduleFields.tsx';
 import { useLoad } from '../lib/useLoad.ts';
 import { CodeDialog } from '../components/CodeDialog.tsx';
+import { DevicePhoto } from '../components/DevicePhoto.tsx';
 import { TypePicture } from '../components/Picture.tsx';
 import { ReadingTiles } from '../components/ReadingTiles.tsx';
 import { StateTag } from '../components/StateTag.tsx';
@@ -79,7 +80,7 @@ export function DeviceDetail() {
       <div className="page-head dev-head">
         <Link to="/" className="back"><Icon name="back" /> {t('backToFleet')}</Link>
         <div className="dev-id">
-          <Landmark kind={device.typeKey} scale={1.05} life={landmarkLife(s)} />
+          {device.photoAt ? <DevicePhoto d={device} /> : <Landmark kind={device.typeKey} scale={1.05} life={landmarkLife(s)} />}
           <div>
           <div className="eyebrow type-line"><TypePicture type={device.typeKey} size={30} /> {type.label}</div>
           <h1>{device.name}</h1>
@@ -93,7 +94,7 @@ export function DeviceDetail() {
           </div>
         </div>
         <div className="dev-status" aria-live="polite">
-          <DeviceActions id={device.id} slug={device.slug} vendor={device.vendor} />
+          <DeviceActions id={device.id} slug={device.slug} vendor={device.vendor} photo={Boolean(device.photoAt)} />
           <StateTag s={s} />
           <span className="seen num">
             {s.lastSeenAt ? <>{t('lastSeen', { ago: formatAgo(s.lastSeenAt, now) })} <span className="hide-sm">{t('lastSeenAt', { time: formatTime(s.lastSeenAt) })}</span></> : t('stNever')}
@@ -378,7 +379,7 @@ function ConnectGuide({ id, slug, network }: { id: string; slug: string; network
 }
 
 /** QR label for everyone; starter code for the Admin and the device's vendor; Edit for those who may manage devices. */
-function DeviceActions({ id, slug, vendor }: { id: string; slug: string; vendor?: string | undefined }) {
+function DeviceActions({ id, slug, vendor, photo }: { id: string; slug: string; vendor?: string | undefined; photo: boolean }) {
   const me = useMe();
   const starter = mayGetStarter(me, vendor);
   return (
@@ -387,6 +388,7 @@ function DeviceActions({ id, slug, vendor }: { id: string; slug: string; vendor?
       {me.features.devicePasswords && can(me, 'manageDevices') && <ConnectionPassword id={id} slug={slug} />}
       {me.features.qrCodes && <Link className="btn btn-quiet" to={`/devices/${id}/qr`}><Icon name="qr" /> {t('qrButton')}</Link>}
       {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-quiet" to={`/manage/devices/${id}/edit`}>{t('editDevice')}</Link>}
+      {!photo && me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-quiet" to={`/manage/devices/${id}/edit#photo`}><span aria-hidden>📷</span> {t('phAdd')}</Link>}
     </div>
   );
 }

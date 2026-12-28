@@ -228,3 +228,19 @@ test('a Viewer has no OTA Updates', async ({ page }) => {
   await expect(button(page, 'Sign out')).toBeVisible();
   await expect(button(page, 'OTA Updates')).toHaveCount(0);
 });
+
+test('the photo of a device, added on the website, shows on its page', async ({ page }) => {
+  const u = testUser();
+  await page.goto('/');
+  const jpeg = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 640; c.height = 480; const g = c.getContext('2d')!; g.fillStyle = '#7db4e6'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#556'; g.fillRect(220, 120, 200, 300); return c.toDataURL('image/jpeg').split(',')[1]!; }), 'base64');
+  await page.route(/\/api\/devices\/[^/?]+$/, async (r) => { const res = await r.fetch(); const j = await res.json(); j.device.photoAt = '2026-12-28T08:00:00.000Z'; await r.fulfill({ response: res, json: j }); });
+  await page.route(/\/api\/devices\/[^/]+\/photo\?/, (r) => r.fulfill({ contentType: 'image/jpeg', body: jpeg }));
+  await page.getByLabel('Email').fill(u.email);
+  await page.getByLabel('Password', { exact: true }).fill(u.password);
+  await button(page, 'Sign in').click();
+  await page.getByRole('tab', { name: /Devices/ }).click();
+  await page.getByLabel('Search name or location').fill('van-gps');
+  await button(page, /van-gps.*Online/i).first().click();
+  await expect(page.getByLabel(/^Photo of /)).toBeVisible();
+  await shot(page, 'photo');
+});

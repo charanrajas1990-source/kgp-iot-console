@@ -18,3 +18,4 @@ export * from './approvals.ts';
 export * from './pictures.ts';
 export * from './device-password.ts';
 export * from './place.ts';
+export * from './photo.ts';

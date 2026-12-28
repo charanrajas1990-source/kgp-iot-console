@@ -5,7 +5,7 @@ import { t } from '../lib/strings.ts';
 import { Icon } from './Icon.tsx';
 import { StateTag } from './StateTag.tsx';
 import { RangeScale } from './instruments/RangeScale.tsx';
-import { TypePicture } from './Picture.tsx';
+import { DevicePicture } from './DevicePhoto.tsx';
 
 /** One device: type icon, name, location, state, main and key readings, network, mode, last seen. */
 export function DeviceCard({ s, now }: { s: Shown; now: Date }) {
@@ -18,7 +18,7 @@ export function DeviceCard({ s, now }: { s: Shown; now: Date }) {
   return (
     <li className="dcard">
       <div className="dcard-head">
-        <TypePicture type={s.device.typeKey} size={54} />
+        <DevicePicture d={s.device} size={54} />
         <div className="dcard-title">
           <Link to={`/devices/${s.device.id}`} className="dcard-name">{s.device.name}</Link>
           <span className="dcard-sub">{s.device.siteName} · {type?.label ?? s.device.typeKey}</span>

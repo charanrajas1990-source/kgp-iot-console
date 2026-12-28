@@ -27,6 +27,7 @@ const routes = (password = 'x'): { method: string; path: string; body?: unknown;
   { method: 'POST', path: '/api/manage/devices', body: { ...body.device, name: `PERM-${Math.random().toString(36).slice(2, 8)}`, confirm: { password, reason: 'Permission test' } }, admin: [201] },
   { method: 'POST', path: '/api/manage/devices/no-such-device/delete', body: { password, reason: 'Permission test' }, admin: [404] },
   { method: 'PUT', path: '/api/manage/devices/dev_tank', body: { ...body.device, name: 'OHSS-OVERHEAD-TANK', slug: 'ohss-overhead-tank' }, admin: [200] },
+  { method: 'PUT', path: '/api/manage/devices/dev_tank/photo', body: { photo: null }, admin: [200] },
   { method: 'POST', path: '/api/manage/devices/dev_tank/archive', admin: [200, 409] },
   { method: 'POST', path: '/api/manage/devices/dev_tank/restore', admin: [200, 409] },
   { method: 'GET', path: '/api/manage/sites', admin: [200] },

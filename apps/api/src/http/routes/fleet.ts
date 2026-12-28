@@ -67,6 +67,20 @@ export const fleetRoutes = (deps: AppDeps): FastifyPluginAsyncZod => async (app)
     return { device: toFleetDevice(found, site?.name ?? '', deps.clock(), effectiveRule(await rulesNow(deps), found.device), site ?? undefined, await deps.stores.schedules.list(), await newestFirmware(deps.stores), await presentFor(deps.stores, found.device.id)), commandMode: found.device.commandMode, lastAt: found.state.lastAt ?? null };
   });
 
+  /** The device's photo, for whoever may see the device. The address changes with the photo; access is checked each time. */
+  app.get('/devices/:id/photo', { schema: { params: z.object({ id: z.string().max(64) }), querystring: z.object({ size: z.enum(['full', 'small']).default('full'), v: z.string().max(40).optional() }) } }, async (req, reply) => {
+    const { principal } = requireAuth(req);
+    const device = await deps.stores.devices.getMeta(req.params.id);
+    if (!device || !can(principal, 'view', device)) throw NOT_FOUND();
+    if (!device.photoAt) throw new HttpError(404, 'NOT_FOUND', 'This device has no photo.');
+    const tag = `"${req.query.size}-${Date.parse(device.photoAt)}"`;
+    reply.header('cache-control', 'private, no-cache').header('etag', tag);
+    if (req.headers['if-none-match']?.replace(/^W\//, '') === tag) return reply.status(304).send();
+    const data = await deps.stores.devices.photo(device.id, req.query.size);
+    if (!data) throw new HttpError(404, 'NOT_FOUND', 'This device has no photo.');
+    return reply.header('content-type', 'image/jpeg').header('content-security-policy', "default-src 'none'").send(data);
+  });
+
   /** The newest messages the device sent about itself: command replies, reboots, update progress. */
   app.get('/devices/:id/messages', { schema: { params: z.object({ id: z.string().max(64) }) } }, async (req) => {
     const { principal } = requireAuth(req);

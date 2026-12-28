@@ -88,6 +88,8 @@ export interface FleetDevice {
   /** When the GPS position arrived, and what the Admin had chosen, if both are there. */
   gpsAt?: string;
   chosen?: { lat: number; lng: number };
+  /** When its photo was last set; see photoPath. */
+  photoAt?: string;
   createdAt?: string;
   /** The schedule it follows in Auto, e.g. "ON 6:00 PM, OFF 6:00 AM" (scope 1.8). */
   scheduleText?: string;
@@ -172,6 +174,7 @@ export interface DeviceAdmin {
   lastSeenAt?: string;
   lat?: number;
   lng?: number;
+  photoAt?: string;
   /** Set when the device sends its own GPS position. */
   gpsAt?: string;
   mode?: DeviceMode;

@@ -64,7 +64,7 @@ export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, r
     values: d.state.values, outOfRange, ...(limit ? { limit: { ...limit } } : {}), simulated: d.device.simulated,
     ...(type?.controllable ? { mode: d.state.mode ?? 'auto', ...(d.state.modeAt ? { modeAt: d.state.modeAt } : {}) } : {}),
     ...infoOf(d, newest, now_?.stage, now_?.progress), ...(now_?.alert ? { alert: now_.alert } : {}),
-    ...placeOf(d, site),
+    ...placeOf(d, site), ...(d.device.photoAt ? { photoAt: d.device.photoAt } : {}),
     createdAt: d.device.createdAt,
   };
 }

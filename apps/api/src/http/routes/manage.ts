@@ -9,7 +9,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { auditCsv, auditPage, queryAudit } from '../../domain/audit-log.ts';
 import {
-  createDevice, deleteDevice, deviceStarterCode, exportDevices, connectionInfo, getManagedDevice, newConnectionPassword, importDevices, importTemplate, listManagedDevices, setArchived, updateDevice,
+  createDevice, deleteDevice, deviceStarterCode, exportDevices, connectionInfo, getManagedDevice, newConnectionPassword, importDevices, importTemplate, listManagedDevices, setArchived, setDevicePhoto, updateDevice,
 } from '../../domain/devices.ts';
 import { listDiscovered, setDiscoveredStatus } from '../../domain/discovered.ts';
 import { createSite, deleteSite, listSitesAdmin, updateSite } from '../../domain/sites.ts';
@@ -18,6 +18,7 @@ import { submit, type ApprovalDeps } from '../../domain/approvals.ts';
 import { requireRole, type AppDeps } from '../app.ts';
 
 const id = z.string().min(1).max(64);
+const BASE64 = z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/);
 const text = (max: number) => z.string().max(max);
 
 const deviceInput = z.object({
@@ -109,6 +110,10 @@ export const manageRoutes = (deps: AppDeps, approvals: ApprovalDeps): FastifyPlu
     app.put('/manage/devices/:id', { schema: { params: z.object({ id }), body: deviceInput } }, async (req) => {
       const { principal } = requireRole(req, 'manageDevices');
       return { device: await updateDevice(deps, principal, req.params.id, req.body) };
+    });
+    app.put('/manage/devices/:id/photo', { schema: { params: z.object({ id }), body: z.object({ photo: z.object({ full: BASE64.max(350_000), small: BASE64.max(45_000) }).nullable() }) } }, async (req) => {
+      const { principal } = requireRole(req, 'manageDevices');
+      return { device: await setDevicePhoto(deps, principal, req.params.id, req.body.photo) };
     });
     if (ownBroker(deps.config)) {
       app.get('/manage/devices/:id/connection', { schema: { params: z.object({ id }) } }, async (req) => {
