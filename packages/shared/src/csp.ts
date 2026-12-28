@@ -22,5 +22,5 @@ export function contentSecurityPolicy(liveOrigin: string): string {
   ].join('; ');
 }
 
-/** Turned off features the console never uses. */
-export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
+/** Features the console never uses are off. The position is only for "Use my current location" on a device; the browser asks first. */
+export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(self), payment=(), usb=()';

@@ -24,6 +24,9 @@ For the people at KGP Inovation who run the console day to day. The technical se
   already started sending. Its slug must match the topic it sends on.
 - **Moved or replaced:** edit its site. A replaced energy meter shows as "meter reset" on the next
   bill, for review.
+- **Exact location:** in Add device or Edit device, tap the map and drag the pin to the spot. Standing next to the
+  device with your phone, choose "Use my current location". You can also paste the position from Google Maps.
+  A location that is not in the list: choose "+ Add a new location" under Site.
 - **Labels:** each device page has a printable QR label that opens that device in the console.
 - Archived devices stop counting and showing, but their history is kept.
 
@@ -59,7 +62,7 @@ Give each device its own password. Do not send it by email or keep it in a share
 1. In Arduino IDE raise `FW_VERSION` in the device's starter code, then Sketch, Export Compiled Binary.
 2. **Menu, OTA Updates**: choose the type, write the same version, what changed, and upload the `.ino.bin` file
    (up to 3 MB, for plain ESP32 boards). The console checks it before it is saved.
-3. "Send to devices": choose the devices. For many, use "Try it on some of them first".
+3. "Push" beside a device, or "Push update to all eligible". "Send to devices" in the library lets you choose the devices. For many, use "Try it on some of them first".
 4. After approval each device shows Starting, Downloading, Installing, then Updated, or Failed with the reason.
 
 Only devices that reply to commands and are marked for updates can be chosen. Nothing is sent to a device that is

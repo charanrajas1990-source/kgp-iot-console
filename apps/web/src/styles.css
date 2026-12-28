@@ -785,6 +785,9 @@ dialog textarea.input, dialog .input { max-width: 100%; box-sizing: border-box; 
 .map-row { display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
 .map-box { height: min(68vh, 640px); min-height: 380px; background: var(--wash); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); isolation: isolate; }
 .map-box.leaflet-container .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }
+.map-box.place-map { height: 340px; min-height: 0; border: 1px solid var(--line-strong); border-radius: var(--r-panel); cursor: crosshair; }
+.place { gap: 12px; }
+.place-pin { display: grid; place-items: end center; background: none; border: 0; }
 .map-side { padding: 14px; border-left: 1px solid var(--line); max-height: min(78vh, 740px); overflow-y: auto; }
 .map-side .dcards { grid-template-columns: 1fr; margin-top: 8px; }
 .map-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 16px; }
@@ -807,6 +810,7 @@ dialog textarea.input, dialog .input { max-width: 100%; box-sizing: border-box; 
 }
 @media (max-width: 760px) {
   .map-box { height: 58vh; min-height: 320px; }
+  .map-box.place-map { height: 300px; min-height: 0; }
 }
 
 /* ---------- reports (scope 4) ---------- */

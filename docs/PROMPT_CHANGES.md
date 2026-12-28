@@ -181,3 +181,6 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
     a second Admin still approves each.
 68. **OTA Updates in boxes, and in the phone app** (28 December 2026): each device has its own box, like on the overview, at every
     screen size. The phone app has the same page under More, for Admins; uploading a firmware file stays on the website.
+69. **The exact location of a device** (28 December 2026): in Add and Edit device, tap the map and drag the pin, use this phone's own
+    position, or paste it from Google Maps; a location that is not in the list is added in the same form. The browser may now ask
+    for the position (`geolocation=(self)`), only after the button is pressed. The second Admin sees the position in the request.

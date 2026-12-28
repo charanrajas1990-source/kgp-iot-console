@@ -88,7 +88,7 @@ async function describe(deps: ApprovalDeps, user: User, w: Work): Promise<{ titl
   switch (w.kind) {
     case 'device.add': return {
       title: `Add ${w.input.name.trim()}`, siteIds: [w.input.siteId], work: w,
-      details: [...L('Device', w.input.name.trim()), ...L('Device ID', w.input.slug?.trim()), ...L('Type', type(w.input.typeKey)), ...L('Location', site(w.input.siteId)), ...L('Vendor', w.input.vendor?.trim()), ...L('Connectivity', w.input.network)],
+      details: [...L('Device', w.input.name.trim()), ...L('Device ID', w.input.slug?.trim()), ...L('Type', type(w.input.typeKey)), ...L('Location', site(w.input.siteId)), ...(typeof w.input.lat === 'number' && typeof w.input.lng === 'number' ? L('Map position', `${w.input.lat}, ${w.input.lng}`) : []), ...L('Vendor', w.input.vendor?.trim()), ...L('Connectivity', w.input.network)],
     };
     case 'device.import': return {
       title: `Add ${w.file.devices.length} devices from a file`, siteIds: '*', work: w,

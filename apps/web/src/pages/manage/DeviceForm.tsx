@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { DEVICE_TYPES, formatDateTime, SLUG_PATTERN, slugFromName, telemetryTopic, type ApprovalDto, type DeviceAdmin, type DeviceInput, type SiteAdmin } from '@kgp/shared';
+import { can, DEVICE_TYPES, formatDateTime, readPlace, SLUG_PATTERN, slugFromName, telemetryTopic, type ApprovalDto, type DeviceAdmin, type DeviceInput, type SiteAdmin } from '@kgp/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Dialog, FormErrors } from '../../components/Dialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
+import { PlaceField } from '../../components/PlaceField.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 import { useApprovalSent } from '../../lib/approvals.ts';
+import { useMe } from '../../lib/auth.tsx';
 import { t } from '../../lib/strings.ts';
 import { useLoad } from '../../lib/useLoad.ts';
 import { LoadError, Loading, PageHead } from './common.tsx';
 
 const TYPES = Object.values(DEVICE_TYPES).sort((a, b) => a.label.localeCompare(b.label));
+/** The last choice in the list of sites. */
+const NEW_SITE = '__new__';
 
 type Form = { name: string; slug: string; typeKey: string; siteId: string; network: 'WiFi' | 'LTE'; vendor: string; interval: string; commandMode: 'legacy' | 'json'; reboot: boolean; ota: boolean; lat: string; lng: string; idle: string; liveFrom: string; liveTo: string };
 
@@ -28,6 +32,8 @@ export function DeviceForm() {
     network: 'WiFi', vendor: '', interval: '60', commandMode: 'json', reboot: true, ota: true, lat: '', lng: '', idle: '', liveFrom: '', liveTo: '',
   }));
   const sent = useApprovalSent();
+  const me = useMe();
+  const [newSite, setNewSite] = useState('');
   const [asking, setAsking] = useState<DeviceInput | null>(null);
   const [slugTouched, setSlugTouched] = useState(Boolean(params.get('slug')));
   const [errors, setErrors] = useState<string[]>([]);
@@ -50,8 +56,27 @@ export function DeviceForm() {
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
   const typeDef = useMemo(() => DEVICE_TYPES[form.typeKey], [form.typeKey]);
 
+  const mayAddSite = can(me, 'manageSettings') && me.siteIds === '*';
+  const chosenSite = sitesQ.data?.sites.find((s) => s.id === form.siteId);
+  const near = chosenSite?.lat !== undefined && chosenSite.lng !== undefined ? { lat: chosenSite.lat, lng: chosenSite.lng } : null;
+  /** Saved at once, so that the device can be put in it. Its place on the map is the device's, if that is chosen already. */
+  const addSite = async () => {
+    if (!newSite.trim()) return;
+    setBusy(true); setErrors([]);
+    try {
+      const at = readPlace(`${form.lat}, ${form.lng}`);
+      const { site } = await api<{ site: SiteAdmin }>('POST', '/manage/sites', { name: newSite, position: at });
+      sitesQ.setData((d) => ({ sites: [...(d?.sites ?? []), site] }));
+      set('siteId', site.id); setNewSite('');
+    } catch (err) {
+      setErrors(err instanceof ApiError ? err.all : [t('loadFailed')]);
+      setTimeout(() => errRef.current?.focus(), 0);
+    } finally { setBusy(false); }
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (form.siteId === NEW_SITE) { setErrors([t('fNewSiteFirst')]); setTimeout(() => errRef.current?.focus(), 0); return; }
     setBusy(true);
     setErrors([]);
     const body: DeviceInput = {
@@ -132,8 +157,21 @@ export function DeviceForm() {
               <select id="d-site" className="select" value={form.siteId} onChange={(e) => set('siteId', e.target.value)} required>
                 <option value="">{t('fChooseSite')}</option>
                 {sitesQ.data.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {mayAddSite && <option value={NEW_SITE}>{t('fNewSite')}</option>}
               </select>
             </div>
+            {form.siteId === NEW_SITE && (
+              <div className="field span-2">
+                <label htmlFor="d-newsite">{t('fNewSiteName')}</label>
+                <div className="toolbar" style={{ flexWrap: 'nowrap' }}>
+                  <input id="d-newsite" className="input" value={newSite} maxLength={60} autoFocus autoComplete="off" aria-describedby="d-newsite-h" onChange={(e) => setNewSite(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addSite(); } }} />
+                  <button type="button" className="btn btn-primary" onClick={() => void addSite()} disabled={busy || !newSite.trim()}>{t('fNewSiteSave')}</button>
+                </div>
+                <span className="hint" id="d-newsite-h">{t('fNewSiteHint')}</span>
+              </div>
+            )}
+            <PlaceField lat={form.lat} lng={form.lng} near={near} onChange={(lat, lng) => setForm((f) => ({ ...f, lat, lng }))} />
             <fieldset className="choice-list">
               <legend>{t('fNetwork')}</legend>
               <div className="toolbar">
@@ -165,15 +203,6 @@ export function DeviceForm() {
               <label htmlFor="d-vendor">{t('fVendor')}</label>
               <input id="d-vendor" className="input" value={form.vendor} onChange={(e) => set('vendor', e.target.value)} maxLength={60} autoComplete="off" />
             </div>
-            <div className="field">
-              <label htmlFor="d-lat">{t('fLat')}</label>
-              <input id="d-lat" className="input num" inputMode="decimal" value={form.lat} onChange={(e) => set('lat', e.target.value)} aria-describedby="d-pos-h" autoComplete="off" />
-            </div>
-            <div className="field">
-              <label htmlFor="d-lng">{t('fLng')}</label>
-              <input id="d-lng" className="input num" inputMode="decimal" value={form.lng} onChange={(e) => set('lng', e.target.value)} aria-describedby="d-pos-h" autoComplete="off" />
-            </div>
-            <span className="hint span-2" id="d-pos-h" style={{ marginTop: -8 }}>{t('fPositionHint')}</span>
             {(!typeDef || typeDef.controllable) && (
               <fieldset className="choice-list span-2">
                 <legend>{t('fCommandMode')}</legend>
@@ -189,7 +218,6 @@ export function DeviceForm() {
                   <input type="checkbox" checked={form.reboot} onChange={(e) => set('reboot', e.target.checked)} />
                   <b>{t('fReboot')}</b><small>{t('fRebootHint')}</small>
                 </label>
-                <p className="hint muted" style={{ fontSize: 14.5 }}>{t('fControlLater')}</p>
               </fieldset>
             )}
             {form.commandMode === 'json' && (
