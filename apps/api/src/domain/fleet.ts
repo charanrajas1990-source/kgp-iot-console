@@ -29,6 +29,15 @@ function infoOf(d: DeviceWithState, newest?: Map<string, string>, stage?: Device
   return info ? { info } : {};
 }
 
+/** Where the device is: its own GPS first, then the place an Admin chose, then its location. */
+function placeOf(d: DeviceWithState, site?: Site): Pick<FleetDevice, 'lat' | 'lng' | 'place' | 'gpsAt' | 'chosen'> {
+  const chosen = d.device.lat !== undefined && d.device.lng !== undefined ? { lat: d.device.lat, lng: d.device.lng } : undefined;
+  const gps = d.state.gps;
+  if (gps) return { lat: gps.lat, lng: gps.lng, place: 'gps', gpsAt: gps.at, ...(chosen ? { chosen } : {}) };
+  if (chosen) return { ...chosen, place: 'chosen' };
+  return site?.lat !== undefined && site.lng !== undefined ? { lat: site.lat, lng: site.lng, place: 'site' } : {};
+}
+
 /** Offline, an open alert, or a failed update (scope 3.1, "Needs attention"). */
 export const needsAttention = (d: FleetDevice) => d.outOfRange.length > 0 || d.connectivity === 'offline' || Boolean(d.alert);
 
@@ -55,8 +64,7 @@ export function toFleetDevice(d: DeviceWithState, siteName: string, now: Date, r
     values: d.state.values, outOfRange, ...(limit ? { limit: { ...limit } } : {}), simulated: d.device.simulated,
     ...(type?.controllable ? { mode: d.state.mode ?? 'auto', ...(d.state.modeAt ? { modeAt: d.state.modeAt } : {}) } : {}),
     ...infoOf(d, newest, now_?.stage, now_?.progress), ...(now_?.alert ? { alert: now_.alert } : {}),
-    ...(d.device.lat !== undefined && d.device.lng !== undefined ? { lat: d.device.lat, lng: d.device.lng }
-      : site?.lat !== undefined && site.lng !== undefined ? { lat: site.lat, lng: site.lng } : {}),
+    ...placeOf(d, site),
     createdAt: d.device.createdAt,
   };
 }

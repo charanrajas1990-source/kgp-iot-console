@@ -61,6 +61,19 @@ describe('the client’s street light', () => {
     expect(JSON.stringify(new ClientDevices().read('streetlight/x/status', `{"imsi":"${PRIVATE}"`))).not.toContain(PRIVATE);
   });
 
+  it('is shown where its own GPS says it is, not at its site', async () => {
+    const page = async () => (await op.client.req('GET', '/api/devices/d_light')).json.device;
+    expect(await page()).toMatchObject({ lat: 16.5, lng: 81.5, place: 'gps', gpsAt: expect.any(String) });
+    // no position found yet: the last one stays
+    await bus.publishAsync('streetlight/Test-Light/status', reading().replace('16.5', '0').replace('81.5', '0').replace('41.5', '42.5'));
+    await waitFor(async () => (await values('d_light')).temp === 42.5);
+    expect(await page()).toMatchObject({ lat: 16.5, lng: 81.5, place: 'gps' });
+    // one without GPS has only its site, and that is said
+    const site = (await h.stores.sites.list()).find((s) => s.id === 'site_a')!;
+    await h.stores.sites.update(site, { ...site, lat: 16.54, lng: 81.52 });
+    expect((await op.client.req('GET', '/api/devices/d_tank')).json.device).toMatchObject({ lat: 16.54, place: 'site' });
+  });
+
   it('is Confirmed only when its next reading shows that the lamp switched', async () => {
     const r = await send('d_light', 'on');
     expect(r.json.command.status).toBe('waiting');

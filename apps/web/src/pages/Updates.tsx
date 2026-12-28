@@ -149,7 +149,7 @@ function VersionCard({ d, latest }: { d: FleetDevice; latest: FirmwareDto | unde
 
 /** The OTA page: updates that ran, the firmware library, and the upload form. */
 function DeviceVersions({ firmware, onPushAll }: { firmware: FirmwareDto[]; onPushAll: () => void }) {
-  const all = useAllDevices(true);
+  const all = useAllDevices(true, firmware.map((f) => f.id).sort().join());
   const latest = new Map(firmware.filter((f) => f.latest).map((f) => [f.typeKey, f]));
   const rows = [...(all ?? [])]
     .sort((a, b) => Number(Boolean(b.device.info?.updateTo)) - Number(Boolean(a.device.info?.updateTo)) || a.device.name.localeCompare(b.device.name));

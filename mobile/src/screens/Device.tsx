@@ -1,14 +1,15 @@
 import { useIsFocused } from '@react-navigation/native';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
 import Svg, { Line, Path, Rect, Text as SvgText } from 'react-native-svg';
-import { formatDateTime, formatNumber, getType, type CommandDto, type ControlActionInfo, type ControlInfo, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
+import { distanceText, formatDateTime, formatNumber, getType, mapsLink, metresBetween, type CommandDto, type ControlActionInfo, type ControlInfo, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
 import { api, messageOf } from '../api';
 import { modeWord, rangeOf, toneOf, valueText, wordOf } from '../device';
 import type { StackProps } from '../nav';
 import { useLoad } from '../session';
 import { t, type StringKey } from '../strings';
 import { F, useColors } from '../theme';
+import { PlacePicture } from './Map';
 import { Button, Card, Choices, Empty, Errors, Field, Note, Page, Row, Sheet, State, T, Waiting } from '../ui';
 
 export function Device({ route }: StackProps<'Device'>) {
@@ -38,6 +39,7 @@ export function Device({ route }: StackProps<'Device'>) {
           })}
         </View>
       </Card>
+      <Where d={d} />
       <Control d={d} label={type?.label ?? d.typeKey} focused={focused} />
       {numbers.length ? <History d={d} metrics={numbers.map((m) => [m.key, m.label])} first={numbers.find((m) => m.key === type?.primary)?.key ?? numbers[0]!.key} focused={focused} /> : null}
       <Card title={t('about')}>
@@ -46,6 +48,23 @@ export function Device({ route }: StackProps<'Device'>) {
         {d.info?.firmware ? <Row label={t('firmware')} value={d.info.firmware} /> : null}{d.info?.simOperator ? <Row label={t('simOperator')} value={d.info.simOperator} /> : null}{d.info?.signal !== undefined ? <Row label={t('signal')} value={`${d.info.signal} dBm`} /> : null}
       </Card>
     </Page>
+  );
+}
+
+/** Where it stands: from its own GPS, or as chosen by an Admin. */
+function Where({ d }: { d: FleetDevice }) {
+  const [bad, setBad] = useState(false);
+  if (!d.place || d.place === 'site' || d.lat === undefined || d.lng === undefined) return <Card title={t('whTitle')}><T>{t('whNone', { site: d.siteName })}</T></Card>;
+  const at = { lat: d.lat, lng: d.lng }, away = d.chosen ? metresBetween(at, d.chosen) : 0;
+  return (
+    <Card title={t('whTitle')}>
+      <T kind="small">{d.place === 'gps' ? t('whGps', { at: formatDateTime(d.gpsAt!) }) : t('whChosen')}</T>
+      <PlacePicture lat={at.lat} lng={at.lng} label={t('whMap', { name: d.name })} />
+      <T kind="bold">{`${at.lat.toFixed(6)}, ${at.lng.toFixed(6)}`}</T>
+      {away > 100 ? <Note>{t('whAway', { m: distanceText(away) })}</Note> : null}
+      <Button label={t('whOpen')} onPress={() => { setBad(false); Linking.openURL(mapsLink(at)).catch(() => setBad(true)); }} />
+      {bad ? <T color="fault">{t('whBad')}</T> : null}
+    </Card>
   );
 }
 

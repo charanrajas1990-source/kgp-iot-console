@@ -81,9 +81,13 @@ export interface FleetDevice {
   modeAt?: string;
   /** What the device last said about itself. */
   info?: DeviceInfo;
-  /** Map position: the device's own, else its location's. */
+  /** Map position: from the device's own GPS, else chosen by an Admin, else its location's. */
   lat?: number;
   lng?: number;
+  place?: 'gps' | 'chosen' | 'site';
+  /** When the GPS position arrived, and what the Admin had chosen, if both are there. */
+  gpsAt?: string;
+  chosen?: { lat: number; lng: number };
   createdAt?: string;
   /** The schedule it follows in Auto, e.g. "ON 6:00 PM, OFF 6:00 AM" (scope 1.8). */
   scheduleText?: string;
@@ -168,6 +172,8 @@ export interface DeviceAdmin {
   lastSeenAt?: string;
   lat?: number;
   lng?: number;
+  /** Set when the device sends its own GPS position. */
+  gpsAt?: string;
   mode?: DeviceMode;
   info?: DeviceInfo;
   idleIntervalSec?: number;

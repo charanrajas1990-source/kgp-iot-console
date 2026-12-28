@@ -33,6 +33,7 @@ export function toDeviceAdmin(d: Device, siteName: string, state?: Partial<Devic
   const lastSeenAt = state?.lastSeenAt;
   return {
     ...(d.lat !== undefined && d.lng !== undefined ? { lat: d.lat, lng: d.lng } : {}),
+    ...(state?.gps ? { gpsAt: state.gps.at } : {}),
     ...(state?.mode ? { mode: state.mode } : {}), ...(state?.info ? { info: withUpdateFlag(state.info, newest?.get(d.typeKey))! } : {}),
     // A device that never sent anything has no history and, being offline, can have had no commands.
     deletable: !lastSeenAt,

@@ -3,12 +3,13 @@
  *
  * Default format (OPEN_QUESTIONS.md #1, not yet confirmed by the client):
  *   topic: devices/{slug}/telemetry
- *   body:  {"device":"BOREWELL-MOTOR-01","values":{"rpm":1440,"vibration":1.2}, "ts"?: ..., "msgId"?: ...}
+ *   body:  {"device":"BOREWELL-MOTOR-01","values":{"rpm":1440,"vibration":1.2}, "ts"?: ..., "msgId"?: ..., "gps"?: {"lat":16.5449,"lng":81.5212}}
  *
  * The device is identified by the topic only. The "device" name in the body is recorded for
  * debugging but never used to pick a device, because any device could send any name.
  */
 import type { DeviceTypeDef } from './device-types.ts';
+import { GPS_FIELDS, readGps, type Place } from './place.ts';
 
 export const MAX_MESSAGE_BYTES = 8 * 1024;
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -27,6 +28,8 @@ export type ParseResult =
       deviceName?: string;
       messageId?: string;
       info?: { firmware?: string; simOperator?: string; signal?: number };
+      /** Where the device says it is, from its own GPS. */
+      gps?: Place;
     }
   | { ok: false; slug?: string; reason: string };
 
@@ -87,7 +90,10 @@ export function parseTelemetry(topic: string, payload: Uint8Array | string, now:
   const values = b.values;
   if (!values || typeof values !== 'object' || Array.isArray(values)) return { ok: false, slug, reason: 'Message has no "values" object' };
 
-  const result: ParseResult = { ok: true, slug, values: values as Record<string, unknown> };
+  // A position is not a reading: it may stand in "gps", beside the values, or among them.
+  const gps = readGps(b.gps) ?? readGps(b) ?? readGps(values);
+  const readings = Object.fromEntries(Object.entries(values).filter(([k]) => !GPS_FIELDS.includes(k)));
+  const result: ParseResult = { ok: true, slug, values: readings, ...(gps ? { gps } : {}) };
   if (typeof b.device === 'string') result.deviceName = b.device.slice(0, 100);
   const deviceTime = parseDeviceTime(b.ts ?? b.time ?? b.timestamp, now);
   if (deviceTime) result.deviceTime = deviceTime;

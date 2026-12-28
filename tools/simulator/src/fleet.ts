@@ -94,10 +94,18 @@ export function badPayload(d: SimDevice): string {
   return variants[d.badStep++ % variants.length]!;
 }
 
+/** The vehicle tracker drives a slow round of about 1 km, so that a moving position can be seen. */
+function gpsOf(d: SimDevice, now: number) {
+  const home = SAMPLE_DEVICES.find((x) => x.slug === d.slug);
+  if (d.type.key !== 'gps_tracker' || home?.lat === undefined || home.lng === undefined) return {};
+  const a = (now / 600_000) * 2 * Math.PI, r5 = (n: number) => Math.round(n * 1e5) / 1e5;
+  return { gps: { lat: r5(home.lat + 0.0015 * Math.sin(a)), lng: r5(home.lng + 0.0015 * Math.cos(a)) } };
+}
+
 export function payloadFor(d: SimDevice, withTs: boolean): string {
   if (d.mode === 'bad') return badPayload(d);
   if (d.mode === 'alert') applyAlert(d);
-  return JSON.stringify({ device: d.name, values: d.values, info: simulatedInfo(d.slug, d.network, Date.now(), d.firmware), ...(withTs ? { ts: Math.floor(Date.now() / 1000) } : {}) });
+  return JSON.stringify({ device: d.name, values: d.values, info: simulatedInfo(d.slug, d.network, Date.now(), d.firmware), ...gpsOf(d, Date.now()), ...(withTs ? { ts: Math.floor(Date.now() / 1000) } : {}) });
 }
 
 /** The sample values a device started with (to undo an alert scenario). */

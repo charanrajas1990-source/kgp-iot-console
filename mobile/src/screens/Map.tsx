@@ -1,6 +1,7 @@
 import { useIsFocused } from '@react-navigation/native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, PanResponder, Pressable, ScrollView, Text, View } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 import type { FleetDevice } from '@kgp/shared';
 import { MARK, rankOf, toneOf, wordOf } from '../device';
 import { useLoad } from '../session';
@@ -18,6 +19,24 @@ const px = (lat: number, lng: number, z: number) => {
 const MIN = 5, MAX = 18, GROUP = 46;
 interface View0 { x: number; y: number; z: number }
 const HEADERS = { 'User-Agent': 'KGP-Console-App/1.0 (+https://kgp-iot-console.vercel.app)' };
+
+/** A still picture of the map with one pin in the middle. */
+export function PlacePicture({ lat, lng, label }: { lat: number; lng: number; label: string }) {
+  const c = useColors();
+  const [w, setW] = useState(0);
+  const h = 220, z = 17, p = px(lat, lng, z), left = p.x - w / 2, top = p.y - h / 2, n = 2 ** z;
+  const tiles: { x: number; y: number }[] = [];
+  if (w) for (let x = Math.floor(left / SIZE); x * SIZE < left + w; x++) for (let y = Math.floor(top / SIZE); y * SIZE < top + h; y++) if (y >= 0 && y < n) tiles.push({ x, y });
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={label} style={{ height: h, borderRadius: 8, overflow: 'hidden', backgroundColor: c.surface2 }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+      {tiles.map((q) => <Image key={`${q.x}/${q.y}`} accessible={false} source={{ uri: `https://tile.openstreetmap.org/${z}/${((q.x % n) + n) % n}/${q.y}.png`, headers: HEADERS }} style={{ position: 'absolute', left: q.x * SIZE - left, top: q.y * SIZE - top, width: SIZE, height: SIZE }} />)}
+      <View style={{ position: 'absolute', left: w / 2 - 16, top: h / 2 - 41 }}>
+        <Svg width={32} height={42} viewBox="0 0 32 42"><Path d="M16 41S30 26 30 15.500A14 14 0 0 0 2 15.500C2 26 16 41 16 41z" fill="#235FD0" stroke="#FFFFFF" strokeWidth={2} /><Circle cx={16} cy={15.5} r={5.5} fill="#FFFFFF" /></Svg>
+      </View>
+      <View style={{ position: 'absolute', right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.85)', paddingHorizontal: 6 }}><Text style={{ fontSize: 12, color: '#0A1311' }}>{t('mapCredit')}</Text></View>
+    </View>
+  );
+}
 
 /** The same OpenStreetMap picture as on the website, so no map account or key is needed. */
 export function MapScreen() {

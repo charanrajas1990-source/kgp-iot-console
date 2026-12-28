@@ -171,7 +171,7 @@ export function DeviceForm() {
                 <span className="hint" id="d-newsite-h">{t('fNewSiteHint')}</span>
               </div>
             )}
-            <PlaceField lat={form.lat} lng={form.lng} near={near} onChange={(lat, lng) => setForm((f) => ({ ...f, lat, lng }))} />
+            <PlaceField note={devQ.data?.device.gpsAt ? t('plHasGps') : undefined} lat={form.lat} lng={form.lng} near={near} onChange={(lat, lng) => setForm((f) => ({ ...f, lat, lng }))} />
             <fieldset className="choice-list">
               <legend>{t('fNetwork')}</legend>
               <div className="toolbar">

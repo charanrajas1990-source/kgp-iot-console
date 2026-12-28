@@ -123,7 +123,7 @@ export async function ingestTelemetry(deps: IngestDeps, input: IngestInput): Pro
 
   const at = parsed.deviceTime ?? receivedAt;
   await stores.telemetry.put({ deviceId: device.id, at, receivedAt, ...(parsed.deviceTime ? { deviceTime: parsed.deviceTime } : {}), values: checked.accepted }, rid());
-  const newest = await stores.devices.applyReading(device.id, at, receivedAt, checked.accepted, parsed.info);
+  const newest = await stores.devices.applyReading(device.id, at, receivedAt, checked.accepted, parsed.info, parsed.gps);
 
   const result = !newest ? 'older' : checked.rejected.length || unknownFields.length ? 'partial' : 'accepted';
   await log({

@@ -286,6 +286,8 @@ ${metrics.map(valueLine).join('\n')}
   info["fw"] = FW_VERSION;
   int rssi = signalDbm(); if (rssi < 0) info["rssi"] = rssi;
   String sim = simOperator(); if (sim.length()) info["sim"] = sim;
+  // If this board has GPS, send its position too; the console then shows where the device really is:
+  // doc["gps"]["lat"] = latitude; doc["gps"]["lng"] = longitude;
   char buf[1024];
   size_t n = serializeJson(doc, buf, sizeof(buf));
   mqtt.publish(topicOf(TOPIC_TELEMETRY).c_str(), (const uint8_t*)buf, n, false);

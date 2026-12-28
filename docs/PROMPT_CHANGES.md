@@ -184,3 +184,6 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
 69. **The exact location of a device** (28 December 2026): in Add and Edit device, tap the map and drag the pin, use this phone's own
     position, or paste it from Google Maps; a location that is not in the list is added in the same form. The browser may now ask
     for the position (`geolocation=(self)`), only after the button is pressed. The second Admin sees the position in the request.
+70. **The exact location on the device page** (28 December 2026): website and phone app show a map with the pin, the numbers and
+    "Open in Google Maps". A device's own GPS comes first (`gps: {lat, lng}` in its message; the client's street lights already send
+    latitude and longitude, which were ignored before), then the place an Admin set. With neither, the page says that only the area is known.

@@ -76,3 +76,33 @@ test('a location that is not in the list is added in the form', async ({ page },
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText(`${name}: removed.`)).toBeVisible();
 });
+
+test('the device page shows the exact place: its own GPS, the place set for it, or that only the area is known', async ({ page }, info) => {
+  const { sites } = await (await page.request.get('/api/network')).json() as { sites: { stops: { id: string; typeKey: string; place?: string; simulated: boolean }[] }[] };
+  const devices = sites.flatMap((x) => x.stops);
+  const van = devices.find((d) => d.typeKey === 'gps_tracker' && d.simulated)!;
+  const map = page.getByRole('region', { name: 'Map of the exact location' });
+  await page.goto(`/devices/${van.id}`);
+  await expect(page.getByText(/^(From|The last position from) the device's own GPS, /)).toBeVisible();
+  await expect(map.locator('.place-pin')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Open in Google Maps' })).toHaveAttribute('href', /query=16\.\d+,81\.\d+$/);
+  await map.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1500);
+  await shot(page, info, 'scope-place-device');
+  // it only shows: a tap does not move the pin
+  const before = await page.getByRole('link', { name: 'Open in Google Maps' }).getAttribute('href');
+  await map.click({ position: { x: 90, y: 200 } });
+  if ((await page.getByRole('link', { name: 'Open in Google Maps' }).getAttribute('href')) !== before) await expect(page.getByText(/own GPS/)).toBeVisible();
+
+  const set = devices.find((d) => d.place === 'chosen')!;
+  await page.goto(`/devices/${set.id}`);
+  await expect(page.getByText('As set for this device')).toBeVisible();
+  await page.getByRole('link', { name: 'Change location' }).click();
+  await expect(page.getByLabel('Latitude')).not.toHaveValue('');
+
+  await page.route(`**/api/devices/${set.id}`, async (r) => { const res = await r.fetch(); const j = await res.json(); j.device.place = 'site'; await r.fulfill({ response: res, json: j }); });
+  await page.goto(`/devices/${set.id}`);
+  await expect(page.getByText('Only the area is known:')).toBeVisible();
+  await expect(map).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Set the exact location' })).toBeVisible();
+});

@@ -33,6 +33,16 @@ test('sign in, look around, control a device, and sign out', async ({ page }) =>
   await button(page, 'Clear filters').click();
   await button(page, /^Show \d+ devices$/).click();
 
+  // A device with its own GPS shows its exact place.
+  await page.getByLabel('Search name or location').fill('van-gps');
+  await button(page, /van-gps.*Online/i).first().click();
+  await expect(page.getByText(/^From the device's own GPS, /)).toBeVisible();
+  await page.getByLabel(/^Map with the place of /).scrollIntoViewIfNeeded();
+  await expect(button(page, 'Open in Google Maps')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await shot(page, '5b-place');
+  await page.getByLabel(/back/i).filter({ visible: true }).first().click();
+
   // A controllable device with the stronger warning.
   await page.getByLabel('Search name or location').fill('motor');
   await button(page, /motor.*Online/i).first().click();

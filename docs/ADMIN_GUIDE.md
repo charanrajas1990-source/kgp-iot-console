@@ -26,6 +26,7 @@ For the people at KGP Inovation who run the console day to day. The technical se
   bill, for review.
 - **Exact location:** in Add device or Edit device, tap the map and drag the pin to the spot. Standing next to the
   device with your phone, choose "Use my current location". You can also paste the position from Google Maps.
+  The device page shows it on a map. A device with its own GPS, such as the street lights, shows the place its GPS sends.
   A location that is not in the list: choose "+ Add a new location" under Site.
 - **Labels:** each device page has a printable QR label that opens that device in the console.
 - Archived devices stop counting and showing, but their history is kept.

@@ -26,3 +26,23 @@ export function readPlace(text: string): Place | null {
   }
   return null;
 }
+
+const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && /^-?\d{1,3}(\.\d+)?$/.test(v.trim()) ? Number(v) : NaN);
+
+/** The position a device sends itself. 0, 0 means that its GPS has not found the position yet. */
+export function readGps(raw: unknown): Place | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const lat = num(r.lat ?? r.latitude), lng = num(r.lng ?? r.lon ?? r.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (Math.abs(lat) < 0.01 && Math.abs(lng) < 0.01)) return undefined;
+  return roundPlace({ lat, lng });
+}
+export const GPS_FIELDS = ['lat', 'latitude', 'lng', 'lon', 'longitude'];
+
+/** Straight-line distance in metres. */
+export function metresBetween(a: Place, b: Place): number {
+  const r = Math.PI / 180, h = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
+}
+export const distanceText = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
+export const mapsLink = (p: Place) => `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;

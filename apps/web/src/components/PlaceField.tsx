@@ -6,7 +6,7 @@ import { Icon } from './Icon.tsx';
 const PlaceMap = lazy(() => import('./PlaceMap.tsx'));
 
 /** The exact place of a device: tap the map, use this phone's own position, paste it from Google Maps, or type the numbers. */
-export function PlaceField({ lat, lng, near, onChange }: { lat: string; lng: string; near: Place | null; onChange: (lat: string, lng: string) => void }) {
+export function PlaceField({ lat, lng, near, note, onChange }: { note?: string | undefined; lat: string; lng: string; near: Place | null; onChange: (lat: string, lng: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ bad: boolean; text: string } | null>(null);
   const [pasted, setPasted] = useState('');
@@ -37,6 +37,7 @@ export function PlaceField({ lat, lng, near, onChange }: { lat: string; lng: str
     <fieldset className="choice-list span-2 place">
       <legend>{t('plTitle')}</legend>
       <span className="hint" id="d-pos-h">{t('fPositionHint')}</span>
+      {note && <div className="info-box">{note}</div>}
       <div className="toolbar">
         <button type="button" className="btn" onClick={here} disabled={busy}><Icon name="pin" /> {busy ? t('plFinding') : t('plHere')}</button>
         {(lat || lng) && <button type="button" className="btn btn-quiet" onClick={() => { onChange('', ''); setSaid(null); }}>{t('plClear')}</button>}

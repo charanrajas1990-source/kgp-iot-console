@@ -49,6 +49,8 @@ export interface DeviceState {
   /** The reporting speed last sent to the device, so a change of window is sent once. */
   sentIntervalSec?: number;
   info?: { firmware?: string; simOperator?: string; signal?: number };
+  /** The last position the device's own GPS gave. */
+  gps?: { lat: number; lng: number; at: string };
   lastSeenAt?: string;
   /** Time of the reading currently shown (device time if sent, else receive time). */
   lastAt?: string;
@@ -258,11 +260,12 @@ export class DeviceRepo {
    * Applies accepted readings to the latest state, but only if this reading is not older than the
    * one shown. Returns false when the reading was older (it is still kept in history).
    */
-  async applyReading(deviceId: string, at: string, receivedAt: string, values: Record<string, number | string>, info?: DeviceState['info']): Promise<boolean> {
+  async applyReading(deviceId: string, at: string, receivedAt: string, values: Record<string, number | string>, info?: DeviceState['info'], gps?: { lat: number; lng: number }): Promise<boolean> {
     const names: Record<string, string> = { '#values': 'values' };
     const vals: Record<string, unknown> = { ':at': at, ':seen': receivedAt };
     const sets = ['lastAt = :at', 'lastSeenAt = :seen'];
     if (info) { names['#info'] = 'info'; vals[':info'] = info; sets.push('#info = :info'); }
+    if (gps) { names['#gps'] = 'gps'; vals[':gps'] = { ...gps, at }; sets.push('#gps = :gps'); }
     Object.entries(values).forEach(([k, v], i) => {
       names[`#k${i}`] = k;
       vals[`:v${i}`] = v;

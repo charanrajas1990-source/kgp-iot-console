@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
-import { can, DEVICE_PASSWORD_MAX, DEVICE_PASSWORD_MIN, devicePasswordProblem, formatAgo, formatDateTime, formatTime, periodText, secondsText, type ScheduleListDto, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
+import { can, DEVICE_PASSWORD_MAX, DEVICE_PASSWORD_MIN, devicePasswordProblem, distanceText, formatAgo, formatDateTime, formatTime, mapsLink, metresBetween, periodText, secondsText, type ScheduleListDto, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
 import { HistoryChart } from '../components/HistoryChart.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Instrument } from '../components/instruments/Instruments.tsx';
@@ -24,6 +24,8 @@ import { formatValue, modeWord, rangeText, shown } from '../lib/device.ts';
 import { useLive, useNow } from '../lib/live.ts';
 import { useOffline } from '../lib/offline.ts';
 import { t } from '../lib/strings.ts';
+
+const PlaceMap = lazy(() => import('../components/PlaceMap.tsx'));
 
 type RangeKey = '1h' | '24h' | '7d' | '30d' | 'custom';
 const SPANS: Record<Exclude<RangeKey, 'custom'>, number> = { '1h': 3600_000, '24h': 24 * 3600_000, '7d': 7 * 86400_000, '30d': 30 * 86400_000 };
@@ -122,6 +124,7 @@ export function DeviceDetail() {
         </section>
       </div>
 
+      <Whereabouts d={device} now={now} online={s.conn === 'online'} />
       <Timing device={device} controllable={type.controllable} online={s.conn === 'online'} onChanged={() => setAgain((n) => n + 1)} />
       {me.features.ota && <FirmwareCard d={device} />}
       {me.features.control && <ControlPanel deviceId={device.id} deviceName={device.name} typeLabel={type.label} conn={s.conn} mode={device.mode} device={device} />}
@@ -217,6 +220,38 @@ function Timing({ device, controllable, online, onChanged }: { device: FleetDevi
   );
 }
 
+/** Where the device stands, on a map: from its own GPS, or as chosen by an Admin. */
+function Whereabouts({ d, now, online }: { d: FleetDevice; now: Date; online: boolean }) {
+  const me = useMe();
+  const edit = me.features.deviceManagement && can(me, 'manageDevices');
+  const exact = d.lat !== undefined && d.lng !== undefined && (d.place === 'gps' || d.place === 'chosen') ? { lat: d.lat, lng: d.lng } : null;
+  const away = exact && d.chosen ? metresBetween(exact, d.chosen) : 0;
+  return (
+    <section className="panel" style={{ marginTop: 16 }} aria-labelledby="where-title">
+      <div className="panel-head"><h2 id="where-title">{t('whTitle')}</h2>
+        {exact && <p>{d.place === 'gps' ? t(online ? 'whGps' : 'whGpsLast', { ago: formatAgo(d.gpsAt!, now) }) : t('whChosen')}</p>}</div>
+      <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
+        {exact ? (
+          <>
+            <Suspense fallback={<div className="map-box place-map" aria-busy="true" />}><PlaceMap place={exact} /></Suspense>
+            <div className="toolbar">
+              <span className="num"><b>{`${exact.lat.toFixed(6)}, ${exact.lng.toFixed(6)}`}</b> · {d.siteName}</span>
+              <a className="btn" href={mapsLink(exact)} target="_blank" rel="noreferrer"><Icon name="map" /> {t('whOpen')}</a>
+              {edit && d.place === 'chosen' && <Link className="btn btn-quiet" to={`/manage/devices/${d.id}/edit`}>{t('whChange')}</Link>}
+            </div>
+            {away > 100 && <p className="info-box">{t('whAway', { m: distanceText(away) })}</p>}
+          </>
+        ) : (
+          <>
+            <p>{t('whNone', { site: d.siteName })}{edit ? '' : ` ${t('whAsk')}`}</p>
+            {edit && <div><Link className="btn btn-primary" to={`/manage/devices/${d.id}/edit`}><Icon name="pin" /> {t('whSet')}</Link></div>}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 /** Scope 1.5, "Device information": ID, type, vendor, SIM operator and signal, firmware, date added. */
 function DeviceInfo({ device, typeLabel }: { device: FleetDevice; typeLabel: string }) {
   const i = device.info;
@@ -234,7 +269,6 @@ function DeviceInfo({ device, typeLabel }: { device: FleetDevice; typeLabel: str
           <dt>{t('colFirmware')}</dt><dd className="mono">{i?.firmware ?? t('infoNotSent')}{i?.updateTo && <> <span className="tag">{t('upAvailable', { v: i.updateTo })}</span></>}</dd>
           <dt>{t('infoSpeed')}</dt><dd className="num">{device.plan ? `${secondsText(device.plan.liveSec)}${device.plan.liveFrom ? ` (${t('ivWindow', { from: device.plan.liveFrom, to: device.plan.liveTo ?? '' })}), ${secondsText(device.plan.idleSec)}` : ''}` : secondsText(device.expectedIntervalSec)}</dd>
           <dt>{t('infoAdded')}</dt><dd>{device.createdAt ? formatDateTime(device.createdAt) : '—'}</dd>
-          <dt>{t('infoPosition')}</dt><dd className="num">{device.lat !== undefined ? `${device.lat.toFixed(5)}, ${device.lng!.toFixed(5)}` : t('infoNoPosition')}</dd>
         </dl>
       </div>
     </section>

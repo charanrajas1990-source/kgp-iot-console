@@ -1,4 +1,4 @@
-import { SLUG_PATTERN, type CommandAction } from '@kgp/shared';
+import { readGps, SLUG_PATTERN, type CommandAction } from '@kgp/shared';
 import type { CommandPublisher, PublishResult } from './publisher.ts';
 import type { ExtraSubscription } from './bridge.ts';
 
@@ -81,7 +81,8 @@ export class ClientDevices {
     // The original is not passed on: it can hold the SIM's private numbers.
     if (!b) return [{ topic, payload: `(unreadable message, ${size} characters)` }];
     const map = known.format === 'light' ? LIGHT : SENSORS.find((s) => b[Object.keys(s)[0]!] !== undefined);
-    const out = [{ topic, payload: JSON.stringify({ device: known.id, values: map ? pick(b, map) : {}, ...lightInfo(known.format, b) }) }];
+    const gps = readGps(b);
+    const out = [{ topic, payload: JSON.stringify({ device: known.id, values: map ? pick(b, map) : {}, ...lightInfo(known.format, b), ...(gps ? { gps } : {}) }) }];
     if (known.format === 'light' && typeof b.relay === 'boolean') {
       known.relay = b.relay;
       // The light does not answer commands, but its next reading shows whether the lamp switched.
