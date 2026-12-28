@@ -191,3 +191,4 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
 72. **Lists as boxes on a phone** (28 December 2026): on a phone every row of every list (devices, users, alerts, schedules, bills, reports and the rest) is a box with its name on top, the facts in two columns and the buttons below. Computers keep the tables; print is unchanged.
 73. **"Online" instead of "Reporting"** (28 December 2026) for a device that sends on time, everywhere; Devices in the menu has a Status filter: Online, Offline, Waiting for first data.
 74. **Port 1883 for devices** (28 December 2026, wish of the client): MQTT without encryption, next to 8883. Every device still needs its own password. The client still has to confirm in writing that 1883 is not encrypted.
+75. **"How this device's data flows" removed** (28 December 2026) from the device page, wish of the user.

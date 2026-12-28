@@ -6,19 +6,19 @@ const fits = (page: import('@playwright/test').Page) => page.evaluate(() => docu
 
 test('the overview has no fleet flow and no line diagram', async ({ page }, info) => {
   await page.goto('/');
-  await expect(page.locator('.flow li')).toHaveCount(0); // taken off the overview, kept on a device's page
+  await expect(page.locator('.flow li')).toHaveCount(0);
   await expect(page.locator('.station, .lane')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Sign out/ })).toBeInViewport();
   expect(await fits(page)).toBeLessThanOrEqual(0);
   await shot(page, info, 'proto-overview');
 });
 
-test('a device shows its data flow, a picture and range for each reading, and its code to copy', async ({ page }, info) => {
+test('a device shows no data flow chart, a picture and range for each reading, and its code to copy', async ({ page }, info) => {
   await page.goto('/?q=OHSS');
   await page.getByRole('link', { name: 'OHSS-OVERHEAD-TANK' }).first().click();
-  await expect(page.getByRole('heading', { name: 'How this device’s data flows' })).toBeVisible();
   const tiles = page.locator('.rtiles li');
   await expect(tiles).toHaveCount(5);
+  await expect(page.getByText('data flows')).toHaveCount(0);
   await expect(tiles.first()).toContainText('Water Level');
   await expect(page.getByRole('button', { name: 'Motor ON' })).toBeVisible();
   expect(await fits(page)).toBeLessThanOrEqual(0);

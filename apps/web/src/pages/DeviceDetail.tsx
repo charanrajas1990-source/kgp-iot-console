@@ -10,7 +10,6 @@ import { ownSchedule, saveTimes, startTimes, TimesFields, type Times } from '../
 import { todayIst } from '../components/ScheduleFields.tsx';
 import { useLoad } from '../lib/useLoad.ts';
 import { CodeDialog } from '../components/CodeDialog.tsx';
-import { DeviceFlow } from '../components/Flow.tsx';
 import { TypePicture } from '../components/Picture.tsx';
 import { ReadingTiles } from '../components/ReadingTiles.tsx';
 import { StateTag } from '../components/StateTag.tsx';
@@ -110,7 +109,6 @@ export function DeviceDetail() {
       {device.alert && <div className="warn-box" role="status" style={{ marginBottom: 16 }}>{device.alert.text} <Link to={`/alerts/${device.alert.id}`}>{t('adOpen')}</Link></div>}
       {type.lifeSafety && <div className="notice-safety" style={{ marginBottom: 16 }}>{t('lifeSafety')}</div>}
 
-      <DeviceFlow d={device} s={s} />
       <div className="dev-grid">
         <section className="panel instrument-panel" aria-label={primary.label}>
           <InstrumentWithTrend deviceId={device.id} metricKey={primary.key} s={s} />
