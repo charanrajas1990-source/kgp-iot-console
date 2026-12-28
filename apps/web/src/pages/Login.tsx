@@ -1,33 +1,27 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { AuthOptions } from '@kgp/shared';
-import { FarBank, Landmark } from '../components/Landmarks.tsx';
+import { Icon } from '../components/Icon.tsx';
 import { LogoMark } from '../components/Logo.tsx';
 import { api, ApiError, prepareSealing, noAnswer } from '../lib/api.ts';
 import { setOrg, useOrg } from '../lib/org.ts';
 import { useAuth } from '../lib/auth.tsx';
 import { t } from '../lib/strings.ts';
 
-/** The pieces of the town on the sign-in page, left to right. A drawing: it shows no real state. */
-const TOWN = ['solar', 'tank', 'street_light', 'smart_home', 'rain_wind', 'traffic', 'fleet_gateway', 'building_gateway', 'street_light', 'ev_charger', 'industrial_machine', 'agri_controller', 'motor'];
-
-export function BrandSide() {
+/** One white card in the middle of the page: logo, name, the form, and whose site it is. */
+export function LoginPage({ children }: { children: ReactNode }) {
   useOrg();
   return (
-    <div className="login-side">
-      <div className="login-brand">
-        <LogoMark size={64} onDark />
-        <span className="brand-title">{t('appName')}<small>{t('loginTagline')}</small></span>
+    <div className="login">
+      <div className="login-card">
+        <div className="login-brand">
+          <LogoMark size={72} />
+          <b>{t('appName')}</b>
+          <small>{t('loginTagline')}</small>
+        </div>
+        {children}
+        <p className="login-foot">{t('loginRights', { year: new Date().getFullYear(), name: t('appName') })}</p>
       </div>
-      <div className="login-say">
-        <h1>{t('loginHeadline')}</h1>
-        <p>{t('loginIntro')}</p>
-      </div>
-      <div className="login-town" aria-hidden>
-        <FarBank />
-        <div>{TOWN.map((k, i) => <Landmark key={i} kind={k} scale={1.3} life={{ lit: true, turning: true, level: 0.62, phase: 'green' }} />)}</div>
-      </div>
-      <p className="side-foot">{t('loginFooter')}</p>
     </div>
   );
 }
@@ -97,11 +91,10 @@ export function Login() {
 
   if (challenge) {
     return (
-      <div className="login">
-        <BrandSide />
+      <LoginPage>
         <main className="login-main" id="main">
           <form className="login-form" onSubmit={submitCode} noValidate>
-            <h2>{t('codeTitle')}</h2>
+            <h1>{t('codeTitle')}</h1>
             <p className="muted" style={{ margin: 0 }}>{t('codeIntro')}</p>
             {error && <div className="error-box" role="alert" tabIndex={-1} ref={errRef}>{error}</div>}
             <div className="field">
@@ -112,35 +105,34 @@ export function Login() {
             <button className="btn btn-quiet" type="button" onClick={() => { setChallenge(''); setCode(''); setError(''); }}>{t('codeBack')}</button>
           </form>
         </main>
-      </div>
+      </LoginPage>
     );
   }
 
   return (
-    <div className="login">
-      <BrandSide />
+    <LoginPage>
       <main className="login-main" id="main">
         <form className="login-form" onSubmit={submit} noValidate>
-          <h2>{t('loginTitle')}</h2>
+          <h1 className="sr-only">{t('loginTitle')}</h1>
           {error && <div className="error-box" role="alert" tabIndex={-1} ref={errRef}>{error}</div>}
           <div className="field">
-            <label htmlFor="email">{t('email')}</label>
-            <input id="email" className="input" type="email" autoComplete="username" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(error)} autoFocus />
+            <label htmlFor="email"><Icon name="mail" /> {t('loginEmail')}</label>
+            <input id="email" className="input" placeholder={t('loginEmailHint')} type="email" autoComplete="username" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(error)} autoFocus />
           </div>
           <div className="field">
-            <label htmlFor="password">{t('password')}</label>
+            <label htmlFor="password"><Icon name="lock" /> {t('password')}</label>
             <div className="pw-wrap">
-              <input id="password" className="input" type={show ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={Boolean(error)} />
+              <input id="password" className="input" placeholder={t('loginPasswordHint')} type={show ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={Boolean(error)} />
               <button type="button" className="pw-toggle" onClick={() => setShow(!show)} aria-pressed={show} aria-controls="password">{show ? t('hidePassword') : t('showPassword')}</button>
             </div>
           </div>
-          <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? t('signingIn') : t('signIn')}</button>
+          <button className="btn btn-primary" type="submit" disabled={busy}><Icon name="login" /> {busy ? t('signingIn') : t('signIn')}</button>
           <div role="status">{slow && <p className="info-box">{t('serverStarting')}</p>}</div>
           {byEmail === true && <p style={{ fontSize: 15.5, margin: 0 }}><Link to="/forgot-password">{t('forgotLink')}</Link></p>}
           {byEmail === false && <p className="muted" style={{ fontSize: 15.5 }}>{t('forgotHelp')}</p>}
         </form>
       </main>
-    </div>
+    </LoginPage>
   );
 }
 
@@ -169,11 +161,10 @@ export function ChangePassword() {
   };
 
   return (
-    <div className="login">
-      <BrandSide />
+    <LoginPage>
       <main className="login-main" id="main">
         <form className="login-form" onSubmit={submit} noValidate>
-          <h2>{t('changeTitle')}</h2>
+          <h1>{t('changeTitle')}</h1>
           <p>{t('changeIntro')}</p>
           {error && <div className="error-box" role="alert">{error}</div>}
           <div className="field"><label htmlFor="cur">{t('currentPassword')}</label><input id="cur" className="input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required /></div>
@@ -187,7 +178,7 @@ export function ChangePassword() {
           <button className="btn btn-quiet" type="button" onClick={() => void logout()}>{t('signOut')}</button>
         </form>
       </main>
-    </div>
+    </LoginPage>
   );
 }
 
@@ -203,11 +194,10 @@ export function ForgotPassword() {
     try { await api('POST', '/auth/forgot', { email: email.trim() }); setSent(email.trim()); } catch (err) { setError(err instanceof ApiError ? err.message : t('loadFailed')); } finally { setBusy(false); }
   };
   return (
-    <div className="login">
-      <BrandSide />
+    <LoginPage>
       <main className="login-main" id="main">
         <form className="login-form" onSubmit={submit} noValidate>
-          <h2>{t('forgotTitle')}</h2>
+          <h1>{t('forgotTitle')}</h1>
           {sent ? <div className="ok-box" role="status">{t('forgotSent', { email: sent })}</div> : (
             <>
               <p>{t('forgotLede')}</p>
@@ -222,7 +212,7 @@ export function ForgotPassword() {
           <p style={{ fontSize: 15.5, margin: 0 }}><Link to="/login">{t('forgotBack')}</Link></p>
         </form>
       </main>
-    </div>
+    </LoginPage>
   );
 }
 
@@ -242,11 +232,10 @@ export function ResetPassword() {
     try { await api('POST', '/auth/reset', { token, newPassword: next }); setDone(true); } catch (err) { setError(err instanceof ApiError ? err.message : t('loadFailed')); } finally { setBusy(false); }
   };
   return (
-    <div className="login">
-      <BrandSide />
+    <LoginPage>
       <main className="login-main" id="main">
         <form className="login-form" onSubmit={submit} noValidate>
-          <h2>{t('resetOwnTitle')}</h2>
+          <h1>{t('resetOwnTitle')}</h1>
           {done ? <div className="ok-box" role="status">{t('resetDone')}</div> : !token ? <div className="error-box" role="alert">{t('resetNoToken')}</div> : (
             <>
               <p>{t('resetLede')}</p>
@@ -259,6 +248,6 @@ export function ResetPassword() {
           <p style={{ fontSize: 15.5, margin: 0 }}><Link to={done ? '/login' : '/forgot-password'}>{done ? t('signIn') : t('forgotTitle')}</Link></p>
         </form>
       </main>
-    </div>
+    </LoginPage>
   );
 }

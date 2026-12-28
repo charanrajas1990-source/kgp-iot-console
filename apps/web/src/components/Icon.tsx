@@ -40,6 +40,14 @@ const paths: Record<string, string> = {
   bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4',
   pause: 'M8 5v14M16 5v14',
   play: 'M7 5l12 7-12 7z',
+  mail: 'M3.500 6h17v12h-17zM3.500 7l8.500 6.500L20.500 7',
+  lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
+  login: 'M10 4H5v16h5M12 8l4 4-4 4M4 12h12',
+  power: 'M12 3.500V12M7 6.500a8 8 0 1 0 10 0',
+  pen: 'M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM14 6.500l3.500 3.500',
+  screen: 'M3.500 5h17v11h-17zM9 20h6M12 16v4',
+  terminal: 'M3.500 5h17v14h-17zM7.500 9.500l3 2.500-3 2.500M13 15h4',
+  arrow: 'M5 12h14M13 6l6 6-6 6',
   printer: 'M7 9V4h10v5M7 17H4v-7h16v7h-3M7 14h10v6H7z',
 };
 

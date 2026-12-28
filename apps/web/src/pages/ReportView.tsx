@@ -13,9 +13,9 @@ import { LoadError, Loading, PageHead } from './manage/common.tsx';
 import type { AutomationOptions } from './Schedules.tsx';
 
 const ABOUT: Record<ReportKey, StringKey> = {
-  energy: 'repEnergy', uptime: 'repUptime', readings: 'repReadings', alerts: 'repAlerts', commands: 'repCommands', firmware: 'repFirmware', inventory: 'repInventory',
+  summary: 'repSummary', energy: 'repEnergy', uptime: 'repUptime', readings: 'repReadings', alerts: 'repAlerts', commands: 'repCommands', firmware: 'repFirmware', inventory: 'repInventory',
 };
-const SYMBOL: Record<ReportKey, string> = { energy: 'bolt', uptime: 'clock', readings: 'chart', alerts: 'bell', commands: 'play', firmware: 'download', inventory: 'list' };
+const SYMBOL: Record<ReportKey, string> = { summary: 'overview', energy: 'bolt', uptime: 'clock', readings: 'chart', alerts: 'bell', commands: 'play', firmware: 'download', inventory: 'list' };
 const PAGE = 50;
 const istToday = (back = 0) => new Date(Date.now() + 330 * 60_000 - back * 86_400_000).toISOString().slice(0, 10);
 

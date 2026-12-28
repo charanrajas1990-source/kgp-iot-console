@@ -254,7 +254,7 @@ export function DeviceForm() {
           // The device is there already: a photo that fails can be added on its page.
           if (photo) await api('PUT', `/manage/devices/${r.device.id}/photo`, { photo }).catch(() => undefined);
           // Its own page shows the starter code and the steps to connect it (scope 1.3).
-          navigate(`/devices/${r.device.id}`, { state: { flash: t('deviceAddedName', { name: r.device.name }) } });
+          navigate(`/devices/${r.device.id}#connect`, { state: { flash: t('deviceAddedName', { name: r.device.name }) } });
         }} />
       {device && (
         <Dialog open={confirmArchive} title={t('archiveTitle', { name: device.name })} onClose={() => setConfirmArchive(false)} role="alertdialog"

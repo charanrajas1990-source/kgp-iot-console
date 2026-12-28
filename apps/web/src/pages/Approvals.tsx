@@ -71,7 +71,7 @@ export function ApprovalDetail() {
       if (err instanceof ApiError && err.status === 409) reload();
     } finally { setBusy(false); }
   };
-  const link = a.outcome === 'done' && (a.kind === 'user.create' || a.kind === 'user.role' ? ['/manage/users', t('navUsers')] : a.kind === 'ota.push' ? [`/updates/${a.outcomeId}`, t('apprOpenUpdate')] : a.kind === 'device.add' ? [`/devices/${a.outcomeId}`, t('apprOpenDevice')] : a.kind === 'bulk.schedule' ? ['/schedules', t('navSchedules')] : ['/manage/devices', t('navDevices')]);
+  const link = a.outcome === 'done' && (a.kind === 'user.create' || a.kind === 'user.role' ? ['/manage/users', t('navUsers')] : a.kind === 'ota.push' ? [`/updates/${a.outcomeId}`, t('apprOpenUpdate')] : a.kind === 'device.add' ? [`/devices/${a.outcomeId}#connect`, t('apprOpenDevice')] : a.kind === 'bulk.schedule' ? ['/schedules', t('navSchedules')] : ['/manage/devices', t('navDevices')]);
   return (
     <>
       <Link to="/approvals" className="back"><Icon name="back" /> {t('navApprovals')}</Link>

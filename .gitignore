@@ -23,3 +23,5 @@ reference/
 
 # Client documents: private, never pushed to the public repository
 docs/SCOPE_GAP.md
+
+apps/web/screenshots/look-*.pdf

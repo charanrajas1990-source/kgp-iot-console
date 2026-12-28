@@ -31,6 +31,15 @@ test('add a device with a map position, then delete it while it has no data', as
   await expect(page.getByRole('heading', { name: 'Connect this device' })).toBeVisible();
   await noSideScroll(page);
   await shot(page, info, 'scope-connect-device');
+  // Later it waits closed at the bottom of the page, and opens with a click.
+  const own = page.url().split('#')[0]!;
+  await page.goto('/'); await page.goto(own);
+  const box = page.locator('details#connect');
+  await expect(box).toBeVisible();
+  expect(await box.evaluate((e) => e === e.parentElement!.lastElementChild && !(e as HTMLDetailsElement).open)).toBe(true);
+  await expect(page.getByRole('button', { name: 'Download the code (.ino)' })).toBeHidden();
+  await shot(page, info, 'scope-connect-closed');
+  await box.locator('summary').click();
   const code = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download the code (.ino)' }).click();
   const file = await code;
@@ -103,10 +112,11 @@ test('device page: mode, device information, one-hour chart and the starter code
   await page.goto('/?q=GUNUPUDI');
   await page.getByRole('link', { name: /Details: GUNUPUDI-STREET-LIGHT/ }).first().click();
   await expect(page.getByRole('heading', { name: 'GUNUPUDI-STREET-LIGHT' })).toBeVisible();
-  await expect(page.locator('.mode-chip')).toContainText(/Auto|Manual/);
+  await expect(page.locator('.hero-type')).toContainText(/Auto|Manual/);
   const infoPanel = page.getByRole('region', { name: 'Device information' });
   await expect(infoPanel).toContainText('gunupudi-street-light');
   await expect(infoPanel).toContainText('Signify');
+  await page.getByRole('tab', { name: 'Visual data' }).click();
   await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: 'Hour', exact: true }).click();
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Starter code (.ino)' }).click();

@@ -50,9 +50,10 @@ test('live update: an alert value from the device reaches the screen', async ({ 
   await scenario(slug, 'alert');
   try {
     await expect(page.locator('.dev-status .state')).toHaveText(/Below normal/, { timeout: 20_000 });
-    await expect(page.locator('.chart-box canvas')).toBeVisible();
-    await page.waitForTimeout(800);
     await shot(page, info, 'device-alert');
+    await page.getByRole('tab', { name: 'Visual data' }).click();
+    await expect(page.locator('.chart-box canvas')).toBeVisible();
+    await page.getByRole('tab', { name: 'Device details' }).click();
   } finally {
     await scenario(slug, 'normal');
   }
@@ -65,6 +66,7 @@ test('device detail: instrument, readings and history', async ({ page }, info) =
   await expect(page.getByRole('heading', { name: 'Readings' })).toBeVisible();
   await expect(page.getByText('Monitoring only')).toHaveCount(0); // motor is controllable
   await expect(page.getByRole('group', { name: 'Control' })).toBeVisible(); // controls arrived in phase 3
+  await page.getByRole('tab', { name: 'Visual data' }).click();
   await page.getByRole('button', { name: '7 days' }).click();
   await expect(page.locator('.chart-box')).toBeVisible();
   await page.getByRole('button', { name: '24 hours' }).click();

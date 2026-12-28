@@ -1,17 +1,16 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { can, DEVICE_PASSWORD_MAX, DEVICE_PASSWORD_MIN, devicePasswordProblem, distanceText, formatAgo, formatDateTime, formatTime, mapsLink, metresBetween, periodText, secondsText, type ScheduleListDto, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
 import { HistoryChart } from '../components/HistoryChart.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Instrument } from '../components/instruments/Instruments.tsx';
-import { Landmark } from '../components/Landmarks.tsx';
-import { landmarkLife } from '../components/Skyline.tsx';
 import { ownSchedule, saveTimes, startTimes, TimesFields, type Times } from '../components/AutoTimes.tsx';
 import { todayIst } from '../components/ScheduleFields.tsx';
 import { useLoad } from '../lib/useLoad.ts';
 import { CodeDialog } from '../components/CodeDialog.tsx';
 import { DevicePhoto } from '../components/DevicePhoto.tsx';
 import { TypePicture } from '../components/Picture.tsx';
+import { activity, splitSchedule } from '../lib/activity.ts';
 import { ReadingTiles } from '../components/ReadingTiles.tsx';
 import { StateTag } from '../components/StateTag.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
@@ -23,7 +22,7 @@ import { useMe } from '../lib/auth.tsx';
 import { formatValue, modeWord, rangeText, shown } from '../lib/device.ts';
 import { useLive, useNow } from '../lib/live.ts';
 import { useOffline } from '../lib/offline.ts';
-import { t } from '../lib/strings.ts';
+import { t, type StringKey } from '../lib/strings.ts';
 
 const PlaceMap = lazy(() => import('../components/PlaceMap.tsx'));
 
@@ -34,6 +33,9 @@ const SPANS: Record<Exclude<RangeKey, 'custom'>, number> = { '1h': 3600_000, '24
 const toIstInput = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 16);
 const fromIstInput = (s: string) => new Date(Date.parse(`${s}:00Z`) - 330 * 60_000);
 
+type Tab = 'details' | 'visual' | 'logs';
+const TABS: { key: Tab; icon: string; label: StringKey }[] = [{ key: 'details', icon: 'screen', label: 'tabDetails' }, { key: 'visual', icon: 'chart', label: 'tabVisual' }, { key: 'logs', icon: 'terminal', label: 'tabLogs' }];
+
 export function DeviceDetail() {
   const { id = '' } = useParams();
   const live = useLive();
@@ -43,6 +45,9 @@ export function DeviceDetail() {
   const [device, setDevice] = useState<FleetDevice | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
   const [again, setAgain] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = TABS.find((x) => x.key === params.get('tab'))?.key ?? 'details';
+  const openTab = (k: Tab) => setParams((o) => { const n = new URLSearchParams(o); if (k === 'details') n.delete('tab'); else n.set('tab', k); return n; }, { replace: true });
 
   useEffect(() => {
     let alive = true;
@@ -78,79 +83,101 @@ export function DeviceDetail() {
   return (
     <>
       <div className="page-head dev-head">
-        <Link to="/" className="back"><Icon name="back" /> {t('backToFleet')}</Link>
+        <Link to="/" className="btn btn-quiet icon-btn dev-back" aria-label={t('backToFleet')} title={t('backToFleet')}><Icon name="back" size={22} /></Link>
         <div className="dev-id">
-          {device.photoAt ? <DevicePhoto d={device} /> : <Landmark kind={device.typeKey} scale={1.05} life={landmarkLife(s)} />}
-          <div>
-          <div className="eyebrow type-line"><TypePicture type={device.typeKey} size={30} /> {type.label}</div>
           <h1>{device.name}</h1>
-          <div className="dev-meta">
-            <span>{device.siteName}</span>
-            <span>{device.network === 'WiFi' ? t('annWifi') : t('annLte')}</span>
-            {device.vendor && <span>{device.vendor}</span>}
-            {type.controllable && <span className="mode-chip">{t('colMode')}: <b>{modeWord(device.mode)}</b></span>}
-            {device.simulated && <span className="tag tag-sim">{t('simulated')}</span>}
-          </div>
-          </div>
+          <p>{device.siteName}</p>
         </div>
-        <div className="dev-status" aria-live="polite">
-          <DeviceActions id={device.id} slug={device.slug} vendor={device.vendor} photo={Boolean(device.photoAt)} />
-          <StateTag s={s} />
-          <span className="seen num">
-            {s.lastSeenAt ? <>{t('lastSeen', { ago: formatAgo(s.lastSeenAt, now) })} <span className="hide-sm">{t('lastSeenAt', { time: formatTime(s.lastSeenAt) })}</span></> : t('stNever')}
-          </span>
+        <DeviceActions id={device.id} slug={device.slug} vendor={device.vendor} photo={Boolean(device.photoAt)} />
+      </div>
+      <div className="dev-tabs no-print">
+        <div role="tablist" aria-label={t('tabsLabel')} onKeyDown={(e) => {
+          const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+          if (!step) return;
+          const next = TABS[(TABS.findIndex((x) => x.key === tab) + step + TABS.length) % TABS.length]!.key;
+          openTab(next); document.getElementById(`tab-${next}`)?.focus();
+        }}>
+          {TABS.map((x) => <button key={x.key} type="button" role="tab" id={`tab-${x.key}`} aria-selected={tab === x.key} aria-controls="tab-panel" tabIndex={tab === x.key ? 0 : -1} onClick={() => openTab(x.key)}><Icon name={x.icon} size={20} /> {t(x.label)}</button>)}
         </div>
       </div>
 
       {s.conn === 'offline' && s.lastSeenAt && <div className="warn-box" role="status" style={{ marginBottom: 16 }}>{t('offlineBanner', { ago: formatAgo(s.lastSeenAt, now).replace(' ago', ''), time: formatDateTime(s.lastSeenAt) })}</div>}
       {flash && s.conn === 'never' && <div className="ok-box" role="status" style={{ marginBottom: 16 }}>{flash}</div>}
-      {s.conn === 'never' && (mayGetStarter(me, device.vendor)
-        ? <ConnectGuide id={device.id} slug={device.slug} network={device.network} />
-        : <div className="info-box" role="status" style={{ marginBottom: 16 }}>{t('neverBanner')}</div>)}
+      {s.conn === 'never' && !mayGetStarter(me, device.vendor) && <div className="info-box" role="status" style={{ marginBottom: 16 }}>{t('neverBanner')}</div>}
       {device.alert && <div className="warn-box" role="status" style={{ marginBottom: 16 }}>{device.alert.text} <Link to={`/alerts/${device.alert.id}`}>{t('adOpen')}</Link></div>}
       {type.lifeSafety && <div className="notice-safety" style={{ marginBottom: 16 }}>{t('lifeSafety')}</div>}
 
-      <div className="dev-grid">
-        <section className="panel instrument-panel" aria-label={primary.label}>
-          <InstrumentWithTrend deviceId={device.id} metricKey={primary.key} s={s} />
-          {watched && <InstrumentWithTrend deviceId={device.id} metricKey={watched.key} s={s} />}
-        </section>
-
-        <section className="panel" aria-labelledby="readings-title">
-          <div className="panel-head"><h2 id="readings-title">{t('readingsTitle')}</h2><p>{t('readingsSub')}</p></div>
-          <ReadingTiles s={s} />
-          {!type.controllable && <div className="panel-body muted" style={{ borderTop: '1px solid var(--line)', fontSize: 14.5 }}>{t('monitoringOnly')}</div>}
-        </section>
+      <div role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`}>
+        {tab === 'details' && <>
+          <div className="dev-grid">
+            <div className="panel dev-main">
+              <Hero s={s} now={now} />
+              <Timing device={device} controllable={type.controllable} online={s.conn === 'online'} onChanged={() => setAgain((n) => n + 1)} />
+            </div>
+            <section className="panel" aria-labelledby="readings-title">
+              <div className="panel-head"><h2 id="readings-title">{t('readingsTitle')}</h2><p>{t('readingsSub')}</p></div>
+              <ReadingTiles s={s} />
+              {!type.controllable && <div className="panel-body muted" style={{ borderTop: '1px solid var(--line)', fontSize: 14.5 }}>{t('monitoringOnly')}</div>}
+            </section>
+          </div>
+          {me.features.control && <ControlPanel deviceId={device.id} deviceName={device.name} typeLabel={type.label} conn={s.conn} mode={device.mode} device={device} />}
+          <Whereabouts d={device} now={now} online={s.conn === 'online'} />
+          {me.features.ota && <FirmwareCard d={device} />}
+          {me.features.alerts && <DeviceAlerts deviceId={device.id} siteId={device.siteId} />}
+          <DeviceInfo device={device} typeLabel={type.label} />
+          {s.conn === 'never' && mayGetStarter(me, device.vendor) && <ConnectGuide key={device.id} id={device.id} slug={device.slug} network={device.network} />}
+        </>}
+        {tab === 'visual' && <>
+          <section className="panel instrument-panel" aria-label={primary.label}>
+            <InstrumentWithTrend deviceId={device.id} metricKey={primary.key} s={s} />
+            {watched && <InstrumentWithTrend deviceId={device.id} metricKey={watched.key} s={s} />}
+          </section>
+          <History deviceId={device.id} typeKey={device.typeKey} limit={device.limit} now={now} />
+        </>}
+        {tab === 'logs' && <DeviceMessages deviceId={device.id} />}
       </div>
-
-      <Whereabouts d={device} now={now} online={s.conn === 'online'} />
-      <Timing device={device} controllable={type.controllable} online={s.conn === 'online'} onChanged={() => setAgain((n) => n + 1)} />
-      {me.features.ota && <FirmwareCard d={device} />}
-      {me.features.control && <ControlPanel deviceId={device.id} deviceName={device.name} typeLabel={type.label} conn={s.conn} mode={device.mode} device={device} />}
-      {me.features.alerts && <DeviceAlerts deviceId={device.id} siteId={device.siteId} />}
-      <History deviceId={device.id} typeKey={device.typeKey} limit={device.limit} now={now} />
-      <DeviceInfo device={device} typeLabel={type.label} />
-      <DeviceMessages deviceId={device.id} />
     </>
   );
 }
 
-/** What the device said about itself, exactly as it arrived. Not shown until there is something. */
+/** The device in the middle of the page: its picture, whether it is working, its connection and signal. */
+function Hero({ s, now }: { s: ReturnType<typeof shown>; now: Date }) {
+  const { offline } = useOffline();
+  const { device } = s;
+  const type = s.type!;
+  // Working or not comes from what the device measures. When it is silent nobody knows, so its state is shown instead.
+  const act = s.conn === 'online' && !offline ? activity(type, s.values) : null;
+  const drawn = type.instrument !== 'value' && !device.photoAt;
+  const signal = device.info?.signal;
+  return (
+    <div className={`hero${act === 'on' ? ' is-on' : ''}`}>
+      {device.photoAt ? <DevicePhoto d={device} /> : drawn ? <InstrumentWithTrend deviceId={device.id} metricKey={type.primary} s={s} /> : <span className="hero-ring"><TypePicture type={device.typeKey} size={136} /></span>}
+      {act && <p className="hero-word"><b>{t(act === 'on' ? 'devActive' : 'devInactive')}</b> <span className={`onoff is-${act}`}>{t(act === 'on' ? 'isOn' : 'isOff')}</span></p>}
+      <p className="hero-type">{type.label}{type.controllable && <> · {t('colMode')}: <b>{modeWord(device.mode)}</b></>}{device.simulated && <> <span className="tag tag-sim">{t('simulated')}</span></>}</p>
+      <div className="dev-status" aria-live="polite">
+        <StateTag s={s} />
+        <span className="seen num">{s.lastSeenAt ? <>{t('lastSeen', { ago: formatAgo(s.lastSeenAt, now) })} <span className="hide-sm">{t('lastSeenAt', { time: formatTime(s.lastSeenAt) })}</span></> : t('stNever')}</span>
+      </div>
+      {signal !== undefined && <p className="hero-signal num"><Icon name={device.network === 'WiFi' ? 'wifi' : 'lte'} /> {t('devSignal')}: {signal} dBm <span className="tag">{signalWord(signal)}</span></p>}
+    </div>
+  );
+}
+
+/** What the device said about itself, exactly as it arrived. */
 function DeviceMessages({ deviceId }: { deviceId: string }) {
-  const [list, setList] = useState<{ at: string; body: string }[]>([]);
+  const [list, setList] = useState<{ at: string; body: string }[] | null>(null);
   useEffect(() => {
     let alive = true;
-    setList([]);
-    api<{ messages: { at: string; body: string }[] }>('GET', `/devices/${deviceId}/messages`).then((r) => { if (alive) setList(r.messages); }).catch(() => undefined);
+    setList(null);
+    api<{ messages: { at: string; body: string }[] }>('GET', `/devices/${deviceId}/messages`).then((r) => { if (alive) setList(r.messages); }).catch(() => { if (alive) setList([]); });
     return () => { alive = false; };
   }, [deviceId]);
-  if (!list.length) return null;
   return (
     <section className="panel" style={{ marginTop: 16 }} aria-labelledby="devmsg-title">
       <div className="panel-head"><h2 id="devmsg-title">{t('devMsgTitle')}</h2><p>{t('devMsgSub')}</p></div>
-      <ul className="devmsg" tabIndex={0} aria-labelledby="devmsg-title">
+      {!list ? <p className="panel-body" aria-busy="true">…</p> : !list.length ? <p className="panel-body muted">{t('devMsgNone')}</p> : <ul className="devmsg" tabIndex={0} aria-labelledby="devmsg-title">
         {list.map((m, i) => <li key={`${m.at}${i}`}><time dateTime={m.at}>{formatDateTime(m.at)}</time><code>{m.body}</code></li>)}
-      </ul>
+      </ul>}
     </section>
   );
 }
@@ -171,14 +198,22 @@ function Timing({ device, controllable, online, onChanged }: { device: FleetDevi
   const [removing, setRemoving] = useState(false);
   const acts = can(me, 'control') && !offline;
   if (!me.features.schedules || (!controllable && !acts)) return null;
+  const clock = splitSchedule(device.scheduleText);
   const liveView = async () => {
     setBusy(true); setErr(''); setMsg('');
     try { await api('POST', `/devices/${device.id}/live-view`, { minutes: 5 }); setMsg(t('liveViewAsked')); } catch (e) { setErr(e instanceof ApiError ? e.message : t('loadFailed')); } finally { setBusy(false); }
   };
   return (
-    <section className="panel" style={{ marginTop: 16 }} aria-labelledby="timing-title">
-      <div className="panel-head"><h2 id="timing-title">{t('devSchedTitle')}</h2><Link className="btn" to="/schedules">{t('devSchedAll')}</Link></div>
-      <div className="panel-body" style={{ display: 'grid', gap: 10 }}>
+    <section className="dev-times" aria-labelledby="timing-title">
+      <div className="panel-head"><h2 id="timing-title"><Icon name="clock" size={21} /> {t('devSchedTitle')}</h2><Link className="btn" to="/schedules">{t('devSchedAll')}</Link></div>
+      <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
+        {controllable && clock && (
+          <div className="times-box">
+            <div><Icon name="moon" size={21} /><span>{t('timeOn')}</span><b className="num">{clock.on}</b></div>
+            <div><Icon name="arrow" size={19} /><b className="num times-long">{t('timeHours', { n: clock.hours })}</b></div>
+            <div><Icon name="sun" size={21} /><span>{t('timeOff')}</span><b className="num">{clock.off}</b></div>
+          </div>
+        )}
         {controllable && <p>{device.scheduleText ? t('devSchedFollows', { text: device.scheduleText }) : t('devSchedNone')}{device.scheduleText && device.mode !== 'auto' && <> {t('devSchedManual')}</>}</p>}
         {own && !own.enabled && <p className="muted">{t('atOwnOff')}</p>}
         {own?.enabled && own.from && own.from > todayIst() && <p>{t('atComing', { text: `${own.todayText}, ${periodText(own)}` })}</p>}
@@ -359,13 +394,17 @@ function StarterButton({ id, slug, label, quiet }: { id: string; slug: string; l
   );
 }
 
-/** Until a device has sent its first message: its starter code and how to put it on the board (scope 1.3). */
+/** Until a device has sent its first message: its starter code and how to put it on the board (scope 1.3).
+ *  Closed at the bottom of the page; open at once when coming from "Add device" (#connect). */
 function ConnectGuide({ id, slug, network }: { id: string; slug: string; network: string }) {
   const me = useMe();
   const password = me.features.devicePasswords && can(me, 'manageDevices');
+  const asked = useLocation().hash === '#connect';
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { if (asked) box.current?.scrollIntoView({ block: 'start' }); }, [asked]);
   return (
-    <section className="panel no-print" style={{ marginBottom: 16 }} aria-labelledby="connect-title">
-      <div className="panel-head"><h2 id="connect-title">{t('cgTitle')}</h2><p>{t('cgSub')}</p></div>
+    <details ref={box} id="connect" className="panel connect no-print" open={asked || undefined}>
+      <summary className="panel-head"><h2>{t('cgTitle')}</h2><p>{t('cgSub')}</p><Icon name="chevron" /></summary>
       <div className="panel-body">
         <ol className="steps">
           <li><b>{t('cgCode')}</b><div>{t('cgCodeText', { file: `${slug}.ino` })}</div><div className="toolbar" style={{ marginTop: 8 }}><StarterButton id={id} slug={slug} label={t('cgDownload')} /></div></li>
@@ -374,7 +413,7 @@ function ConnectGuide({ id, slug, network }: { id: string; slug: string; network
           <li><b>{t('cgUpload')}</b><div>{t('cgUploadText')}</div></li>
         </ol>
       </div>
-    </section>
+    </details>
   );
 }
 
@@ -383,11 +422,11 @@ function DeviceActions({ id, slug, vendor, photo }: { id: string; slug: string; 
   const me = useMe();
   const starter = mayGetStarter(me, vendor);
   return (
-    <div className="toolbar no-print" style={{ justifyContent: 'flex-end', marginBottom: 6 }}>
+    <div className="toolbar no-print dev-acts">
       {starter && <StarterButton id={id} slug={slug} label={t('starterCode')} quiet />}
       {me.features.devicePasswords && can(me, 'manageDevices') && <ConnectionPassword id={id} slug={slug} />}
       {me.features.qrCodes && <Link className="btn btn-quiet" to={`/devices/${id}/qr`}><Icon name="qr" /> {t('qrButton')}</Link>}
-      {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-quiet" to={`/manage/devices/${id}/edit`}>{t('editDevice')}</Link>}
+      {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-quiet" to={`/manage/devices/${id}/edit`}><Icon name="pen" /> {t('editDevice')}</Link>}
       {!photo && me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-quiet" to={`/manage/devices/${id}/edit#photo`}><span aria-hidden>📷</span> {t('phAdd')}</Link>}
     </div>
   );

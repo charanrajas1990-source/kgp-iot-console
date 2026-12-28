@@ -75,6 +75,45 @@ export async function buildReport(deps: DomainDeps, actor: AuthedUser, report: R
 interface Ctx { deps: DomainDeps; actor: AuthedUser; rows: Row[]; start: Date; end: Date; now: Date; days: string[]; group: ReportGroup }
 type Made = { sections: ReportSection[]; notes: string[] };
 
+// ---------------------------------------------------------------- summary
+
+/** The client's own "Summary" and "Device Details" tables. Only what is measured: no savings or efficiency. */
+async function summary(c: Ctx): Promise<Made> {
+  const live = c.rows.filter((r) => !r.d.device.archivedAt);
+  const ids = new Set(live.map((r) => r.d.device.id));
+  const sites = [...new Set(live.map((r) => r.site.id))];
+  const started = (await Promise.all(sites.map((s) => c.deps.stores.alerts.forSite(s, c.start.toISOString(), 20_000)))).flat().filter((a) => ids.has(a.deviceId) && a.openedAt < c.end.toISOString());
+  const open = new Set((await c.deps.stores.alerts.active()).map((a) => a.deviceId).filter((id) => ids.has(id)));
+  const state = (r: Row) => connectivity(r.d.state.lastSeenAt, expectedIntervalAt(r.d.device, c.now), c.now);
+  const words = { online: 'Online', offline: 'Offline', never: 'Waiting for first data' } as const;
+  const n = (k: keyof typeof words) => live.filter((r) => state(r) === k).length;
+  const share = (x: number) => (live.length ? `${x} (${round((100 * x) / live.length, 1).toFixed(1)}%)` : '0');
+  const per = (await energy({ ...c, rows: live })).sections[1]!.rows;
+  const sum = (i: number) => { const v = per.flatMap((r) => (typeof r[i] === 'number' ? [r[i] as number] : [])); return v.length ? `${round(v.reduce((a, b) => a + b, 0), 2)} kWh` : 'No readings'; };
+  const lines: ReportCell[][] = [
+    ['Total devices', String(live.length)], ['Online', share(n('online'))], ['Offline', share(n('offline'))], ['Waiting for first data', share(n('never'))],
+    ['With an active alert', String(live.filter((r) => open.has(r.d.device.id)).length)], ['Energy used in the period', sum(3)], ['Solar energy generated in the period', sum(4)], ['Alerts started in the period', String(started.length)],
+  ];
+  return {
+    sections: [
+      { title: 'Summary', columns: [{ label: 'Metric', kind: 'text' }, { label: 'Value', kind: 'text' }], rows: lines },
+      {
+        title: 'Device details',
+        columns: [{ label: 'Device', kind: 'text' }, { label: 'Type', kind: 'text' }, { label: 'Location', kind: 'text' }, { label: 'Status', kind: 'text' }, { label: 'Main reading', kind: 'text' }, { label: 'Health', kind: 'text' }],
+        rows: live.map((r) => {
+          const type = getType(r.d.device.typeKey);
+          const m = type?.metrics.find((x) => x.key === type.primary);
+          const v = m ? r.d.state.values[m.key] : undefined;
+          const s = state(r);
+          return [r.d.device.name, typeLabel(r.d.device.typeKey), r.site.name, words[s], v === undefined || !m ? null : `${m.label}: ${typeof v === 'number' ? round(v, m.decimals ?? 0) : v}${m.unit ? ` ${m.unit}` : ''}`,
+            open.has(r.d.device.id) ? 'Active alert' : s === 'online' ? 'Normal' : words[s]];
+        }),
+      },
+    ],
+    notes: ['Status, reading and health are as they are now. Energy and alerts are for the chosen period. Energy is the rise of each device\'s own counter; nothing is estimated.'],
+  };
+}
+
 // ---------------------------------------------------------------- energy
 
 const monthName = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -363,4 +402,4 @@ async function inventory({ rows, now }: Ctx): Promise<Made> {
   };
 }
 
-const BUILDERS: Record<ReportKey, (c: Ctx) => Promise<Made>> = { energy, uptime, readings, alerts, commands, firmware, inventory };
+const BUILDERS: Record<ReportKey, (c: Ctx) => Promise<Made>> = { summary, energy, uptime, readings, alerts, commands, firmware, inventory };

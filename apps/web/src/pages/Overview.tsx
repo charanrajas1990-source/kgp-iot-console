@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
-import { can, DEVICE_TYPES, getType, type FleetResponse } from '@kgp/shared';
+import { Link, useLocation, useSearchParams } from 'react-router';
+import { can, DEVICE_TYPES, formatAgo, getType, type FleetResponse } from '@kgp/shared';
 import { RebootMany } from '../components/RebootMany.tsx';
 import { useMe } from '../lib/auth.tsx';
 import { TypeChips } from '../components/TypeChips.tsx';
@@ -10,7 +10,9 @@ import { Skyline } from '../components/Skyline.tsx';
 import { BuildTown } from '../components/BuildTown.tsx';
 import { DeviceCard } from '../components/DeviceCard.tsx';
 import { api, ApiError } from '../lib/api.ts';
-import { rank, shown, type Shown } from '../lib/device.ts';
+import { formatValue, rank, shown, type Shown } from '../lib/device.ts';
+import { StateTag } from '../components/StateTag.tsx';
+import { TypeName } from '../components/Picture.tsx';
 import { useLive, useNow } from '../lib/live.ts';
 import { t } from '../lib/strings.ts';
 
@@ -26,7 +28,6 @@ function useDebounced<T>(value: T, ms: number): T {
 export function Overview() {
   const live = useLive();
   const now = useNow(1000);
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const site = params.get('site') ?? '';
   const type = params.get('type') ?? '';
@@ -48,6 +49,11 @@ export function Overview() {
   }, [setParams]);
 
   useEffect(() => { if ((params.get('q') ?? '') !== dq) setParam('q', dq); }, [dq]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The search button in the top bar brings people here.
+  const find = (useLocation().state as { find?: number } | null)?.find;
+  const [asList, setAsList] = useState(() => { try { return localStorage.getItem('kgp-view') === 'list'; } catch { return false; } });
+  const view = (list: boolean) => { setAsList(list); try { localStorage.setItem('kgp-view', list ? 'list' : 'boxes'); } catch { /* private window */ } };
 
   const me = useMe();
   const [network_, setNetwork] = useState<NetworkSite[] | null>(null);
@@ -77,14 +83,21 @@ export function Overview() {
 
   useEffect(() => { const id = setInterval(() => setTick((x) => x + 1), REFRESH_MS); return () => clearInterval(id); }, []);
 
+  const ready = Boolean(network_);
+  useEffect(() => { if (find && ready) { const q = document.getElementById('f-q'); q?.scrollIntoView({ block: 'center' }); q?.focus({ preventScroll: true }); } }, [find, ready]);
+
   const all = useMemo(() => (network_ ?? []).flatMap((s) => s.stops.map((d) => shown(d, live.entries.get(d.id), now))), [network_, live.entries, now, live.getVersion()]); // eslint-disable-line react-hooks/exhaustive-deps
   const counts = {
     total: all.length,
     online: all.filter((s) => s.conn === 'online').length,
+    offline: all.filter((s) => s.conn === 'offline').length,
+    never: all.filter((s) => s.conn === 'never').length,
     wifi: all.filter((s) => s.device.network === 'WiFi').length,
     lte: all.filter((s) => s.device.network === 'LTE').length,
   };
   const needs = all.filter((s) => rank(s) < 3).length;
+  const pct = (n: number) => (all.length ? Math.round((n / all.length) * 100) : 0);
+  const well = all.filter((s) => rank(s) === 4).length;
   const rows = (fleet?.devices ?? []).map((d) => shown(d, live.entries.get(d.id), now)).sort((a, b) => rank(a) - rank(b) || a.device.name.localeCompare(b.device.name));
   const pages = fleet ? Math.max(1, Math.ceil(fleet.total / fleet.pageSize)) : 1;
   const anyFilter = Boolean(site || type || status || network || attention || mode || dq);
@@ -99,30 +112,41 @@ export function Overview() {
       <div className={`page-head overview-head${isNew ? ' is-new' : ''}`}>
         <div>
           <h1>{t('overviewTitle')}</h1>
+          {!isNew && <p className="head-sub">{t('overviewSub')}</p>}
           {isNew ? <p className="lede">{t(me.features.deviceManagement && can(me, 'manageDevices') ? 'buildLede' : 'buildLedeViewer')}</p> : network_ ? (
             <p className="lede">
               {t('overviewLede', { online: counts.online, total: counts.total, sites: network_.length })}{' '}
               {needs ? <b className="state-attention">{t('overviewAttention', { n: needs })}</b> : t('overviewAllGood')}
             </p>
           ) : <div className="skeleton" style={{ width: 320, marginTop: 10 }} />}
-          {/* Admins add devices from here too; the server checks the role again on save. */}
-          {!isNew && ((me.features.deviceManagement && can(me, 'manageDevices')) || (me.features.reboot && can(me, 'bulkCommands') && network_)) && (
-            <div className="head-actions">
-              {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-primary" to="/manage/devices/new"><Icon name="plus" /> {t('addDevice')}</Link>}
-              {me.features.reboot && can(me, 'bulkCommands') && network_ && <RebootMany sites={network_.map((x) => ({ id: x.id, name: x.name }))} />}
-            </div>
-          )}
         </div>
-        {!isNew && <div className="annunciator" role="group" aria-label="Fleet status">
-          <div className="ann"><b className="num">{counts.total}</b><span><i aria-hidden>📡</i>{t('annTotal')}</span></div>
-          <div className="ann"><b className="num">{counts.online} / {counts.total}</b><span><StateSymbol tone="online" size={10} />{t('annOnlineOf')}</span></div>
-          <div className="ann"><b className="num">{presentTypes.length}</b><span><i aria-hidden>🧩</i>{t('annTypes')}</span></div>
-          <div className="ann"><b className="num">{counts.wifi}</b><span><i aria-hidden>📶</i>{t('annWifi')}</span></div>
-          <div className="ann"><b className="num">{counts.lte}</b><span><i aria-hidden>📡</i>{t('annLte')}</span></div>
-          <div className={`ann${needs ? ' is-attention' : ''}`}><b className="num">{needs}</b><span><StateSymbol tone="attention" size={10} />{t('annNeeds')}</span></div>
-        </div>}
+        {/* Admins add devices from here too; the server checks the role again on save. */}
+        {!isNew && (
+          <div className="head-actions">
+            {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-primary" to="/manage/devices/new"><Icon name="plus" /> {t('addDevice')}</Link>}
+            {me.features.reboot && can(me, 'bulkCommands') && network_ && <RebootMany sites={network_.map((x) => ({ id: x.id, name: x.name }))} />}
+            <button className="btn" type="button" onClick={() => setTick((x) => x + 1)}><Icon name="refresh" /> {t('refresh')}</button>
+          </div>
+        )}
         {isNew && <Skyline />}
       </div>
+
+      {!isNew && network_ && (
+        <div role="group" aria-label="Fleet status">
+          <div className="stats">
+            <div className="ann"><span>{t('annTotal')}</span><b className="num">{counts.total}</b><small>{counts.never ? t('statNever', { n: counts.never }) : ' '}</small></div>
+            <div className="ann is-online"><span><StateSymbol tone="online" size={11} />{t('annOnline')}</span><b className="num">{counts.online}</b><small>{t('statOnline', { pct: pct(counts.online) })}</small></div>
+            <div className={`ann${counts.offline ? ' is-fault' : ''}`}><span><StateSymbol tone="fault" size={11} />{t('annOffline')}</span><b className="num">{counts.offline}</b><small>{t('statOffline')}</small></div>
+            <div className={`ann${needs ? ' is-attention' : ''}`}><span><StateSymbol tone="attention" size={11} />{t('annNeeds')}</span><b className="num">{needs}</b><small>{t('statNeeds')}</small></div>
+            <div className="ann is-score"><span>{t('statHealth')}</span><b className="num">{pct(well)}%</b><small>{t('statHealthSub')}</small></div>
+          </div>
+          <div className="stats-more">
+            <div className="ann"><b className="num">{presentTypes.length}</b> <span>{t('annTypes')}</span></div>
+            <div className="ann"><b className="num">{counts.wifi}</b> <span>{t('annWifi')}</span></div>
+            <div className="ann"><b className="num">{counts.lte}</b> <span>{t('annLte')}</span></div>
+          </div>
+        </div>
+      )}
 
       {error && !network_ ? (
         <div className="panel empty" role="alert"><h3>{t('loadFailed')}</h3><p>{error}</p><p style={{ marginTop: 12 }}><button className="btn" onClick={() => setTick((x) => x + 1)}>{t('retry')}</button></p></div>
@@ -137,7 +161,13 @@ export function Overview() {
           <section className="panel devices-panel" aria-labelledby="devices-title">
             <div className="panel-head">
               <h2 id="devices-title">{t('devicesTitle')}</h2>
-              {fleet && <p className="num">{t('devicesCount', { shown: fleet.devices.length, total: fleet.total })}</p>}
+              <div className="toolbar">
+                {fleet && <p className="num">{t('devicesCount', { shown: fleet.devices.length, total: fleet.total })}</p>}
+                <div className="seg view-seg" role="group" aria-label={t('viewAs')}>
+                  <button type="button" aria-pressed={!asList} onClick={() => view(false)}><Icon name="overview" /> {t('viewBoxes')}</button>
+                  <button type="button" aria-pressed={asList} onClick={() => view(true)}><Icon name="list" /> {t('viewList')}</button>
+                </div>
+              </div>
             </div>
             <div className="filters" role="search">
               <div className="field field-q">
@@ -196,7 +226,7 @@ export function Overview() {
                 {anyFilter && <p style={{ marginTop: 12 }}><button className="btn" onClick={() => { setQ(''); setParams(new URLSearchParams(), { replace: true }); }}>{t('clearFilters')}</button></p>}
               </div>
             ) : (
-              <DeviceCards rows={rows} now={now} />
+              asList ? <DeviceRows rows={rows} now={now} /> : <DeviceCards rows={rows} now={now} />
             )}
 
             {fleet && pages > 1 && (
@@ -219,6 +249,34 @@ function groupOf(s: Shown): string {
   if (r === 2) return t('groupOffline');
   if (r === 3) return t('groupNever');
   return t('groupHealthy');
+}
+
+/** The same devices one under the other. On a phone the rows become boxes again. */
+function DeviceRows({ rows, now }: { rows: Shown[]; now: Date }) {
+  return (
+    <div className="panel">
+      <table className="ltable">
+        <caption className="sr-only">{t('devicesTitle')}</caption>
+        <thead><tr><th scope="col">{t('colDevice')}</th><th scope="col">{t('colType')}</th><th scope="col">{t('site')}</th><th scope="col">{t('filterStatus')}</th><th scope="col">{t('analyticsCompareReading')}</th><th scope="col">{t('colLastSeen')}</th></tr></thead>
+        <tbody>
+          {rows.map((s) => {
+            const m = s.type?.metrics.find((x) => x.key === s.type!.primary);
+            const v = m && formatValue(s.type, m.key, s.values[m.key]);
+            return (
+              <tr key={s.device.id}>
+                <td className="primary-cell"><Link to={`/devices/${s.device.id}`}>{s.device.name}</Link></td>
+                <td data-label={t('colType')}><TypeName type={s.device.typeKey} label={s.type?.label ?? s.device.typeKey} /></td>
+                <td data-label={t('site')}>{s.device.siteName}</td>
+                <td data-label={t('filterStatus')}><StateTag s={s} /></td>
+                <td data-label={t('analyticsCompareReading')} className="num">{m && v ? `${m.label}: ${v.text}${v.unit ? ` ${v.unit}` : ''}` : '—'}</td>
+                <td data-label={t('colLastSeen')} className="num">{s.lastSeenAt ? formatAgo(s.lastSeenAt, now) : '—'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 function DeviceCards({ rows, now }: { rows: Shown[]; now: Date }) {

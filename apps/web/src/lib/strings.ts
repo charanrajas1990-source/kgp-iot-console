@@ -44,8 +44,6 @@ const en = {
 
   // login
   loginTitle: 'Sign in',
-  loginHeadline: 'The whole town, on one screen.',
-  loginIntro: 'Monitoring for street lights, meters, tanks, motors and more across your sites.',
   email: 'Email',
   password: 'Password',
   showPassword: 'Show',
@@ -87,7 +85,7 @@ const en = {
   odPushAllText: 'Each device gets the newest version for its own type. Each type is a separate request, and a second Admin must approve it before anything is sent.',
   odSentApproval: 'Requests sent for approval: {n}. Nothing has been sent to a device yet. See Approvals.', odSent: 'The update was started. Devices: {n}',
   odUpdateFor: 'Update {name} to {v}', odAll: 'Update all older ({n})',
-  loginFooter: 'Access is by invitation only. Every sign-in is recorded.',
+  loginRights: '© {year} {name}. All rights reserved.', loginEmail: 'Email address', loginEmailHint: 'Enter your email', loginPasswordHint: 'Enter your password',
   changeTitle: 'Set a new password',
   changeIntro: 'This is your first sign-in, or an Admin reset your password. Choose a new one to continue.',
   currentPassword: 'Current (one-time) password',
@@ -99,6 +97,9 @@ const en = {
 
   // overview
   overviewTitle: 'Fleet overview',
+  overviewSub: 'Monitor and manage all devices', colLastSeen: 'Last seen', viewAs: 'Show devices as', viewBoxes: 'Boxes', viewList: 'List',
+  statOnline: '{pct}% of all devices', statOffline: 'Not reporting now', statNever: '{n} waiting for first data', statNeeds: 'Offline or out of range', statHealth: 'Health score', statHealthSub: 'Online with no problem',
+  tabDetails: 'Device details', tabVisual: 'Visual data', tabLogs: 'Logs', tabsLabel: 'Parts of this page', devActive: 'Active', devInactive: 'Inactive', isOn: 'ON', isOff: 'OFF', devSignal: 'Signal', timeOn: 'Turn ON', timeOff: 'Turn OFF', timeHours: '{n} h', devMsgNone: 'The device has not sent any messages about itself yet.',
   buildTitle: 'Getting started', buildDone: 'done',
   buildLede: 'The console is ready. Add your first site and device to bring the town to life.', buildLedeViewer: 'The console is ready. No device has been added yet.',
   buildSite: 'Add a site', buildSiteText: 'A place where devices stand, for example Bhimavaram.', buildSiteDone: 'Sites added: {n}.',
@@ -108,7 +109,7 @@ const en = {
   mapEmpty: 'No devices yet. Each device appears on the map once it has a position.',
   skyNeeds: '{n} need attention.',
   skyEmpty: 'This is the town, waiting for its devices. Each kind of device you add takes its place here and shows its live state.',
-  navGroupMain: 'Watch over the town', navGroupRun: 'Automatic control', navGroupManage: 'People and equipment', navGroupRecords: 'Records', navGroupAdmin: 'Administration', navGroupConsole: 'Console',
+  navGroupMain: 'IoT Management', navGroupAdmin: 'Administration', navHide: 'Hide the side menu', navShow: 'Show the side menu', navFind: 'Find',
   overviewLede: '{online} of {total} devices reporting across {sites} sites.',
   overviewAttention: '{n} need attention.',
   overviewAllGood: 'Nothing needs attention right now.',
@@ -1051,6 +1052,7 @@ const en = {
 
   // Scope 4: reports
   repTitle: 'Reports', repLede: 'Choose a report. Each can be filtered, and downloaded as Excel or PDF. You see only the devices you look after.', repAll: 'All reports',
+  repSummary: 'All devices at a glance: online, offline, energy and alerts, and the state of each device.',
   repEnergy: 'Energy used or generated in kWh by street lights, smart meters, solar units and EV chargers, per day, week or month.',
   repUptime: 'How much of the time each device was online, and when it was offline.',
   repReadings: 'Lowest, average and highest value of each parameter in the period.',

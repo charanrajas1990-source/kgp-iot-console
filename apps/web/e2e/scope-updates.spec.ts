@@ -91,6 +91,7 @@ test('firmware: upload, ask to send, approve from the bell, follow it to "Update
   await page.goto('/?q=BOREWELL');
   await page.getByRole('link', { name: 'BOREWELL-MOTOR-01' }).first().click();
   await expect(page.getByRole('region', { name: 'Device information' })).toContainText(version);
+  await page.getByRole('tab', { name: 'Logs' }).click();
   const said = page.getByRole('region', { name: 'Messages from the device' });
   await expect(said).toContainText('"stage"');
   await said.scrollIntoViewIfNeeded();

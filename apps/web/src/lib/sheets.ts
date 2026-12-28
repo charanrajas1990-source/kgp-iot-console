@@ -126,23 +126,27 @@ export async function downloadTable(doc: TableDoc, format: TableFormat): Promise
   const { jsPDF } = await import('jspdf');
   const { autoTable } = await import('jspdf-autotable');
   const pdf = new jsPDF({ orientation: Math.max(doc.head.length, ...(doc.more ?? []).map((x) => x.head.length)) > 6 ? 'landscape' : 'portrait', unit: 'pt', format: 'a4' });
-  pdf.setFontSize(14);
-  pdf.text(doc.title, 40, 40);
-  pdf.setFontSize(9);
-  let y = 56;
+  const middle = pdf.internal.pageSize.getWidth() / 2;
+  pdf.setTextColor(40, 40, 40);
+  pdf.setFontSize(20);
+  pdf.text(doc.title, middle, 48, { align: 'center' });
+  pdf.setFontSize(10);
+  pdf.setTextColor(95, 95, 95);
+  let y = 68;
   const width = pdf.internal.pageSize.getWidth() - 80;
-  for (const line of doc.subtitle ?? []) for (const part of pdf.splitTextToSize(line, width) as string[]) { pdf.text(part, 40, y); y += 12; }
+  for (const line of doc.subtitle ?? []) for (const part of pdf.splitTextToSize(line, width) as string[]) { pdf.text(part, middle, y, { align: 'center' }); y += 14; }
   const tables = [{ title: doc.more?.length ? doc.firstTitle ?? '' : '', head: doc.head, rows: doc.rows }, ...(doc.more ?? [])];
   for (const x of tables) {
     if (x.title) {
       if (y > pdf.internal.pageSize.getHeight() - 90) { pdf.addPage(); y = 40; }
-      pdf.setFontSize(11);
-      pdf.text(x.title, 40, y + 12);
-      y += 16;
+      pdf.setFontSize(15);
+      pdf.setTextColor(40, 40, 40);
+      pdf.text(x.title, 40, y + 20);
+      y += 26;
     }
     autoTable(pdf, {
     head: [x.head], body: x.rows.map((r) => r.map((v) => (v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)))),
-    startY: y + 4, styles: { fontSize: 8, cellPadding: 3 }, headStyles: { fillColor: [17, 94, 89] },
+    startY: y + 4, styles: { fontSize: x.head.length > 4 ? 8 : 10, cellPadding: x.head.length > 4 ? 4 : 6, textColor: 70 }, headStyles: { fillColor: [42, 98, 222], textColor: 255 }, alternateRowStyles: { fillColor: [246, 247, 249] },
     margin: { bottom: 36 },
     });
     y = ((pdf as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 14;

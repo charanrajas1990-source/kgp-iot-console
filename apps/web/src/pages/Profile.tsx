@@ -8,7 +8,7 @@ import { api, ApiError } from '../lib/api.ts';
 import { useAuth, useMe } from '../lib/auth.tsx';
 import { t } from '../lib/strings.ts';
 import { useLoad } from '../lib/useLoad.ts';
-import { BrandSide } from './Login.tsx';
+import { LoginPage } from './Login.tsx';
 import { Flash, LoadError, Loading, PageHead } from './manage/common.tsx';
 import { roleName } from './manage/Users.tsx';
 
@@ -74,8 +74,7 @@ export function TwoStepRequired() {
   const { refresh, logout } = useAuth();
   const navigate = useNavigate();
   return (
-    <div className="login">
-      <BrandSide />
+    <LoginPage>
       <main className="login-main" id="main">
         <div className="login-form">
           <h2>{t('twoStepRequiredTitle')}</h2>
@@ -84,7 +83,7 @@ export function TwoStepRequired() {
           <button className="btn btn-quiet" type="button" onClick={() => void logout()}>{t('signOut')}</button>
         </div>
       </main>
-    </div>
+    </LoginPage>
   );
 }
 

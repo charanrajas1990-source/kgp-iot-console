@@ -8,7 +8,7 @@ const REPORTS = ['Energy usage', 'Device uptime', 'Readings summary', 'Alerts', 
 test('each of the seven reports opens and downloads as Excel and PDF', async ({ page }, info) => {
   test.setTimeout(120_000);
   await page.goto('/reports');
-  await expect(page.getByRole('main').getByRole('link')).toHaveCount(8);
+  await expect(page.getByRole('main').getByRole('link')).toHaveCount(9);
   await shot(page, info, 'scope-reports-home');
   for (const name of REPORTS) {
     await page.goto('/reports');

@@ -111,3 +111,22 @@ describe('reports', () => {
     expect((await admin.req('GET', '/api/reports/table/nothing')).status).toBe(400);
   });
 });
+
+describe('fleet summary', () => {
+  const value = (b: ReportDto, metric: string) => b.sections[0]!.rows.find((r) => r[0] === metric)?.[1];
+  it('counts devices and measured energy, and agrees with the energy report', async () => {
+    const r = await get(admin, 'summary');
+    expect(r.status).toBe(200);
+    expect(value(r.body, 'Total devices')).toBe('3');
+    const used = (await get(admin, 'energy')).body.sections[1]!.rows.reduce((n, x) => n + (Number(x[3]) || 0), 0);
+    expect(value(r.body, 'Energy used in the period')).toBe(`${Math.round(used * 100) / 100} kWh`);
+    expect(r.body.sections[1]!.rows.map((x) => x[0]).sort()).toEqual(['METER-1', 'SOLAR-1', 'TANK-1']);
+  });
+  it('shows only the devices the person may see', async () => {
+    const o = await get(op, 'summary');
+    expect(value(o.body, 'Total devices')).toBe('1');
+    expect(o.body.sections[1]!.rows.map((x) => x[0])).toEqual(['TANK-1']);
+    expect(value(o.body, 'Energy used in the period')).toBe('No readings');
+    expect((await get(vendor, 'summary')).body.sections[1]!.rows.map((x) => x[0])).toEqual(['METER-1']);
+  });
+});

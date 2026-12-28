@@ -11,19 +11,19 @@ test('settings: name, logo and connectivity save, and show everywhere', async ({
   try {
     await org.getByLabel('Organisation name').fill('KGP Test Name');
     await org.getByRole('button', { name: 'Save' }).click();
-    await expect(page.locator('.topbar .brand-name')).toContainText('KGP Test Name');
+    await expect(page.locator('.brand-name:visible')).toContainText('KGP Test Name');
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
     await org.getByLabel('Logo', { exact: true }).first().setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
-    await expect(page.locator('.topbar img.org-logo')).toBeVisible();
+    await expect(page.locator('.brand:visible img.org-logo')).toBeVisible();
     // Text dressed up as a picture is refused.
     await org.locator('#og-logo').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('<svg onload=alert(1)>') });
     await expect(org.getByRole('alert')).toBeVisible();
   } finally {
     await org.getByRole('button', { name: 'Remove the logo' }).click();
-    await expect(page.locator('.topbar img.org-logo')).toHaveCount(0);
+    await expect(page.locator('.brand:visible img.org-logo')).toHaveCount(0);
     await org.getByLabel('Organisation name').fill('KGP Inovation');
     await org.getByRole('button', { name: 'Save' }).click();
-    await expect(page.locator('.topbar .brand-name')).toContainText('KGP Inovation');
+    await expect(page.locator('.brand-name:visible')).toContainText('KGP Inovation');
   }
   await expect(page.getByRole('region', { name: 'Connectivity' })).toContainText('Connected to the message broker');
   const keep = page.getByRole('region', { name: 'Data keeping' });

@@ -1,10 +1,10 @@
-/** The seven reports of scope 4 as plain tables, so screen, Excel and PDF show exactly the same. */
+/** The seven reports of scope 4 and the fleet summary, as plain tables, so screen, Excel and PDF show exactly the same. */
 
-export const REPORT_KEYS = ['energy', 'uptime', 'readings', 'alerts', 'commands', 'firmware', 'inventory'] as const;
+export const REPORT_KEYS = ['summary', 'energy', 'uptime', 'readings', 'alerts', 'commands', 'firmware', 'inventory'] as const;
 export type ReportKey = (typeof REPORT_KEYS)[number];
 
 export const REPORT_TITLES: Record<ReportKey, string> = {
-  energy: 'Energy usage', uptime: 'Device uptime', readings: 'Readings summary', alerts: 'Alerts',
+  summary: 'Fleet summary', energy: 'Energy usage', uptime: 'Device uptime', readings: 'Readings summary', alerts: 'Alerts',
   commands: 'Commands', firmware: 'Firmware', inventory: 'Device inventory',
 };
 

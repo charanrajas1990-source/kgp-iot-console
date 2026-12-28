@@ -11,7 +11,7 @@ async function nav(page: Page, name: string) {
     await menu.click();
     await page.locator('#menu-panel').getByRole('link', { name }).click();
   } else {
-    await page.locator('header nav').getByRole('link', { name }).click();
+    await page.locator('#menu-panel').getByRole('link', { name }).click();
   }
 }
 
