@@ -517,7 +517,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; }
 .ok-box { border-left: 4px solid var(--brand); background: var(--brand-wash); padding: 10px 12px; font-size: 15.5px; }
 
 /* Dialogs (native <dialog>: focus is kept inside, Escape closes) */
-.dialog { border: 1px solid var(--line-strong); border-radius: var(--r); padding: 0; background: var(--surface); color: var(--text); width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 40px); }
+.dialog { text-align: start; border: 1px solid var(--line-strong); border-radius: var(--r); padding: 0; background: var(--surface); color: var(--text); width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 40px); }
 .dialog::backdrop { background: rgb(16 32 64 / 0.55); }
 .dialog-head { padding: 16px 18px 6px; }
 .dialog-head h2 { font-family: var(--font-display); font-size: 22.5px; font-weight: 600; }

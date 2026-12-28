@@ -12,10 +12,15 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { createServer as createTlsServer, type Server as TlsServer } from 'node:tls';
 import { MAX_MESSAGE_BYTES, SLUG_PATTERN } from '@kgp/shared';
 import { Aedes, type Client } from 'aedes';
+import { verifyPassword } from '../domain/password.ts';
 import { SERVER_USER, SIGN_OUT_TOPIC } from '../mqtt/topic.ts';
 
 export const secretHash = (s: string | Buffer) => createHash('sha256').update(s).digest('hex');
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+/** Wrong passwords for one device from one address, before that address has to wait. Then guessing leads nowhere. */
+const WRONG_MAX = 10;
+const WRONG_WAIT_MS = 60_000;
 
 export interface BrokerOptions {
   /** The stored password hash of an active device, or null. */
@@ -60,6 +65,25 @@ export async function startBroker(o: BrokerOptions): Promise<Broker> {
   const cache = new Map<string, { hash: string | null; until: number }>();
   const serverHash = secretHash(o.serverPassword);
 
+  // The slow check is done once for each password: after a restart many devices sign in together.
+  const proven = new Map<string, { stored: string; hash: string }>();
+  const isRight = async (slug: string, password: Buffer, stored: string) => {
+    const hash = secretHash(password);
+    if (!stored.startsWith('scrypt$')) return same(hash, stored);
+    const known = proven.get(slug);
+    if (known?.stored === stored && same(known.hash, hash)) return true;
+    if (!(await verifyPassword(password.toString('utf8'), stored))) return false;
+    proven.set(slug, { stored, hash });
+    return true;
+  };
+  const wrong = new Map<string, { count: number; until: number }>();
+  const mustWait = (key: string) => { const w = wrong.get(key); return Boolean(w && w.until > Date.now() && w.count >= WRONG_MAX); };
+  const countWrong = (key: string) => {
+    const w = wrong.get(key);
+    if (wrong.size > 10_000) wrong.clear();
+    if (w && w.until > Date.now()) w.count++; else wrong.set(key, { count: 1, until: Date.now() + WRONG_WAIT_MS });
+  };
+
   const hashOf = async (slug: string) => {
     const hit = cache.get(slug);
     if (hit && hit.until > Date.now()) return hit.hash;
@@ -85,8 +109,12 @@ export async function startBroker(o: BrokerOptions): Promise<Broker> {
       const slug = (username ?? '').toLowerCase();
       // The connection name must be the device's own ID, so nobody can push another device off the line.
       if (!SLUG_PATTERN.test(slug) || !password || client.id.toLowerCase() !== slug) return refuse();
-      hashOf(slug).then((hash) => {
-        if (!hash || !same(secretHash(password as Buffer), hash)) { log(`refused ${slug}: wrong or missing password`); return refuse(); }
+      const from = `${slug} ${socket.remoteAddress ?? ''}`;
+      if (mustWait(from)) return refuse();
+      countWrong(from); // counted before the check, so many guesses at the same moment count too
+      hashOf(slug).then(async (hash) => {
+        if (!hash || !(await isRight(slug, password as Buffer, hash))) { log(`refused ${slug}: wrong or missing password`); return refuse(); }
+        wrong.delete(from);
         who.set(client, { server: false, slug });
         bySlug.set(slug, client);
         done(null, true);
@@ -100,6 +128,7 @@ export async function startBroker(o: BrokerOptions): Promise<Broker> {
         if (packet.topic.startsWith(SIGN_OUT_TOPIC)) {
           const slug = packet.topic.slice(SIGN_OUT_TOPIC.length);
           cache.delete(slug);
+          for (const k of wrong.keys()) if (k.startsWith(`${slug} `)) wrong.delete(k);
           const c = bySlug.get(slug);
           if (c) { log(`${slug} signed out by the console`); c.close(); }
         }

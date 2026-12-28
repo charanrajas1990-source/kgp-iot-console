@@ -115,9 +115,10 @@ export const manageRoutes = (deps: AppDeps, approvals: ApprovalDeps): FastifyPlu
         const { principal } = requireRole(req, 'manageDevices');
         return { password: await connectionInfo(deps, principal, req.params.id) };
       });
-      app.post('/manage/devices/:id/connection', { schema: { params: z.object({ id }), body: confirmBody } }, async (req) => {
+      app.post('/manage/devices/:id/connection', { schema: { params: z.object({ id }), body: confirmBody.extend({ devicePassword: text(200).optional() }) } }, async (req) => {
         const { principal } = requireRole(req, 'manageDevices');
-        return newConnectionPassword(deps, principal, req.params.id, req.body);
+        const { devicePassword, ...confirmation } = req.body;
+        return newConnectionPassword(deps, principal, req.params.id, confirmation, devicePassword);
       });
     }
     app.post('/manage/devices/:id/archive', { schema: { params: z.object({ id }) } }, async (req) => {

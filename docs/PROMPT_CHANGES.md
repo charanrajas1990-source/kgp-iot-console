@@ -169,3 +169,6 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
 63. **Auto asks for its times** (asked for on 27 December 2026). A schedule can have a first and a last day. A device's own times
     win over its group's only during their period. When a person chooses Auto inside the ON time, the console switches the device
     ON at once instead of waiting for the next evening; saving times alone still switches nothing.
+64. **An Admin can type a device's password** (asked for by the client on 28 December 2026) instead of the one the console makes.
+    At least 10 characters with a letter and a number. It is kept only as a slow, salted hash, and after 10 wrong passwords in a
+    minute for one device from one address the broker refuses that address until the minute is over.

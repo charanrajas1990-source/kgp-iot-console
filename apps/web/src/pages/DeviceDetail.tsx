@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
-import { can, formatAgo, formatDateTime, formatTime, periodText, secondsText, type ScheduleListDto, telemetryTopic, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
+import { can, DEVICE_PASSWORD_MAX, DEVICE_PASSWORD_MIN, devicePasswordProblem, formatAgo, formatDateTime, formatTime, periodText, secondsText, type ScheduleListDto, telemetryTopic, type Confirmation, type FleetDevice, type ReadingsResponse } from '@kgp/shared';
 import { HistoryChart } from '../components/HistoryChart.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Instrument } from '../components/instruments/Instruments.tsx';
@@ -245,24 +245,44 @@ function DeviceInfo({ device, typeLabel }: { device: FleetDevice; typeLabel: str
 const signalWord = (dbm: number) => (dbm >= -70 ? t('signalGood') : dbm >= -85 ? t('signalFair') : t('signalWeak'));
 
 /** The password the device signs in to the broker with. Made here, shown once, never stored as text. */
-function ConnectionPassword({ id }: { id: string }) {
+function ConnectionPassword({ id, slug }: { id: string; slug: string }) {
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState<{ madeAt: string; madeByName: string } | null>();
   const [made, setMade] = useState<{ userName: string; password: string }>();
   const [copied, setCopied] = useState(false);
+  const [own, setOwn] = useState<string>(); // typed by the Admin; undefined: the console makes one
+  const [show, setShow] = useState(false);
   const start = () => {
-    setInfo(undefined); setCopied(false); setOpen(true);
+    setInfo(undefined); setOwn(undefined); setShow(false); setCopied(false); setOpen(true);
     api<{ password: { madeAt: string; madeByName: string } | null }>('GET', `/manage/devices/${id}/connection`).then((r) => setInfo(r.password)).catch(() => undefined);
   };
   return (
     <>
       <button className="btn btn-quiet" onClick={start}><Icon name="shield" /> {t('connPassword')}</button>
-      <ConfirmDialog open={open} title={t('connPassword')} action={t(info ? 'connMakeNew' : 'connMake')} danger={Boolean(info)} onClose={() => setOpen(false)}
+      <ConfirmDialog open={open} title={t('connPassword')} action={t(info ? 'connMakeNew' : own === undefined ? 'connMake' : 'connUse')} danger={Boolean(info)} onClose={() => { setOpen(false); setOwn(undefined); }}
         body={<>
           <p style={{ margin: 0 }}>{t('connBody')}</p>
-          {info && <div className="info-box">{t('connExisting', { when: formatDateTime(info.madeAt), who: info.madeByName })}</div>}
+          {info && <div className="info-box">{t('connExisting', { when: formatDateTime(info.madeAt), who: info.madeByName })} {t('connBoard')}</div>}
+          <fieldset className="field" style={{ border: 0, margin: 0, padding: 0 }}>
+            <legend>{t('connWhich')}</legend>
+            <label className="check"><input type="radio" name="conn-which" checked={own === undefined} onChange={() => setOwn(undefined)} /> {t('connAuto')}</label>
+            <label className="check"><input type="radio" name="conn-which" checked={own !== undefined} onChange={() => setOwn('')} /> {t('connOwn')}</label>
+          </fieldset>
+          {own !== undefined && <div className="field">
+            <label htmlFor="conn-own">{t('connOwnLabel')}</label>
+            <div className="pw-wrap">
+              <input id="conn-own" className="input mono" type={show ? 'text' : 'password'} autoComplete="new-password" autoCapitalize="none" spellCheck={false} maxLength={DEVICE_PASSWORD_MAX} value={own} onChange={(e) => setOwn(e.target.value)} aria-describedby="conn-own-h" />
+              <button type="button" className="pw-toggle" onClick={() => setShow(!show)} aria-pressed={show} aria-controls="conn-own">{show ? t('hidePassword') : t('showPassword')}</button>
+            </div>
+            <span className="hint" id="conn-own-h">{t('connOwnHint', { min: DEVICE_PASSWORD_MIN, max: DEVICE_PASSWORD_MAX })}</span>
+          </div>}
         </>}
-        onConfirm={async (c) => { setMade(await api<{ userName: string; password: string }>('POST', `/manage/devices/${id}/connection`, c)); setOpen(false); }} />
+        onConfirm={async (c) => {
+          const problem = own === undefined ? null : devicePasswordProblem(own, slug);
+          if (problem) throw new ApiError(400, 'INPUT', problem);
+          setMade(await api<{ userName: string; password: string }>('POST', `/manage/devices/${id}/connection`, { ...c, ...(own === undefined ? {} : { devicePassword: own }) }));
+          setOpen(false); setOwn(undefined);
+        }} />
       <Dialog open={Boolean(made)} title={t('connMadeTitle')} onClose={() => setMade(undefined)}
         footer={<><button className="btn" onClick={() => { void navigator.clipboard.writeText(made!.password).then(() => setCopied(true), () => undefined); }}>{copied ? t('connCopied') : t('connCopy')}</button><button className="btn btn-primary" onClick={() => setMade(undefined)}>{t('connDone')}</button></>}>
         <p style={{ margin: 0 }}>{t('connMadeBody')}</p>
@@ -317,7 +337,7 @@ function ConnectGuide({ id, slug, network }: { id: string; slug: string; network
       <div className="panel-body">
         <ol className="steps">
           <li><b>{t('cgCode')}</b><div>{t('cgCodeText', { file: `${slug}.ino` })}</div><div className="toolbar" style={{ marginTop: 8 }}><StarterButton id={id} slug={slug} label={t('cgDownload')} /></div></li>
-          {me.features.devicePasswords && <li><b>{t('cgPassword')}</b><div>{t(password ? 'cgPasswordText' : 'cgPasswordAsk')}</div>{password && <div className="toolbar" style={{ marginTop: 8 }}><ConnectionPassword id={id} /></div>}</li>}
+          {me.features.devicePasswords && <li><b>{t('cgPassword')}</b><div>{t(password ? 'cgPasswordText' : 'cgPasswordAsk')}</div>{password && <div className="toolbar" style={{ marginTop: 8 }}><ConnectionPassword id={id} slug={slug} /></div>}</li>}
           <li><b>{t('cgFill')}</b><div>{t(network === 'WiFi' ? 'cgFillWifi' : 'cgFillLte')}</div></li>
           <li><b>{t('cgUpload')}</b><div>{t('cgUploadText')}</div></li>
         </ol>
@@ -333,7 +353,7 @@ function DeviceActions({ id, slug, vendor }: { id: string; slug: string; vendor?
   return (
     <div className="toolbar no-print" style={{ justifyContent: 'flex-end', marginBottom: 6 }}>
       {starter && <StarterButton id={id} slug={slug} label={t('starterCode')} quiet />}
-      {me.features.devicePasswords && can(me, 'manageDevices') && <ConnectionPassword id={id} />}
+      {me.features.devicePasswords && can(me, 'manageDevices') && <ConnectionPassword id={id} slug={slug} />}
       {me.features.qrCodes && <Link className="btn btn-quiet" to={`/devices/${id}/qr`}><Icon name="qr" /> {t('qrButton')}</Link>}
       {me.features.deviceManagement && can(me, 'manageDevices') && <Link className="btn btn-quiet" to={`/manage/devices/${id}/edit`}>{t('editDevice')}</Link>}
     </div>

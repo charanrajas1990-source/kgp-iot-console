@@ -45,9 +45,12 @@ one Admin. **Have at least two Admins**, so that there is always a second person
 
 ## Connecting a new board
 
-1. Device page: download the **starter code**, and choose **Connection password**. Confirm with your own password.
+1. Device page: download the **starter code**, and choose **Connection password**. Let the console make a
+   strong one, or choose **Type my own** (10 to 64 characters, a letter and a number, no spaces or quotes). Confirm with
+   your own password.
 2. The device's password is shown once. Put it into `DEVICE_PASSWORD` in the code, then load the board.
-3. Lost it, or a board was stolen: make a new one. The old one stops at once.
+3. Lost it, or a board was stolen: make a new one. The old one stops at once. A board that was connected before
+   remembers the old one: choose Tools, Erase All Flash Before Sketch Upload once when you load the code again.
 
 Give each device its own password. Do not send it by email or keep it in a shared list.
 

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
 import {
-  can, DEVICE_TYPE_KEYS, getType, SLUG_PATTERN, slugFromName, starterCode, starterFileName,
+  can, devicePasswordProblem, DEVICE_TYPE_KEYS, getType, SLUG_PATTERN, slugFromName, starterCode, starterFileName,
   intervalPlanProblems, type Confirmation, type DeviceAdmin, type DeviceFile, type DeviceFileRow, type DeviceInput, type ImportResult, type ImportRowResult,
 } from '@kgp/shared';
 import type { Device, DeviceState, DeviceWithState, Site } from '../store/devices.ts';
@@ -13,6 +13,7 @@ import { deviceSecrets } from '../store/device-secrets.ts';
 import type { AuthedUser } from './auth.ts';
 import { newestFirmware, withUpdateFlag } from './newest-firmware.ts';
 import { confirmed } from './confirm.ts';
+import { hashPassword } from './password.ts';
 import { ConflictError, ForbiddenError, InputError, NotFoundError } from './errors.ts';
 import { deviceCache } from './ingest.ts';
 
@@ -222,18 +223,24 @@ export async function connectionInfo(deps: DomainDeps, actor: AuthedUser, id: st
   return deviceSecrets(deps.stores.db).info(id);
 }
 
-/** A new password for the device's broker sign-in. It is returned this once; the old one stops working at once. */
-export async function newConnectionPassword(deps: DomainDeps & { publisher: CommandPublisher }, actor: AuthedUser, id: string, c: Confirmation): Promise<{ userName: string; password: string }> {
+/**
+ * A new password for the device's broker sign-in: random, or `own`, typed by the Admin. It is returned this once; the
+ * old one stops working at once. A typed one can be guessed more easily, so its hash is a slow one with salt.
+ */
+export async function newConnectionPassword(deps: DomainDeps & { publisher: CommandPublisher }, actor: AuthedUser, id: string, c: Confirmation, own?: string): Promise<{ userName: string; password: string }> {
   const d = await loadManaged(deps, actor, id);
   if (d.archivedAt) throw new ConflictError('This device is archived. Restore it first.');
+  const problem = own === undefined ? null : devicePasswordProblem(own, d.slug);
+  if (problem) throw new InputError([problem]);
   const secrets = deviceSecrets(deps.stores.db);
   const first = !(await secrets.info(id));
   const reason = await confirm(deps, actor, c, 'Connection password made', d);
-  const password = randomBytes(24).toString('base64url');
+  const password = own ?? randomBytes(24).toString('base64url');
+  const hash = own === undefined ? createHash('sha256').update(password).digest('hex') : await hashPassword(own, 2 ** 14);
   const by = await deps.stores.users.get(actor.id);
-  await secrets.put(id, { hash: createHash('sha256').update(password).digest('hex'), madeAt: deps.clock().toISOString(), madeByName: by?.name ?? '' });
+  await secrets.put(id, { hash, madeAt: deps.clock().toISOString(), madeByName: by?.name ?? '' });
   await signOut(deps, d.slug);
-  await audit(deps, actor, 'Connection password made', d, first ? 'The first one' : 'The old one no longer works', 'ok', reason);
+  await audit(deps, actor, 'Connection password made', d, `${first ? 'The first one' : 'The old one no longer works'}, ${own === undefined ? 'made by the console' : 'chosen by the Admin'}`, 'ok', reason);
   return { userName: d.slug, password };
 }
 

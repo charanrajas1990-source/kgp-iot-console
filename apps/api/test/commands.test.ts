@@ -79,9 +79,12 @@ describe('JSON commands with replies', () => {
       return c.json.command.status === 'confirmed' && c.json.command;
     });
     expect(done.repliedAt).toBeTruthy();
-    const { entries } = await h.stores.audit.month(at.slice(0, 7));
+    // The result is written just after the status changes.
+    const entries = await waitFor(async () => {
+      const list = (await h.stores.audit.month(at.slice(0, 7))).entries;
+      return list.some((e) => e.action === 'Command result' && e.deviceId === 'd_json' && e.result === 'ok') && list;
+    });
     expect(entries.some((e) => e.action === 'Command' && e.deviceId === 'd_json' && e.reason === 'Test from the field')).toBe(true);
-    expect(entries.some((e) => e.action === 'Command result' && e.deviceId === 'd_json' && e.result === 'ok')).toBe(true);
   });
 
   it('shows No reply after the timeout, and records a late reply honestly', async () => {

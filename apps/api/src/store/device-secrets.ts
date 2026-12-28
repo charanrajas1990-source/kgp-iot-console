@@ -3,7 +3,7 @@ import type { Db } from './db.ts';
 
 export interface DeviceSecret { hash: string; madeAt: string; madeByName: string }
 
-/** The password each device signs in to the broker with. Only its hash is kept; the password is random, 192 bits. */
+/** The password each device signs in to the broker with. Only its hash is kept: SHA-256 for a random one (192 bits), scrypt for one a person chose. */
 export const deviceSecrets = (db: Pick<Db, 'doc' | 't'>) => {
   const get = async (PK: string, SK: string) => (await db.doc.send(new GetCommand({ TableName: db.t.main, Key: { PK, SK } }))).Item;
   return {

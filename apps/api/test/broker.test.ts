@@ -145,6 +145,33 @@ describe('taking access away', () => {
     await (await device(motor.userName, motor.password)).endAsync();
   });
 
+  it('an Admin can type the password; weak ones are refused, and only a slow hash is kept', async () => {
+    const a = await signedIn(h, 'Admin', '*');
+    const own = (devicePassword: string) => a.client.req('POST', '/api/manage/devices/dev_motor/connection', { password: a.user.password, reason: 'Client asked for it', devicePassword });
+    for (const bad of ['', 'short1', 'onlyletters', '1234567890', 'aaaaaaaaaa1', 'with space 12', 'quote"1234567', 'back\\slash12', 'borewell-motor-01', 'é-letters-12']) expect((await own(bad)).status, bad).toBe(400);
+    await (await device(motor.userName, motor.password)).endAsync(); // a refused one changes nothing
+    const r = await own('Pump@House-2026');
+    expect(r.status).toBe(200);
+    await expect(device(motor.userName, motor.password)).rejects.toThrow(/not authorized/i);
+    motor = r.json;
+    expect(motor.password).toBe('Pump@House-2026');
+    expect(await deviceSecrets(h.stores.db).hashOf('borewell-motor-01')).toMatch(/^scrypt\$/);
+    await (await device(motor.userName, motor.password)).endAsync();
+    await (await device(motor.userName, motor.password)).endAsync(); // the remembered check
+    await expect(device(motor.userName, 'Pump@House-2027')).rejects.toThrow(/not authorized/i);
+    const log = await a.client.req('GET', '/api/manage/audit');
+    expect(log.text).toContain('chosen by the Admin');
+    expect(log.text).not.toContain('Pump@House');
+  });
+
+  it('stops guessing: after ten wrong passwords even the right one has to wait, until the console makes a new one', async () => {
+    const wrong = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => device(motor.userName, `Wrong-guess-${i}`)));
+    expect(wrong.every((w) => w.status === 'rejected')).toBe(true);
+    await expect(device(motor.userName, motor.password)).rejects.toThrow(/not authorized/i);
+    motor = (await make('dev_motor')).json;
+    await (await device(motor.userName, motor.password)).endAsync();
+  });
+
   it('so does archiving the device', async () => {
     const c = await device(motor.userName, motor.password);
     const closed = new Promise((ok) => c.once('close', () => ok(true)));
