@@ -127,6 +127,7 @@ export function More({ navigation }: TabProps<'More'>) {
     <Page>
       <Card><T kind="small">{t('signedInAs')}</T><T kind="h2">{me.name}</T><T>{me.email}</T><Row label={t('role')} value={me.role} /></Card>
       <Button label={t('approvals')} onPress={() => navigation.navigate('Approvals')} />
+      {me.features.ota && roleAllows(me.role, 'ota') ? <Button label={t('otaMenu')} onPress={() => navigation.navigate('Updates')} /> : null}
       {roleAllows(me.role, 'viewAudit') ? <Button label={t('audit')} onPress={() => navigation.navigate('Audit')} /> : null}
       {able && lock !== null ? <Card><Check on={lock} label={t('lockSetting')} onPress={() => void change()} /><T kind="small">{t('lockAskText')}</T></Card> : null}
       <T kind="small">{t('website')}</T><Errors list={errors} />

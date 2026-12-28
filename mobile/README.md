@@ -11,6 +11,9 @@ pnpm typecheck && pnpm test
 pnpm bundle         # compiles the Android and iPhone code
 ```
 
+Admins find **OTA Updates** under More: every device with its versions, Push for one device or for all eligible, and the
+progress of each update. Firmware files are uploaded on the website.
+
 Look at it in a browser on this computer, with `pnpm dev` running in the main folder:
 
 ```bash

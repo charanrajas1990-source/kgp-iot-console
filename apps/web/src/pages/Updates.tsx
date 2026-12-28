@@ -5,7 +5,7 @@ import {
   type ApprovalDto, type Confirmation, type FirmwareDto, type FleetDevice, type UpdateCandidate, type UpdateDeviceDto, type UpdateJobDto, type UpdateStage,
 } from '@kgp/shared';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
-import { TypeName } from '../components/Picture.tsx';
+import { TypeName, TypePicture } from '../components/Picture.tsx';
 import { useAllDevices } from '../lib/fleet.ts';
 import { Icon } from '../components/Icon.tsx';
 import { FormErrors } from '../components/Dialog.tsx';
@@ -121,9 +121,30 @@ function PushAll({ firmware, onClose, onSent }: { firmware: FirmwareDto[]; onClo
 /** How far an update has got, from what the device reports. A queued one has not started; installing has no percentage. */
 function Progress({ d }: { d: FleetDevice }) {
   const stage = d.info?.updateStage;
-  if (!stage || stage === 'queued') return <>—</>;
   const done = stage === 'installing' ? undefined : d.info?.updateProgress ?? 0;
   return <><progress className="up-bar" max={100} {...(done === undefined ? {} : { value: done })} aria-label={t('upProgressFor', { name: d.name })} />{done !== undefined && <small className="num">{done} %</small>}</>;
+}
+
+/** One device in a box like on the overview: its versions, a label, the progress while it updates, and Push. */
+function VersionCard({ d, latest }: { d: FleetDevice; latest: FirmwareDto | undefined }) {
+  const stage = d.info?.updateStage;
+  return (
+    <li className="dcard">
+      <div className="dcard-head">
+        <TypePicture type={d.typeKey} size={54} />
+        <div className="dcard-title"><Link to={`/devices/${d.id}`} className="dcard-name">{d.name}</Link><span className="dcard-sub">{d.siteName} · {DEVICE_TYPES[d.typeKey]?.label ?? d.typeKey}</span></div>
+      </div>
+      <dl className="dcard-grid vcard-grid">
+        <div><dt>{t('odNow')}</dt><dd className="num">{ver(d.info?.firmware)}</dd></div>
+        <div><dt>{t('infoLatest')}</dt><dd className="num">{ver(latest?.version)}</dd></div>
+      </dl>
+      {stage && stage !== 'queued' && <div><Progress d={d} /></div>}
+      <div className="dcard-foot">
+        <VersionState d={d} uploaded={Boolean(latest)} />
+        {latest && d.info?.updateTo && !stage && <Link className="btn btn-primary vcard-push" to={`/updates/new/${latest.id}?device=${d.id}`} aria-label={t('odUpdateFor', { name: d.name, v: latest.version })}><Icon name="upload" /> {t('odPush')}</Link>}
+      </div>
+    </li>
+  );
 }
 
 /** The OTA page: updates that ran, the firmware library, and the upload form. */
@@ -137,29 +158,12 @@ function DeviceVersions({ firmware, onPushAll }: { firmware: FirmwareDto[]; onPu
   const pages = Math.max(1, Math.ceil(rows.length / 25));
   const at = Math.min(page, pages);
   return (
-    <section className="panel" aria-labelledby="od-t">
+    <section className="panel devices-panel" aria-labelledby="od-t">
       <div className="panel-head"><div><h2 id="od-t">{t('odTitle')}</h2><p>{t('odText')}</p></div>
         <div className="push-all"><button className="btn btn-primary" disabled={!eligible} onClick={onPushAll}><Icon name="upload" /> {t('odPushAll')}</button>
           {all && <span className="hint">{eligible ? t('odEligible', { n: eligible }) : t('odEligibleNone')}</span>}</div></div>
       {!all ? <Loading /> : rows.length === 0 ? <p className="panel-body muted">{t('odNone')}</p> : (
-        <table className="ltable">
-          <caption className="sr-only">{t('odTitle')}</caption>
-          <thead><tr><th scope="col">{t('colDevice')}</th><th scope="col">{t('colType')}</th><th scope="col">{t('odNow')}</th><th scope="col">{t('infoLatest')}</th><th scope="col">{t('infoUpdate')}</th><th scope="col">{t('odProgress')}</th><th scope="col"><span className="sr-only">{t('colActions')}</span></th></tr></thead>
-          <tbody>{rows.slice((at - 1) * 25, at * 25).map(({ device: d }) => {
-            const f = latest.get(d.typeKey);
-            return (
-              <tr key={d.id}>
-                <td className="primary-cell"><Link to={`/devices/${d.id}`}>{d.name}</Link></td>
-                <td data-label={t('colType')}><TypeName type={d.typeKey} label={DEVICE_TYPES[d.typeKey]?.label ?? d.typeKey} /></td>
-                <td data-label={t('odNow')} className="mono">{ver(d.info?.firmware)}</td>
-                <td data-label={t('infoLatest')} className="mono">{ver(f?.version)}</td>
-                <td data-label={t('infoUpdate')}><VersionState d={d} uploaded={Boolean(f)} /></td>
-                <td data-label={t('odProgress')}><Progress d={d} /></td>
-                <td>{f && d.info?.updateTo && !d.info.updateStage && <Link className="btn btn-primary" to={`/updates/new/${f.id}?device=${d.id}`} aria-label={t('odUpdateFor', { name: d.name, v: f.version })}>{t('odPush')}</Link>}{!(f && d.info?.updateTo && !d.info.updateStage) && <span aria-hidden="true">—</span>}</td>
-              </tr>
-            );
-          })}</tbody>
-        </table>
+        <div className="dcards-wrap"><ul className="dcards">{rows.slice((at - 1) * 25, at * 25).map(({ device: d }) => <VersionCard key={d.id} d={d} latest={latest.get(d.typeKey)} />)}</ul></div>
       )}
       {pages > 1 && <div className="pager"><button className="btn" disabled={at <= 1} onClick={() => setPage(at - 1)}>{t('prev')}</button><span className="num">{t('pageOf', { page: at, pages })}</span><button className="btn" disabled={at >= pages} onClick={() => setPage(at + 1)}>{t('next')}</button></div>}
     </section>

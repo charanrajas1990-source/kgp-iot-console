@@ -837,6 +837,8 @@ dialog textarea.input, dialog .input { max-width: 100%; box-sizing: border-box; 
 .ver { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 14.5px; white-space: nowrap; }
 .ver-old { color: var(--attention); background: var(--attention-wash); }
 .ver-ok { color: var(--brand); background: var(--brand-wash); }
+.vcard-grid dt { margin-bottom: 2px; }
+.vcard-push { margin-left: auto; }
 .push-all { display: grid; justify-items: end; gap: 4px; }
 .push-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; max-height: 240px; overflow-y: auto; }
 .push-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

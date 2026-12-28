@@ -179,3 +179,5 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
 67. **OTA Updates like the prototype** (28 December 2026): every device with its versions, a label (Update available, Up to date),
     progress and Push. "Push update to all eligible" makes one request for each device type, because each type has its own file;
     a second Admin still approves each.
+68. **OTA Updates in boxes, and in the phone app** (28 December 2026): each device has its own box, like on the overview, at every
+    screen size. The phone app has the same page under More, for Admins; uploading a firmware file stays on the website.

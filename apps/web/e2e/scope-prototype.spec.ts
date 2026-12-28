@@ -40,7 +40,7 @@ test('analytics: figures, one device, live power, types and every device compare
 test('updates: every device with its version', async ({ page }, info) => {
   await page.goto('/updates');
   await expect(page.getByRole('heading', { name: 'Devices and their versions' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Devices and their versions' }).locator('tbody tr').first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Devices and their versions' }).getByRole('listitem').first()).toBeVisible();
   expect(await fits(page)).toBeLessThanOrEqual(0);
   await shot(page, info, 'proto-updates');
 });

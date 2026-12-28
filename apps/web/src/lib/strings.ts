@@ -85,7 +85,7 @@ const en = {
   bdEnergyCharge: 'Energy charge', bdEnergy: 'Energy consumed', bdRate: 'Tariff rate', bdTotal: 'Total due', bdNotBilled: 'Not billed yet', bdPrint: 'Print', bdWhole: 'Whole invoice', bdNumber: 'Invoice {n}', bdNoNumber: 'No number yet', bdIssued: 'issued {when}',
   bdDraft: 'Not issued yet. The number is given when the invoice of this location is issued.', bdRunning: 'This month is not over: these are the amounts so far.',
   blPeriod: 'Billing period', blMetered: 'Metered devices', blEnergy: 'Total energy', blDue: 'Total amount',
-  odTitle: 'Devices and their versions', odText: 'Send new firmware over the air and follow each device', odNone: 'No devices yet.', odNow: 'Version now', odProgress: 'Progress', odPush: 'Push', odPushAll: 'Push update to all eligible', odEligible: 'Can be updated now: {n}', odEligibleNone: 'No device is waiting for a newer version',
+  odTitle: 'Devices and their versions', odText: 'Send new firmware over the air and follow each device', odNone: 'No devices yet.', odNow: 'Version now', odPush: 'Push', odPushAll: 'Push update to all eligible', odEligible: 'Can be updated now: {n}', odEligibleNone: 'No device is waiting for a newer version',
   odAvailable: 'Update available', odNotReported: 'Version not reported yet', odNoFile: 'No firmware uploaded', odPushN: 'Push to devices ({n})', odDevices: 'Devices: {n}',
   odPushAllText: 'Each device gets the newest version for its own type. Each type is a separate request, and a second Admin must approve it before anything is sent.',
   odSentApproval: 'Requests sent for approval: {n}. Nothing has been sent to a device yet. See Approvals.', odSent: 'The update was started. Devices: {n}',

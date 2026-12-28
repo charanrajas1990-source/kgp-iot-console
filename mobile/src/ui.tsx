@@ -22,13 +22,13 @@ export function Card({ children, style, title }: { children: ReactNode; style?: 
   return <View style={[{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: 4, padding: 16, gap: 10 }, style]}>{title ? <T kind="h2">{title}</T> : null}{children}</View>;
 }
 
-export function Button({ label, onPress, kind = 'plain', disabled, busy, style, hint }: { label: string; onPress: () => void; kind?: 'plain' | 'primary' | 'danger'; disabled?: boolean; busy?: boolean; style?: StyleProp<ViewStyle>; hint?: string }) {
+export function Button({ label, onPress, kind = 'plain', disabled, busy, style, hint, say }: { label: string; /** What a screen reader says when the label alone is not clear. */ say?: string; onPress: () => void; kind?: 'plain' | 'primary' | 'danger'; disabled?: boolean; busy?: boolean; style?: StyleProp<ViewStyle>; hint?: string }) {
   const c = useColors();
   const off = Boolean(disabled || busy);
   const bg = kind === 'primary' ? c.brand : c.surface;
   const ink = kind === 'primary' ? c.brandInk : kind === 'danger' ? c.fault : c.text;
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: off, busy: Boolean(busy) }} accessibilityHint={hint} disabled={off} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: off, busy: Boolean(busy) }} accessibilityHint={hint} {...(say ? { accessibilityLabel: say } : {})} disabled={off} onPress={onPress}
       style={({ pressed }) => [{ minHeight: 48, borderRadius: 4, borderWidth: 1, borderColor: kind === 'primary' ? c.brand : kind === 'danger' ? c.fault : c.lineStrong, backgroundColor: pressed && kind !== 'primary' ? c.surface2 : bg, paddingHorizontal: 16, paddingVertical: 8, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, opacity: off ? 0.5 : pressed ? 0.85 : 1 }, style]}>
       {busy ? <ActivityIndicator color={ink} /> : null}
       <Text style={[text.bold, { color: ink, textAlign: 'center' }]}>{label}</Text>

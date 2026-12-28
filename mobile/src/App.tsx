@@ -14,6 +14,7 @@ import { Device } from './screens/Device';
 import { Devices, Overview } from './screens/Fleet';
 import { MapScreen } from './screens/Map';
 import { Alerts, Approval, Approvals, Audit, More } from './screens/Office';
+import { UpdateJob, Updates } from './screens/Updates';
 import { SessionProvider, useLoad, useSession } from './session';
 import { t } from './strings';
 import { F, useColors, useIsDark } from './theme';
@@ -61,6 +62,8 @@ function Root() {
           <Stack.Screen name="Approvals" component={Approvals} options={{ title: t('approvals') }} />
           <Stack.Screen name="Approval" component={Approval} options={{ title: t('details') }} />
           <Stack.Screen name="Audit" component={Audit} options={{ title: t('audit') }} />
+          <Stack.Screen name="Updates" component={Updates} options={{ title: t('otaMenu') }} />
+          <Stack.Screen name="UpdateJob" component={UpdateJob} options={{ title: t('details') }} />
         </Stack.Navigator>
       </NavigationContainer>
     </Lock>

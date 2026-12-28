@@ -25,7 +25,7 @@ test('firmware: upload, ask to send, approve from the bell, follow it to "Update
   await shot(page, info, 'scope-updates');
 
   // the client's prototype: every device with a label and Push, and one button for all that can be updated
-  const motor = page.getByRole('region', { name: 'Devices and their versions' }).getByRole('row').filter({ hasText: 'BOREWELL-MOTOR-01' });
+  const motor = page.getByRole('region', { name: 'Devices and their versions' }).getByRole('listitem').filter({ hasText: 'BOREWELL-MOTOR-01' });
   await expect(motor).toContainText('Update available');
   await expect(motor.getByRole('link', { name: /^Update BOREWELL-MOTOR-01 to/ })).toBeVisible();
   const asked: { firmwareId: string; target: { deviceIds: string[] } }[] = [];
