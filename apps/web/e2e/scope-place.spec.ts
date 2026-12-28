@@ -72,6 +72,8 @@ test('a location that is not in the list is added in the form', async ({ page },
   expect([site.lat, site.lng]).toEqual([16.4901, 81.6502]);
   // tidy up through the page itself
   await page.goto('/manage/sites');
+  await page.waitForTimeout(500);
+  await shot(page, info, 'scope-sites-empty');
   await page.getByRole('button', { name: `Remove ${name}` }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText(`${name}: removed.`)).toBeVisible();

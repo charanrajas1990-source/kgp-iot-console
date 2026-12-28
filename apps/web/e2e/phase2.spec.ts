@@ -112,8 +112,11 @@ test('users: add a Viewer who must set a password, and who sees no admin screens
 
 test('sites, audit log, live messages and QR label', async ({ page }, info) => {
   await page.goto('/manage/sites');
-  await expect(page.getByRole('cell', { name: 'Bhimavaram', exact: true })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Sites' }).getByRole('heading', { name: 'Bhimavaram', exact: true })).toBeVisible();
   await shot(page, info, 'p2-sites');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole('list', { name: 'Sites' }).getByRole('link', { name: 'Narsapur', exact: true }).click();
+  await expect(page.getByLabel('Site', { exact: true }).locator('option:checked')).toHaveText('Narsapur');
 
   await page.goto('/manage/audit');
   await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();

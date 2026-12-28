@@ -411,7 +411,7 @@ const en = {
   colDevices: 'Devices',
   removeSiteTitle: 'Remove {name}?',
   removeSiteBody: 'The site has no devices. Removing it cannot be undone.',
-  siteNotEmpty: 'Move or archive its devices first',
+  siteNotEmpty: 'To remove a site, first move or archive its devices.', siteDevices: '{n} devices', siteDevice1: '1 device',
   noSites: 'No sites yet',
   noSitesHint: 'Add the first site, for example Bhimavaram.',
   editSite: 'Edit site',

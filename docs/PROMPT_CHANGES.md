@@ -187,3 +187,4 @@ These need your OK. Each one says what the brief asks, what I propose, and why.
 70. **The exact location on the device page** (28 December 2026): website and phone app show a map with the pin, the numbers and
     "Open in Google Maps". A device's own GPS comes first (`gps: {lat, lng}` in its message; the client's street lights already send
     latitude and longitude, which were ignored before), then the place an Admin set. With neither, the page says that only the area is known.
+71. **Sites as boxes** (28 December 2026): each site is a compact box with its number of devices and Edit; its name opens its devices. "Position in lists" is only in the edit window.

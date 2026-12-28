@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import type { SiteAdmin } from '@kgp/shared';
 import { Dialog, FormErrors } from '../../components/Dialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
@@ -60,30 +61,23 @@ export function Sites() {
       {error ? <LoadError error={error} onRetry={reload} /> : !data ? <Loading /> : data.sites.length === 0 ? (
         <div className="panel empty"><h3>{t('noSites')}</h3><p>{t('noSitesHint')}</p></div>
       ) : (
-        <section className="panel" style={{ marginTop: errors.length && !editing ? 16 : 0 }}>
-          <table className="ltable">
-            <caption className="sr-only">{t('sitesTitle')}</caption>
-            <thead><tr><th scope="col" className="n">#</th><th scope="col">{t('siteName')}</th><th scope="col" className="n">{t('colDevices')}</th><th scope="col"><span className="sr-only">{t('edit')}</span></th></tr></thead>
-            <tbody>
-              {data.sites.map((s) => (
-                <tr key={s.id}>
-                  <td className="n" data-label={t('sitePosition')}>{s.order}</td>
-                  <td className="primary-cell"><b>{s.name}</b></td>
-                  <td className="n" data-label={t('colDevices')}>{s.deviceCount}</td>
-                  <td className="actions">
-                    <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
-                      <button className="btn" onClick={() => { setErrors([]); setEditing({ id: s.id, name: s.name, order: String(s.order), billingName: s.billingName ?? '', billingAddress: s.billingAddress ?? '', lat: s.lat === undefined ? '' : String(s.lat), lng: s.lng === undefined ? '' : String(s.lng) }); }} aria-label={`${t('edit')} ${s.name}`}>{t('edit')}</button>
-                      {s.deviceCount === 0
-                        ? <button className="btn btn-danger" onClick={() => { setErrors([]); setRemoving(s); }} aria-label={`${t('remove')} ${s.name}`}>{t('remove')}</button>
-                        : <span className="hint muted" style={{ fontSize: 14.5, alignSelf: 'center' }}>{t('siteNotEmpty')}</span>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+        <ul className="dcards site-cards" aria-label={t('sitesTitle')} style={{ marginTop: errors.length && !editing ? 16 : 0 }}>
+          {data.sites.map((s) => (
+            <li className="dcard site-card" key={s.id}>
+              <span className="dcard-icon"><Icon name="pin" size={24} /></span>
+              <div className="dcard-title">
+                <h2><Link className="dcard-name" to={`/?site=${encodeURIComponent(s.id)}`}>{s.name}</Link></h2>
+                <span className="dcard-sub num">{t(s.deviceCount === 1 ? 'siteDevice1' : 'siteDevices', { n: s.deviceCount })}</span>
+              </div>
+              <div className="site-acts">
+                {s.deviceCount === 0 && <button className="btn btn-danger" onClick={() => { setErrors([]); setRemoving(s); }} aria-label={`${t('remove')} ${s.name}`}>{t('remove')}</button>}
+                <button className="btn" onClick={() => { setErrors([]); setEditing({ id: s.id, name: s.name, order: String(s.order), billingName: s.billingName ?? '', billingAddress: s.billingAddress ?? '', lat: s.lat === undefined ? '' : String(s.lat), lng: s.lng === undefined ? '' : String(s.lng) }); }} aria-label={`${t('edit')} ${s.name}`}>{t('edit')}</button>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
+      {data && data.sites.some((s) => s.deviceCount > 0) && <p className="hint muted" style={{ marginTop: 16 }}>{t('siteNotEmpty')}</p>}
 
       <Dialog open={Boolean(editing)} title={editing?.id ? t('editSite') : t('addSite')} onClose={() => setEditing(null)}
         footer={<><button className="btn" type="button" onClick={() => setEditing(null)}>{t('cancel')}</button><button className="btn btn-primary" type="submit" form="site-form" disabled={busy}>{busy ? t('saving') : t('save')}</button></>}>
